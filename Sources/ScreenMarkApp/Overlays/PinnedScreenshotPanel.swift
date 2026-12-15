@@ -166,7 +166,9 @@ public final class PinnedScreenshotPanel: NSPanel {
         }
         self.pinnedView.onRequestOpacity = { [weak self] alpha in
             self?.alphaValue = alpha
+            self?.pinnedView.syncOpacitySlider(alpha)
         }
+        self.pinnedView.syncOpacitySlider(initialAlpha)
     }
 
     public override var canBecomeKey: Bool { true }
@@ -221,6 +223,164 @@ private final class HoverBarShieldView: NSVisualEffectView {
     override func mouseUp(with event: NSEvent) {}
 }
 
+/// Ultra-slim iShot-inspired frosted glass opacity slider bar pinned along the bottom edge.
+/// Absorbs all mouse events so sliding never drags the window or triggers double-click close.
+@MainActor
+private final class SlimOpacityBarView: NSVisualEffectView {
+    var value: CGFloat = 1.0 {
+        didSet {
+            let clamped = min(max(value, minValue), maxValue)
+            if abs(clamped - value) > 0.0001 {
+                value = clamped
+            }
+            sliderTrack.value = clamped
+            percentLabel.stringValue = "\(Int(round(clamped * 100)))%"
+        }
+    }
+    var onValueChanged: ((CGFloat) -> Void)?
+    var onDraggingChanged: ((Bool) -> Void)?
+
+    private let minValue: CGFloat = 0.15
+    private let maxValue: CGFloat = 1.0
+    private let sliderTrack = SlimTrackControl()
+    private let percentLabel = NSTextField(labelWithString: "100%")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        material = .hudWindow
+        blendingMode = .withinWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        layer?.borderWidth = 0.5
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+
+        sliderTrack.minValue = minValue
+        sliderTrack.maxValue = maxValue
+        sliderTrack.value = value
+        sliderTrack.onValueChanged = { [weak self] newVal in
+            guard let self else { return }
+            self.value = newVal
+            self.onValueChanged?(newVal)
+        }
+        sliderTrack.onDraggingChanged = { [weak self] dragging in
+            self?.onDraggingChanged?(dragging)
+        }
+        addSubview(sliderTrack)
+
+        percentLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
+        percentLabel.textColor = NSColor.white.withAlphaComponent(0.82)
+        percentLabel.alignment = .right
+        percentLabel.drawsBackground = false
+        addSubview(percentLabel)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let labelW: CGFloat = 30
+        let padLeft: CGFloat = 9
+        let padRight: CGFloat = 7
+        let gap: CGFloat = 5
+        let trackW = max(24, bounds.width - padLeft - padRight - labelW - gap)
+        sliderTrack.frame = NSRect(x: padLeft, y: 0, width: trackW, height: bounds.height)
+        percentLabel.frame = NSRect(x: bounds.width - padRight - labelW, y: 2.5, width: labelW, height: 13)
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+}
+
+@MainActor
+private final class SlimTrackControl: NSView {
+    var minValue: CGFloat = 0.15
+    var maxValue: CGFloat = 1.0
+    var value: CGFloat = 1.0 {
+        didSet { needsDisplay = true }
+    }
+    var onValueChanged: ((CGFloat) -> Void)?
+    var onDraggingChanged: ((Bool) -> Void)?
+    private var isDragging = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let knobDiameter: CGFloat = isDragging ? 10.0 : 8.5
+        let insetX: CGFloat = 5.5
+        let trackW = max(1, bounds.width - insetX * 2)
+        let trackH: CGFloat = 2.4
+        let midY = bounds.midY
+
+        let ratio = min(max((value - minValue) / max(0.001, maxValue - minValue), 0), 1)
+        let knobX = insetX + trackW * ratio
+
+        // Subtle background rail
+        let railRect = CGRect(x: insetX, y: midY - trackH / 2, width: trackW, height: trackH)
+        let railPath = CGPath(roundedRect: railRect, cornerWidth: trackH / 2, cornerHeight: trackH / 2, transform: nil)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.24))
+        ctx.addPath(railPath)
+        ctx.fillPath()
+
+        // Active filled rail
+        let fillW = max(trackH, knobX - insetX)
+        let fillRect = CGRect(x: insetX, y: midY - trackH / 2, width: fillW, height: trackH)
+        let fillPath = CGPath(roundedRect: fillRect, cornerWidth: trackH / 2, cornerHeight: trackH / 2, transform: nil)
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.90))
+        ctx.addPath(fillPath)
+        ctx.fillPath()
+
+        // Crisp circular macOS knob
+        let knobRect = CGRect(
+            x: knobX - knobDiameter / 2,
+            y: midY - knobDiameter / 2,
+            width: knobDiameter,
+            height: knobDiameter
+        )
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1), blur: 2.5, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.45))
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.98))
+        ctx.fillEllipse(in: knobRect)
+        ctx.restoreGState()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        isDragging = true
+        onDraggingChanged?(true)
+        updateValue(for: event)
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragging else { return }
+        updateValue(for: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        updateValue(for: event)
+        isDragging = false
+        onDraggingChanged?(false)
+        needsDisplay = true
+    }
+
+    private func updateValue(for event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let insetX: CGFloat = 5.5
+        let trackW = max(1, bounds.width - insetX * 2)
+        let ratio = min(max((pt.x - insetX) / trackW, 0), 1)
+        let newVal = minValue + ratio * (maxValue - minValue)
+        value = newVal
+        onValueChanged?(newVal)
+    }
+}
+
 @MainActor
 public final class PinnedScreenshotContentView: NSView {
     public let cgImage: CGImage
@@ -233,9 +393,11 @@ public final class PinnedScreenshotContentView: NSView {
     public var onRequestOpacity: ((CGFloat) -> Void)?
 
     private var isHovered = false
+    private var isSlidingOpacity = false
     private var isLifting = false
     private var trackingAreaRef: NSTrackingArea?
     private let hoverBar = HoverBarShieldView()
+    private let opacityBar = SlimOpacityBarView()
     private var copyButton: NSButton?
     private let scaleLabel = NSTextField(labelWithString: "")
     private var scaleFadeTask: Task<Void, Never>?
@@ -256,6 +418,7 @@ public final class PinnedScreenshotContentView: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
         setupHoverBar()
+        setupOpacityBar()
         setupScaleBadge()
     }
 
@@ -294,6 +457,23 @@ public final class PinnedScreenshotContentView: NSView {
         trackingAreaRef = area
     }
 
+    public func syncOpacitySlider(_ alpha: CGFloat) {
+        opacityBar.value = alpha
+    }
+
+    public func setControlsVisibleForPreview(_ visible: Bool) {
+        isHovered = visible
+        updateControlsVisibility()
+        needsDisplay = true
+    }
+
+    private func updateControlsVisibility() {
+        let show = isHovered || isSlidingOpacity
+        hoverBar.isHidden = !show
+        let hasRoomForSlider = bounds.width >= 96 && bounds.height >= 48
+        opacityBar.isHidden = !(show && hasRoomForSlider)
+    }
+
     public override func layout() {
         super.layout()
         let barW: CGFloat = 86
@@ -304,9 +484,21 @@ public final class PinnedScreenshotContentView: NSView {
             width: barW,
             height: barH
         )
+
+        // Slim bottom-centered iShot-style opacity bar (18pt tall)
+        let opW = min(max(112, round(bounds.width * 0.46)), min(176, bounds.width - 16))
+        let opH: CGFloat = 18
+        opacityBar.frame = NSRect(
+            x: round((bounds.width - opW) / 2.0),
+            y: 7,
+            width: max(60, opW),
+            height: opH
+        )
+
         let lblW: CGFloat = 52
         let lblH: CGFloat = 22
-        scaleLabel.frame = NSRect(x: 10, y: 10, width: lblW, height: lblH)
+        scaleLabel.frame = NSRect(x: 10, y: max(8, bounds.height - lblH - 8), width: lblW, height: lblH)
+        updateControlsVisibility()
     }
 
     public override func draw(_ dirtyRect: NSRect) {
@@ -407,13 +599,13 @@ public final class PinnedScreenshotContentView: NSView {
 
     public override func mouseEntered(with event: NSEvent) {
         isHovered = true
-        hoverBar.isHidden = false
+        updateControlsVisibility()
         needsDisplay = true
     }
 
     public override func mouseExited(with event: NSEvent) {
         isHovered = false
-        hoverBar.isHidden = true
+        updateControlsVisibility()
         needsDisplay = true
     }
 
@@ -546,6 +738,19 @@ public final class PinnedScreenshotContentView: NSView {
         hoverBar.addSubview(saveBtn)
         hoverBar.addSubview(closeBtn)
         addSubview(hoverBar)
+    }
+
+    private func setupOpacityBar() {
+        opacityBar.isHidden = true
+        opacityBar.onValueChanged = { [weak self] alpha in
+            self?.onRequestOpacity?(alpha)
+        }
+        opacityBar.onDraggingChanged = { [weak self] dragging in
+            guard let self else { return }
+            self.isSlidingOpacity = dragging
+            self.updateControlsVisibility()
+        }
+        addSubview(opacityBar)
     }
 
     private func setupScaleBadge() {

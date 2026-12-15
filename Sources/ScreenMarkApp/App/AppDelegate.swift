@@ -118,6 +118,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             pngData: Data(),
             onStatusMessage: { _ in }
         )
+        pinnedView.syncOpacitySlider(0.85)
+        pinnedView.setControlsVisibleForPreview(true)
         shadowHost.addSubview(pinnedView)
         container.addSubview(shadowHost)
 
