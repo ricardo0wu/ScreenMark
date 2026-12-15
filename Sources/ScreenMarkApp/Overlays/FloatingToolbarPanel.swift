@@ -165,7 +165,8 @@ struct FloatingToolbarView: View {
                                         .strokeBorder(selected ? Color.white : Color.black.opacity(0.25), lineWidth: selected ? 2.5 : 1)
                                 )
                                 .shadow(color: selected ? rgba.swiftUIColor.opacity(0.7) : .clear, radius: 3)
-                                .frame(width: 21, height: 26)
+                                .frame(width: 22, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .background(
@@ -194,7 +195,8 @@ struct FloatingToolbarView: View {
                                 Circle()
                                     .strokeBorder(controller.settings.useRandomGradient ? Color.white : Color.clear, lineWidth: 2.5)
                             )
-                            .frame(width: 22, height: 26)
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .background(
@@ -418,17 +420,18 @@ private struct ToolIconButton: View {
             action()
         } label: {
             Image(systemName: systemName)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 26, height: 26)
+                .font(.system(size: 13.5, weight: .medium))
+                .frame(width: 28, height: 28)
                 .foregroundStyle(isSelected ? Color.white : (disabled ? Color.secondary.opacity(0.45) : Color.primary))
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(
                             isSelected
                                 ? Color.accentColor
-                                : (isHovered ? Color.white.opacity(0.16) : Color.clear)
+                                : (isHovered ? Color.white.opacity(0.16) : Color.white.opacity(0.001))
                         )
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -469,6 +472,10 @@ private struct ActiveHoverTracker: NSViewRepresentable {
             self.hoverID = id
             self.tooltipText = tooltip
             self.tooltipState = tooltipState
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
         }
 
         override func updateTrackingAreas() {
