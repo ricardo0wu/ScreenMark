@@ -4,45 +4,72 @@ import Foundation
 @preconcurrency import ScreenCaptureKit
 import ScreenMarkCore
 
+public struct ScreenshotResult: Sendable {
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+    public let copiedToClipboard: Bool
+    public let savedURL: URL?
+}
+
+public enum ScreenshotError: LocalizedError {
+    case screenRecordingPermissionRequired
+    case captureFailed
+    case cropOutOfBounds
+    case encodeFailed
+
+    public var errorDescription: String? {
+        switch self {
+        case .screenRecordingPermissionRequired:
+            return "需要「录屏与系统录音」权限，请在系统设置中勾选 ScreenMark 后重试"
+        case .captureFailed:
+            return "未能捕获屏幕画面，请确认已开启录屏权限"
+        case .cropOutOfBounds:
+            return "框选区域无效，请重新框选"
+        case .encodeFailed:
+            return "截图 PNG 编码失败"
+        }
+    }
+}
+
 @MainActor
 public final class ScreenshotService {
     public static let shared = ScreenshotService()
     private init() {}
 
-    public func saveAnnotatedScreenshot(
+    /// Full-screen or region screenshot: composites underlying desktop (or whiteboard) + live annotations,
+    /// copies PNG+TIFF directly to macOS Clipboard, and optionally saves PNG to disk.
+    public func capture(
         screen: NSScreen,
+        cropRectInView: Rect2D?,
         document: AnnotationDocument,
         isWhiteboard: Bool,
         settings: AppSettings,
-        completion: (@MainActor (Result<URL, Error>) -> Void)? = nil
+        copyToClipboard: Bool = true,
+        saveToDisk: Bool = false,
+        completion: (@MainActor (Result<ScreenshotResult, Error>) -> Void)? = nil
     ) {
-        let dirPath = (settings.screenshotDirectoryPath as NSString).expandingTildeInPath
-        let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
-        } catch {
-            completion?(.failure(error))
-            return
-        }
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        let prefix = isWhiteboard ? "ScreenMark_Whiteboard" : "ScreenMark_Annotation"
-        let fileURL = dirURL.appendingPathComponent("\(prefix)_\(formatter.string(from: Date())).png")
-
-        let bounds = CGRect(origin: .zero, size: screen.frame.size)
+        let screenSize = screen.frame.size
         let scale = screen.backingScaleFactor
         let items = document.items(forDisplay: screen.displayID)
         let now = Date().timeIntervalSinceReferenceDate
 
         Task { @MainActor in
             var backgroundImage: CGImage? = nil
-            if !isWhiteboard && PermissionsService.shared.hasScreenRecordingPermission {
+            if !isWhiteboard {
+                guard PermissionsService.shared.hasScreenRecordingPermission else {
+                    PermissionsService.shared.requestScreenRecordingPermission()
+                    completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
+                    return
+                }
                 backgroundImage = await captureDisplayBackground(for: screen)
+                guard backgroundImage != nil else {
+                    completion?(.failure(ScreenshotError.captureFailed))
+                    return
+                }
             }
 
-            guard let pngData = renderCompositePNG(
-                size: bounds.size,
+            guard var fullImage = renderCompositeImage(
+                size: screenSize,
                 scale: scale,
                 backgroundImage: backgroundImage,
                 isWhiteboard: isWhiteboard,
@@ -50,17 +77,76 @@ public final class ScreenshotService {
                 settings: settings,
                 now: now
             ) else {
-                let err = NSError(domain: "ScreenMark", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to encode screenshot PNG"])
-                completion?(.failure(err))
+                completion?(.failure(ScreenshotError.encodeFailed))
                 return
             }
 
-            do {
-                try pngData.write(to: fileURL)
-                completion?(.success(fileURL))
-            } catch {
-                completion?(.failure(error))
+            if let cropRect = cropRectInView {
+                let pixelRect = GeometryEngine.pixelCropRect(
+                    forAppKitRect: cropRect,
+                    inScreenSize: screenSize,
+                    scale: Double(scale)
+                )
+                guard pixelRect.width >= 2, pixelRect.height >= 2,
+                      let cropped = fullImage.cropping(to: pixelRect) else {
+                    completion?(.failure(ScreenshotError.cropOutOfBounds))
+                    return
+                }
+                fullImage = cropped
             }
+
+            let bitmap = NSBitmapImageRep(cgImage: fullImage)
+            guard let pngData = bitmap.representation(using: .png, properties: [:]) else {
+                completion?(.failure(ScreenshotError.encodeFailed))
+                return
+            }
+
+            if copyToClipboard {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                let pbItem = NSPasteboardItem()
+                pbItem.setData(pngData, forType: .png)
+                if let tiffData = bitmap.tiffRepresentation {
+                    pbItem.setData(tiffData, forType: .tiff)
+                }
+                pasteboard.writeObjects([pbItem])
+                playShutterSound()
+            }
+
+            var savedURL: URL? = nil
+            if saveToDisk {
+                do {
+                    let dirPath = (settings.screenshotDirectoryPath as NSString).expandingTildeInPath
+                    let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+                    try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                    let formatter = DateFormatter()
+                    formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+                    let kind = isWhiteboard ? "Whiteboard" : (cropRectInView == nil ? "FullScreen" : "Region")
+                    let fileURL = dirURL.appendingPathComponent("ScreenMark_\(kind)_\(formatter.string(from: Date())).png")
+                    try pngData.write(to: fileURL)
+                    savedURL = fileURL
+                } catch {
+                    completion?(.failure(error))
+                    return
+                }
+            }
+
+            completion?(.success(ScreenshotResult(
+                pixelWidth: fullImage.width,
+                pixelHeight: fullImage.height,
+                copiedToClipboard: copyToClipboard,
+                savedURL: savedURL
+            )))
+        }
+    }
+
+    private func playShutterSound() {
+        let captureSoundPath = "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
+        if FileManager.default.fileExists(atPath: captureSoundPath),
+           let sound = NSSound(contentsOfFile: captureSoundPath, byReference: true) {
+            sound.play()
+        } else {
+            NSSound(named: NSSound.Name("Pop"))?.play()
         }
     }
 
@@ -75,8 +161,8 @@ public final class ScreenshotService {
             let excludedApps = content.applications.filter { $0.processID == ownPID }
             let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
             let config = SCStreamConfiguration()
-            config.width = Int(screen.frame.width * screen.backingScaleFactor)
-            config.height = Int(screen.frame.height * screen.backingScaleFactor)
+            config.width = Int(round(screen.frame.width * screen.backingScaleFactor))
+            config.height = Int(round(screen.frame.height * screen.backingScaleFactor))
             config.showsCursor = false
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         } catch {
@@ -84,7 +170,7 @@ public final class ScreenshotService {
         }
     }
 
-    private func renderCompositePNG(
+    private func renderCompositeImage(
         size: CGSize,
         scale: CGFloat,
         backgroundImage: CGImage?,
@@ -92,7 +178,7 @@ public final class ScreenshotService {
         items: [AnnotationItem],
         settings: AppSettings,
         now: TimeInterval
-    ) -> Data? {
+    ) -> CGImage? {
         let pxW = max(1, Int(round(size.width * scale)))
         let pxH = max(1, Int(round(size.height * scale)))
         guard let ctx = CGContext(
@@ -127,8 +213,6 @@ public final class ScreenshotService {
             now: now
         )
 
-        guard let cgImage = ctx.makeImage() else { return nil }
-        let bitmap = NSBitmapImageRep(cgImage: cgImage)
-        return bitmap.representation(using: .png, properties: [:])
+        return ctx.makeImage()
     }
 }

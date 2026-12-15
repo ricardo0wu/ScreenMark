@@ -261,6 +261,48 @@ struct ScreenMarkCoreTests {
         }
     }
 
+    @Test("Screenshot crop rect converts AppKit bottom-left points to CGImage top-left Retina pixels and renders overlay")
+    func regionScreenshotCropMathAndOverlayRender() throws {
+        let screenSize = CGSize(width: 1440, height: 900)
+        // Region near top-left of screen in AppKit coordinates (y from bottom: 600..800 => top-left y: 100..300)
+        let appKitSel = Rect2D(x: 100, y: 600, width: 400, height: 200)
+        let cropPx = GeometryEngine.pixelCropRect(forAppKitRect: appKitSel, inScreenSize: screenSize, scale: 2.0)
+
+        #expect(abs(cropPx.origin.x - 200) < 0.01)
+        #expect(abs(cropPx.origin.y - 200) < 0.01) // (900 - 800) * 2
+        #expect(abs(cropPx.width - 800) < 0.01)
+        #expect(abs(cropPx.height - 400) < 0.01)
+
+        // Default screenshot shortcuts
+        let settings = AppSettings()
+        #expect(settings.shortcut(for: .captureFullScreen).displayString == "⌃⇧S")
+        #expect(settings.shortcut(for: .captureRegion).displayString == "⌃⇧X")
+
+        // Render region screenshot overlay offscreen to verify visuals
+        let ctx = try #require(makeBitmapContext(width: 960, height: 540))
+        let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
+        ctx.setFillColor(RGBAColor(hex: 0x1E293B).cgColor)
+        ctx.fill(bounds)
+        ctx.setFillColor(RGBAColor(hex: 0x38BDF8).cgColor)
+        ctx.fill(CGRect(x: 240, y: 150, width: 460, height: 240))
+
+        CanvasRenderer.renderRegionCaptureOverlay(
+            in: ctx,
+            bounds: bounds,
+            selectionRect: Rect2D(x: 260, y: 160, width: 420, height: 210),
+            scale: 2.0
+        )
+        let img = try #require(ctx.makeImage())
+        let png = try encodePNG(img)
+        #expect(png.count > 4_000)
+
+        if let outDir = ProcessInfo.processInfo.environment["SCREENMARK_RENDER_OUT"] {
+            let dirURL = URL(fileURLWithPath: outDir, isDirectory: true)
+            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+            try png.write(to: dirURL.appendingPathComponent("verify-region-capture.png"))
+        }
+    }
+
     @Test("Auto-erase fades alpha smoothly and prunes expired strokes")
     func autoEraseAlphaAndExpiration() {
         let t0: TimeInterval = 1000.0

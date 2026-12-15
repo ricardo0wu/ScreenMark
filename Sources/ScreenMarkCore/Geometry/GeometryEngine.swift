@@ -121,6 +121,27 @@ public enum GeometryEngine {
         return p.distance(to: proj)
     }
 
+    /// Converts an AppKit view-local rect (bottom-left origin, points) into a CGImage pixel crop rect (top-left origin, pixels).
+    public static func pixelCropRect(
+        forAppKitRect rect: Rect2D,
+        inScreenSize screenSize: CGSize,
+        scale: Double
+    ) -> CGRect {
+        let clampedScale = max(1.0, scale)
+        let imgW = Double(screenSize.width) * clampedScale
+        let imgH = Double(screenSize.height) * clampedScale
+
+        let xPx = rect.minX * clampedScale
+        let topFromBottom = rect.maxY
+        let yPx = (Double(screenSize.height) - topFromBottom) * clampedScale
+        let wPx = rect.width * clampedScale
+        let hPx = rect.height * clampedScale
+
+        let raw = CGRect(x: xPx, y: yPx, width: wPx, height: hPx).integral
+        let bounds = CGRect(x: 0, y: 0, width: imgW, height: imgH)
+        return raw.intersection(bounds)
+    }
+
     public static func boundingBox(of item: AnnotationItem) -> Rect2D {
         let pad = max(item.lineWidth * 0.6, 6.0)
         switch item.geometry {

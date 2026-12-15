@@ -167,7 +167,19 @@ public final class MenuBarController: NSObject {
             action: #selector(clearAnnotations)
         )
         addItem(
-            title: "保存当前标注截图…",
+            title: "全屏截图到剪贴板",
+            hint: settings.shortcut(for: .captureFullScreen).displayString,
+            state: false,
+            action: #selector(captureFullScreen)
+        )
+        addItem(
+            title: "框选区域截图到剪贴板",
+            hint: settings.shortcut(for: .captureRegion).displayString,
+            state: false,
+            action: #selector(captureRegion)
+        )
+        addItem(
+            title: "保存当前标注截图到文件…",
             hint: "",
             state: false,
             action: #selector(saveScreenshot)
@@ -229,6 +241,14 @@ public final class MenuBarController: NSObject {
 
     @objc private func clearAnnotations() {
         controller.clearAnnotations()
+    }
+
+    @objc private func captureFullScreen() {
+        controller.captureFullScreenToClipboard()
+    }
+
+    @objc private func captureRegion() {
+        controller.beginRegionScreenshotToClipboard()
     }
 
     @objc private func saveScreenshot() {

@@ -103,6 +103,8 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
     case toggleInteractivePassThrough
     case decreaseEffectSize
     case increaseEffectSize
+    case captureFullScreen
+    case captureRegion
 
     public var id: String { rawValue }
 
@@ -117,6 +119,8 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
         case .toggleInteractivePassThrough: return "交互穿透模式"
         case .decreaseEffectSize: return "缩小光标 / 镜头尺寸"
         case .increaseEffectSize: return "放大光标 / 镜头尺寸"
+        case .captureFullScreen: return "全屏截图到剪贴板"
+        case .captureRegion: return "框选区域截图到剪贴板"
         }
     }
 
@@ -131,6 +135,8 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
         case .toggleInteractivePassThrough: return 107
         case .decreaseEffectSize: return 108
         case .increaseEffectSize: return 109
+        case .captureFullScreen: return 110
+        case .captureRegion: return 111
         }
     }
 
@@ -154,6 +160,10 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
             return KeyCombo(keyCode: 27, modifiers: [.control])                // ⌃-
         case .increaseEffectSize:
             return KeyCombo(keyCode: 24, modifiers: [.control])                // ⌃=
+        case .captureFullScreen:
+            return KeyCombo(keyCode: 1, modifiers: [.control, .shift])         // ⌃⇧S
+        case .captureRegion:
+            return KeyCombo(keyCode: 7, modifiers: [.control, .shift])         // ⌃⇧X
         }
     }
 }

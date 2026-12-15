@@ -13,7 +13,7 @@ public final class FloatingToolbarPanel: NSPanel {
         self.hostingView = hosting
 
         let initialSize = hosting.fittingSize
-        let width = max(860, initialSize.width + 8)
+        let width = max(900, initialSize.width + 8)
         let height = max(92, initialSize.height + 28)
 
         super.init(
@@ -46,7 +46,7 @@ public final class FloatingToolbarPanel: NSPanel {
     public func setVisible(_ visible: Bool, on screen: NSScreen?) {
         if visible {
             let fit = hostingView.fittingSize
-            let targetWidth = max(860, ceil(fit.width) + 12)
+            let targetWidth = max(900, ceil(fit.width) + 12)
             let targetHeight: CGFloat = 94
             if !hasUserPositioned, let screen = screen ?? NSScreen.main {
                 let x = screen.visibleFrame.midX - targetWidth / 2.0
@@ -206,10 +206,18 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "camera",
-                    helpText: "保存当前标注截图（PNG）",
+                    helpText: "全屏截图并复制到剪贴板（⌃⇧S）",
                     isSelected: false
                 ) {
-                    controller.saveScreenshot()
+                    controller.captureFullScreenToClipboard()
+                }
+
+                ToolIconButton(
+                    systemName: "crop",
+                    helpText: "框选区域截图并复制到剪贴板（⌃⇧X）",
+                    isSelected: false
+                ) {
+                    controller.beginRegionScreenshotToClipboard()
                 }
 
                 ToolIconButton(

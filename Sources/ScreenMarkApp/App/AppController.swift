@@ -29,9 +29,11 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private let hotKeyService = GlobalHotKeyService()
     private let mouseTracker = MouseTrackerService()
     private let magnifierCapture = MagnifierCaptureService()
+    private let regionCaptureController = RegionCaptureController()
     private var overlayManager: OverlayWindowManager!
     private var floatingToolbar: FloatingToolbarPanel?
     private var shortcutsPanel: ShortcutsOverlayPanel?
+    private var toastPanel: NSPanel?
     private var preferencesWindow: NSWindow?
     private var previousFrontmostApp: NSRunningApplication?
     private nonisolated(unsafe) var animationTimer: Timer?
@@ -179,6 +181,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             adjustEffectSize(delta: -16.0)
         case .increaseEffectSize:
             adjustEffectSize(delta: 16.0)
+        case .captureFullScreen:
+            captureFullScreenToClipboard()
+        case .captureRegion:
+            beginRegionScreenshotToClipboard()
         }
     }
 
@@ -268,21 +274,95 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     public func saveScreenshot(silent: Bool = false) {
+        captureFullScreenToClipboard(saveToDisk: true, silent: silent)
+    }
+
+    public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) {
         overlayManager.commitAllActiveTextFields()
         guard let screen = overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation) else { return }
-        ScreenshotService.shared.saveAnnotatedScreenshot(
-            screen: screen,
-            document: state.activeDocument,
-            isWhiteboard: state.isWhiteboardActive,
-            settings: settings
-        ) { [weak self] result in
-            guard let self, !silent else { return }
-            switch result {
-            case .success(let url):
-                self.showBanner("截图已保存：\(url.lastPathComponent)")
-            case .failure(let error):
-                self.showBanner("截图保存失败：\(error.localizedDescription)")
+
+        let shouldSave = saveToDisk || settings.autoSaveSessionScreenshots
+        let wasToolbarVisible = (state.isAnnotating || state.isWhiteboardActive) && state.showFloatingToolbar
+        let wasShortcutsVisible = state.isShortcutsCheatsheetVisible
+
+        if wasToolbarVisible { floatingToolbar?.setVisible(false, on: screen) }
+        if wasShortcutsVisible { shortcutsPanel?.setVisible(false, on: screen) }
+
+        Task { @MainActor [weak self] in
+            if wasToolbarVisible || wasShortcutsVisible {
+                try? await Task.sleep(for: .milliseconds(35))
             }
+            guard let self else { return }
+            ScreenshotService.shared.capture(
+                screen: screen,
+                cropRectInView: nil,
+                document: self.state.activeDocument,
+                isWhiteboard: self.state.isWhiteboardActive,
+                settings: self.settings,
+                copyToClipboard: true,
+                saveToDisk: shouldSave
+            ) { [weak self] result in
+                guard let self else { return }
+                if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: screen) }
+                if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: screen) }
+                guard !silent else { return }
+                switch result {
+                case .success(let info):
+                    let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
+                    self.showBanner("已复制全屏截图到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）\(suffix)")
+                case .failure(let error):
+                    self.showBanner("全屏截图失败：\(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    public func beginRegionScreenshotToClipboard() {
+        overlayManager.commitAllActiveTextFields()
+        let wasAnnotating = state.isAnnotating || state.isWhiteboardActive
+        let wasToolbarVisible = wasAnnotating && state.showFloatingToolbar
+        let wasShortcutsVisible = state.isShortcutsCheatsheetVisible
+        if !wasAnnotating {
+            capturePreviousAppFocus()
+        }
+
+        floatingToolbar?.setVisible(false, on: nil)
+        shortcutsPanel?.setVisible(false, on: nil)
+
+        regionCaptureController.begin { [weak self] capturedScreen, selectionRect in
+            guard let self else { return }
+            let shouldSave = self.settings.autoSaveSessionScreenshots
+            ScreenshotService.shared.capture(
+                screen: capturedScreen,
+                cropRectInView: selectionRect,
+                document: self.state.activeDocument,
+                isWhiteboard: self.state.isWhiteboardActive,
+                settings: self.settings,
+                copyToClipboard: true,
+                saveToDisk: shouldSave
+            ) { [weak self] result in
+                guard let self else { return }
+                if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: capturedScreen) }
+                if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: capturedScreen) }
+                if !wasAnnotating { self.restorePreviousAppFocus() }
+
+                switch result {
+                case .success(let info):
+                    let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
+                    self.showBanner("已复制区域截图到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）\(suffix)")
+                case .failure(let error):
+                    self.showBanner("区域截图失败：\(error.localizedDescription)")
+                }
+            }
+        } onCancelled: { [weak self] in
+            guard let self else { return }
+            if wasToolbarVisible {
+                self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: self.mouseTracker.currentGlobalLocation))
+            }
+            if wasShortcutsVisible {
+                self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: self.mouseTracker.currentGlobalLocation))
+            }
+            if !wasAnnotating { self.restorePreviousAppFocus() }
         }
     }
 
@@ -308,12 +388,66 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func showBanner(_ message: String) {
         statusBannerMessage = message
+        let toolbarVisible = (state.isAnnotating || state.isWhiteboardActive) && state.showFloatingToolbar
+        if !toolbarVisible {
+            showStandaloneToast(message)
+        } else {
+            toastPanel?.orderOut(nil)
+        }
         bannerClearTask?.cancel()
         bannerClearTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2.8))
             guard !Task.isCancelled else { return }
             self?.statusBannerMessage = nil
+            self?.toastPanel?.orderOut(nil)
         }
+    }
+
+    private func showStandaloneToast(_ message: String) {
+        let screen = overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation) ?? NSScreen.main
+        let view = HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(Color(nsColor: .systemCyan))
+            Text(message)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color(white: 0.08, opacity: 0.90), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+        .fixedSize()
+
+        let hosting = NSHostingView(rootView: view)
+        let size = hosting.fittingSize
+        let width = max(240, ceil(size.width) + 8)
+        let height = max(38, ceil(size.height) + 4)
+
+        let panel = toastPanel ?? {
+            let p = NSPanel(
+                contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 4)
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.ignoresMouseEvents = true
+            p.hasShadow = true
+            p.isReleasedWhenClosed = false
+            toastPanel = p
+            return p
+        }()
+
+        panel.contentView = hosting
+        if let screen {
+            let x = screen.visibleFrame.midX - width / 2.0
+            let y = screen.visibleFrame.maxY - height - 24.0
+            panel.setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+        }
+        panel.orderFrontRegardless()
     }
 
     // MARK: - AnnotationCanvasDelegate

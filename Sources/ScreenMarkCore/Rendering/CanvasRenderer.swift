@@ -646,4 +646,108 @@ public enum CanvasRenderer {
         )
         ctx.restoreGState()
     }
+
+    // MARK: - Region Screenshot Selection Overlay
+
+    public static func renderRegionCaptureOverlay(
+        in ctx: CGContext,
+        bounds: CGRect,
+        selectionRect: Rect2D?,
+        scale: Double = 2.0
+    ) {
+        ctx.saveGState()
+        let dimColor = RGBAColor(red: 0.02, green: 0.04, blue: 0.08, alpha: 0.42).cgColor
+
+        if let sel = selectionRect, sel.width >= 2, sel.height >= 2 {
+            let fullPath = CGMutablePath()
+            fullPath.addRect(bounds)
+            fullPath.addRect(sel.cgRect)
+            ctx.addPath(fullPath)
+            ctx.setFillColor(dimColor)
+            ctx.fillPath(using: .evenOdd)
+
+            // Crisp neon-cyan border around selection
+            ctx.setStrokeColor(RGBAColor(hex: 0x00E5FF, alpha: 0.96).cgColor)
+            ctx.setLineWidth(1.8)
+            ctx.stroke(sel.cgRect)
+
+            // 4 crisp corner handles
+            let hs: CGFloat = 7.0
+            let corners = [
+                CGPoint(x: sel.minX, y: sel.minY),
+                CGPoint(x: sel.maxX, y: sel.minY),
+                CGPoint(x: sel.minX, y: sel.maxY),
+                CGPoint(x: sel.maxX, y: sel.maxY)
+            ]
+            ctx.setFillColor(RGBAColor.presentifyWhite.cgColor)
+            ctx.setStrokeColor(RGBAColor(hex: 0x00B8D4).cgColor)
+            ctx.setLineWidth(1.4)
+            for corner in corners {
+                let r = CGRect(x: corner.x - hs / 2, y: corner.y - hs / 2, width: hs, height: hs)
+                ctx.fill(r)
+                ctx.stroke(r)
+            }
+
+            // Live pixel size badge above top-left corner of selection
+            let pxW = Int(round(sel.width * max(1.0, scale)))
+            let pxH = Int(round(sel.height * max(1.0, scale)))
+            let label = "\(pxW) × \(pxH)"
+            let pillW: CGFloat = max(94, CGFloat(label.count) * 8.2 + 18)
+            let pillH: CGFloat = 24
+            var pillX = CGFloat(sel.minX)
+            var pillY = CGFloat(sel.maxY) + 8
+            if pillY + pillH > bounds.maxY - 8 {
+                pillY = CGFloat(sel.maxY) - pillH - 8
+            }
+            if pillX + pillW > bounds.maxX - 8 {
+                pillX = bounds.maxX - pillW - 8
+            }
+            let pillRect = CGRect(x: max(8, pillX), y: max(8, pillY), width: pillW, height: pillH)
+            let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 7, cornerHeight: 7, transform: nil)
+            ctx.setFillColor(RGBAColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 0.88).cgColor)
+            ctx.addPath(pillPath)
+            ctx.fillPath()
+            ctx.setStrokeColor(RGBAColor(hex: 0x00E5FF, alpha: 0.55).cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.addPath(pillPath)
+            ctx.strokePath()
+            renderText(
+                label,
+                at: Point2D(x: Double(pillRect.minX) + 10, y: Double(pillRect.minY) + 6.5),
+                fontSize: 12.5,
+                color: .presentifyWhite,
+                in: ctx
+            )
+        } else {
+            ctx.setFillColor(dimColor)
+            ctx.fill(bounds)
+
+            // Centered top instruction pill
+            let hint = "拖拽框选截图区域 · 松手自动复制到剪贴板 · Esc / 右键取消"
+            let pillW: CGFloat = 410
+            let pillH: CGFloat = 34
+            let pillRect = CGRect(
+                x: bounds.midX - pillW / 2,
+                y: bounds.maxY - pillH - 36,
+                width: pillW,
+                height: pillH
+            )
+            let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 17, cornerHeight: 17, transform: nil)
+            ctx.setFillColor(RGBAColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 0.88).cgColor)
+            ctx.addPath(pillPath)
+            ctx.fillPath()
+            ctx.setStrokeColor(RGBAColor(hex: 0x00E5FF, alpha: 0.45).cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.addPath(pillPath)
+            ctx.strokePath()
+            renderText(
+                hint,
+                at: Point2D(x: Double(pillRect.minX) + 20, y: Double(pillRect.minY) + 11),
+                fontSize: 13,
+                color: .presentifyWhite,
+                in: ctx
+            )
+        }
+        ctx.restoreGState()
+    }
 }
