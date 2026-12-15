@@ -268,6 +268,53 @@ struct ScreenMarkCoreTests {
         #expect(badge.contains(Point2D(x: rectBox.maxX, y: rectBox.maxY)))
     }
 
+    @Test("Closely spaced lines prefer the later-drawn line and allow edge-border dragging when selected")
+    func closeLinesPreferLaterDrawnAndAllowEdgeDrag() {
+        var doc = AnnotationDocument()
+        let earlierLine = AnnotationItem(
+            geometry: .line(start: Point2D(x: 100, y: 200), end: Point2D(x: 300, y: 200)),
+            style: .solid(.presentifyRed),
+            lineWidth: 3,
+            displayID: 1
+        )
+        let laterLine = AnnotationItem(
+            geometry: .line(start: Point2D(x: 100, y: 208), end: Point2D(x: 300, y: 208)),
+            style: .solid(.presentifyBlue),
+            lineWidth: 3,
+            displayID: 1
+        )
+        doc.append(earlierLine)
+        doc.append(laterLine)
+
+        // Point between the two close lines must pick the later-drawn line
+        let pickedInitial = doc.pickMovableItem(at: Point2D(x: 200, y: 204), displayID: 1, currentlySelectedID: nil)
+        #expect(pickedInitial?.id == laterLine.id)
+
+        // Once laterLine is selected, grabbing near its outer blue selection border edge still drags laterLine
+        let laterBox = GeometryEngine.boundingBox(of: laterLine).expanded(by: 5)
+        let edgePoint = Point2D(x: 200, y: laterBox.maxY + 4.0)
+        let pickedByEdge = doc.pickMovableItem(at: edgePoint, displayID: 1, currentlySelectedID: laterLine.id)
+        #expect(pickedByEdge?.id == laterLine.id)
+
+        // Dragging freehand line translates all points cleanly
+        let freehand = AnnotationItem(
+            geometry: .freehand([Point2D(x: 50, y: 50), Point2D(x: 90, y: 70), Point2D(x: 140, y: 60)]),
+            style: .solid(.presentifyGreen),
+            lineWidth: 4,
+            displayID: 1
+        )
+        doc.append(freehand)
+        let grabbedNearEdge = doc.pickMovableItem(at: Point2D(x: 90, y: 82), displayID: 1, currentlySelectedID: nil)
+        #expect(grabbedNearEdge?.id == freehand.id)
+        let movedFreehand = doc.moveItem(id: freehand.id, dx: 30, dy: -20)
+        #expect(movedFreehand)
+        if case .freehand(let pts) = doc.item(id: freehand.id)?.geometry {
+            #expect(abs(pts[0].x - 80) < 0.001 && abs(pts[0].y - 30) < 0.001)
+        } else {
+            Issue.record("Expected translated freehand stroke")
+        }
+    }
+
     @Test("Screenshot crop rect converts AppKit bottom-left points to CGImage top-left Retina pixels and renders overlay")
     func regionScreenshotCropMathAndOverlayRender() throws {
         let screenSize = CGSize(width: 1440, height: 900)

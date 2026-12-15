@@ -73,6 +73,70 @@ public struct AnnotationDocument: Equatable, Sendable {
         hitItem(at: point, displayID: displayID, tolerance: tolerance)?.id
     }
 
+    /// Smart selection/drag picker designed for closely spaced lines and annotations:
+    /// 1. If a newer item (drawn after `currentlySelectedID`) is strictly hit, pick that newer item.
+    /// 2. If `currentlySelectedID` is hit on its stroke OR along its blue selection border edge (±8pt), keep & drag it.
+    /// 3. Strict stroke hit (`tolerance = 9pt`), newest-drawn first.
+    /// 4. Anywhere inside `currentlySelectedID`'s selection box.
+    /// 5. Generous edge-proximity hit (`tolerance = 16pt`), newest-drawn first.
+    public func pickMovableItem(
+        at point: Point2D,
+        displayID: UInt32? = nil,
+        currentlySelectedID: UUID? = nil
+    ) -> AnnotationItem? {
+        let visible = items(forDisplay: displayID)
+        guard !visible.isEmpty else { return nil }
+
+        let selectedIndex = currentlySelectedID.flatMap { id in visible.firstIndex(where: { $0.id == id }) }
+
+        // 1. Prefer any item drawn AFTER the currently selected one if strictly under the cursor
+        if let selIdx = selectedIndex, selIdx + 1 < visible.count {
+            for item in visible[(selIdx + 1)...].reversed() {
+                if GeometryEngine.hitTest(item: item, at: point, tolerance: 8.5) {
+                    return item
+                }
+            }
+        }
+
+        // 2. If currently selected item is grabbed on its stroke or near its blue selection border edge, drag it!
+        if let selIdx = selectedIndex {
+            let selected = visible[selIdx]
+            let box = GeometryEngine.boundingBox(of: selected).expanded(by: 5)
+            let onBorderEdge = box.expanded(by: 8.0).contains(point)
+                && !(box.insetBy(dx: 8.0, dy: 8.0).width > 0
+                     && box.insetBy(dx: 8.0, dy: 8.0).height > 0
+                     && box.insetBy(dx: 8.0, dy: 8.0).contains(point))
+            if GeometryEngine.hitTest(item: selected, at: point, tolerance: 10.0) || onBorderEdge {
+                return selected
+            }
+        }
+
+        // 3. Strict stroke hit, newest-drawn (later-drawn) first
+        for item in visible.reversed() {
+            if GeometryEngine.hitTest(item: item, at: point, tolerance: 9.0) {
+                return item
+            }
+        }
+
+        // 4. Inside currently selected item's selection box
+        if let selIdx = selectedIndex {
+            let selected = visible[selIdx]
+            let box = GeometryEngine.boundingBox(of: selected).expanded(by: 5)
+            if box.contains(point) {
+                return selected
+            }
+        }
+
+        // 5. Generous edge-proximity hit for thin lines/strokes, newest-drawn first
+        for item in visible.reversed() {
+            if GeometryEngine.hitTest(item: item, at: point, tolerance: 16.0) {
+                return item
+            }
+        }
+
+        return nil
+    }
+
     @discardableResult
     public mutating func moveItem(id: UUID, dx: Double, dy: Double) -> Bool {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }

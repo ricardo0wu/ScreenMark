@@ -300,7 +300,11 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 hoveredItemID = nil
                 needsRedraw = true
             }
-            let newMovable = delegate.currentState.activeDocument.hitItemID(at: point, displayID: displayID)
+            let newMovable = delegate.currentState.activeDocument.pickMovableItem(
+                at: point,
+                displayID: displayID,
+                currentlySelectedID: selectedItemID
+            )?.id
             if newMovable != hoveredMovableID {
                 hoveredMovableID = newMovable
                 needsRedraw = true
@@ -381,9 +385,13 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return
         }
 
-        // Select/Move tool OR holding Space grabs and drags ANY existing annotation
+        // Select/Move tool OR holding Space grabs and drags ANY existing annotation (newest-first + edge grab)
         if tool == .select || isSpaceHeld {
-            if let hit = delegate.currentState.activeDocument.hitItem(at: point, displayID: displayID) {
+            if let hit = delegate.currentState.activeDocument.pickMovableItem(
+                at: point,
+                displayID: displayID,
+                currentlySelectedID: selectedItemID
+            ) {
                 selectedItemID = hit.id
                 draggingOriginalItem = hit
                 draggingStartPoint = point
