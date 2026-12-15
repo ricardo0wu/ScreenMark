@@ -708,13 +708,17 @@ public enum CanvasRenderer {
             ctx.setFillColor(dimColor)
             ctx.fillPath(using: .evenOdd)
 
-            // Crisp neon-cyan border around selection
-            ctx.setStrokeColor(RGBAColor(hex: 0x00E5FF, alpha: 0.96).cgColor)
-            ctx.setLineWidth(1.8)
+            // Refined macOS-style hairline border (subtle dark outer + crisp translucent white inner)
+            ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.35).cgColor)
+            ctx.setLineWidth(2.0)
+            ctx.stroke(sel.cgRect.insetBy(dx: -0.5, dy: -0.5))
+
+            ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.92).cgColor)
+            ctx.setLineWidth(1.2)
             ctx.stroke(sel.cgRect)
 
-            // 4 crisp corner handles
-            let hs: CGFloat = 7.0
+            // 4 subtle circular corner dots
+            let hs: CGFloat = 6.0
             let corners = [
                 CGPoint(x: sel.minX, y: sel.minY),
                 CGPoint(x: sel.maxX, y: sel.minY),
@@ -722,19 +726,19 @@ public enum CanvasRenderer {
                 CGPoint(x: sel.maxX, y: sel.maxY)
             ]
             ctx.setFillColor(RGBAColor.presentifyWhite.cgColor)
-            ctx.setStrokeColor(RGBAColor(hex: 0x00B8D4).cgColor)
-            ctx.setLineWidth(1.4)
+            ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.32).cgColor)
+            ctx.setLineWidth(1.0)
             for corner in corners {
                 let r = CGRect(x: corner.x - hs / 2, y: corner.y - hs / 2, width: hs, height: hs)
-                ctx.fill(r)
-                ctx.stroke(r)
+                ctx.fillEllipse(in: r)
+                ctx.strokeEllipse(in: r)
             }
 
-            // Live pixel size badge above top-left corner of selection
+            // Live pixel size badge above top-left corner of selection (Apple dark glass pill)
             let pxW = Int(round(sel.width * max(1.0, scale)))
             let pxH = Int(round(sel.height * max(1.0, scale)))
             let label = "\(pxW) × \(pxH)"
-            let pillW: CGFloat = max(94, CGFloat(label.count) * 8.2 + 18)
+            let pillW: CGFloat = max(92, CGFloat(label.count) * 8.0 + 18)
             let pillH: CGFloat = 24
             var pillX = CGFloat(sel.minX)
             var pillY = CGFloat(sel.maxY) + 8
@@ -745,12 +749,12 @@ public enum CanvasRenderer {
                 pillX = bounds.maxX - pillW - 8
             }
             let pillRect = CGRect(x: max(8, pillX), y: max(8, pillY), width: pillW, height: pillH)
-            let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 7, cornerHeight: 7, transform: nil)
-            ctx.setFillColor(RGBAColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 0.88).cgColor)
+            let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 8, cornerHeight: 8, transform: nil)
+            ctx.setFillColor(RGBAColor(red: 0.11, green: 0.11, blue: 0.13, alpha: 0.84).cgColor)
             ctx.addPath(pillPath)
             ctx.fillPath()
-            ctx.setStrokeColor(RGBAColor(hex: 0x00E5FF, alpha: 0.55).cgColor)
-            ctx.setLineWidth(1.0)
+            ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.22).cgColor)
+            ctx.setLineWidth(0.75)
             ctx.addPath(pillPath)
             ctx.strokePath()
             renderText(

@@ -89,7 +89,8 @@ public final class PinnedScreenshotManager {
         notifyChanged()
 
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.12
+            ctx.duration = 0.14
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0.0
         }, completionHandler: {
             Task { @MainActor in
@@ -112,7 +113,7 @@ public final class PinnedScreenshotManager {
 @MainActor
 public final class PinnedScreenshotPanel: NSPanel {
     public let pinnedView: PinnedScreenshotContentView
-    private let baseSize: NSSize
+    private let baseImageSize: NSSize
     private var currentScale: CGFloat = 1.0
     private let onClose: @MainActor (PinnedScreenshotPanel) -> Void
 
@@ -124,8 +125,9 @@ public final class PinnedScreenshotPanel: NSPanel {
         onStatusMessage: @escaping @MainActor (String) -> Void,
         onClose: @escaping @MainActor (PinnedScreenshotPanel) -> Void
     ) {
-        self.baseSize = initialFrame.size
+        self.baseImageSize = initialFrame.size
         self.onClose = onClose
+
         self.pinnedView = PinnedScreenshotContentView(
             frame: NSRect(origin: .zero, size: initialFrame.size),
             cgImage: cgImage,
@@ -144,6 +146,7 @@ public final class PinnedScreenshotPanel: NSPanel {
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear
+        // Native macOS WindowServer compositor shadow automatically follows the rounded alpha shape!
         self.hasShadow = true
         self.alphaValue = initialAlpha
         self.isMovableByWindowBackground = false
@@ -169,21 +172,21 @@ public final class PinnedScreenshotPanel: NSPanel {
     public override var canBecomeKey: Bool { true }
     public override var canBecomeMain: Bool { false }
 
-    /// Subtle 0.2s lift-off pop + luminous cyan rim pulse so the user immediately sees
-    /// the screenshot has peeled off the desktop and is now floating live.
+    /// Understated native macOS lift-off motion (gentle settle + real WindowServer shadow)
     public func playLiftAppearanceAnimation() {
-        pinnedView.triggerLiftPulse()
+        pinnedView.playSubtleLiftAnimation()
         let finalFrame = frame
         let liftedFrame = NSRect(
-            x: finalFrame.origin.x - 2,
-            y: finalFrame.origin.y + 3,
-            width: finalFrame.width + 4,
-            height: finalFrame.height + 4
+            x: finalFrame.origin.x,
+            y: finalFrame.origin.y + 4,
+            width: finalFrame.width,
+            height: finalFrame.height
         )
         setFrame(liftedFrame, display: true)
+        invalidateShadow()
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.20
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             self.animator().setFrame(finalFrame, display: true)
         }
     }
@@ -197,24 +200,23 @@ public final class PinnedScreenshotPanel: NSPanel {
         guard abs(clamped - currentScale) > 0.005 else { return }
         currentScale = clamped
 
-        let newW = max(48, round(baseSize.width * clamped))
-        let newH = max(48, round(baseSize.height * clamped))
+        let newImgW = max(48, round(baseImageSize.width * clamped))
+        let newImgH = max(48, round(baseImageSize.height * clamped))
         let oldCenter = NSPoint(x: frame.midX, y: frame.midY)
         let newFrame = NSRect(
-            x: round(oldCenter.x - newW / 2.0),
-            y: round(oldCenter.y - newH / 2.0),
-            width: newW,
-            height: newH
+            x: round(oldCenter.x - newImgW / 2.0),
+            y: round(oldCenter.y - newImgH / 2.0),
+            width: newImgW,
+            height: newImgH
         )
         setFrame(newFrame, display: true)
         pinnedView.frame = NSRect(origin: .zero, size: newFrame.size)
+        invalidateShadow()
         pinnedView.updateScaleBadge(clamped)
     }
 }
 
-/// Shield view that absorbs clicks inside the hover mini-bar (even in 1px gaps between buttons)
-/// so rapid clicks on Copy/Save NEVER bubble through to trigger double-click close.
-private final class HoverBarShieldView: NSView {
+private final class HoverBarShieldView: NSVisualEffectView {
     override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {}
 }
@@ -231,14 +233,14 @@ public final class PinnedScreenshotContentView: NSView {
     public var onRequestOpacity: ((CGFloat) -> Void)?
 
     private var isHovered = false
-    private var isLiftPulsing = false
+    private var isLifting = false
     private var trackingAreaRef: NSTrackingArea?
     private let hoverBar = HoverBarShieldView()
     private var copyButton: NSButton?
     private let scaleLabel = NSTextField(labelWithString: "")
     private var scaleFadeTask: Task<Void, Never>?
     private var copyResetTask: Task<Void, Never>?
-    private var pulseTask: Task<Void, Never>?
+    private var liftTask: Task<Void, Never>?
 
     public init(
         frame: NSRect,
@@ -252,8 +254,7 @@ public final class PinnedScreenshotContentView: NSView {
         super.init(frame: frame)
 
         wantsLayer = true
-        layer?.cornerRadius = 6
-        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.clear.cgColor
         setupHoverBar()
         setupScaleBadge()
     }
@@ -264,15 +265,16 @@ public final class PinnedScreenshotContentView: NSView {
 
     public override var acceptsFirstResponder: Bool { true }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    public override var isOpaque: Bool { false }
 
-    public func triggerLiftPulse() {
-        isLiftPulsing = true
+    public func playSubtleLiftAnimation() {
+        isLifting = true
         needsDisplay = true
-        pulseTask?.cancel()
-        pulseTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(420))
+        liftTask?.cancel()
+        liftTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(260))
             guard !Task.isCancelled else { return }
-            self?.isLiftPulsing = false
+            self?.isLifting = false
             self?.needsDisplay = true
         }
     }
@@ -302,31 +304,91 @@ public final class PinnedScreenshotContentView: NSView {
             width: barW,
             height: barH
         )
-        let lblW: CGFloat = 54
+        let lblW: CGFloat = 52
         let lblH: CGFloat = 22
-        scaleLabel.frame = NSRect(x: 8, y: 8, width: lblW, height: lblH)
+        scaleLabel.frame = NSRect(x: 10, y: 10, width: lblW, height: lblH)
     }
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.interpolationQuality = .high
-        ctx.draw(cgImage, in: bounds)
+        ctx.clear(bounds)
 
-        let borderColor: CGColor
-        let borderWidth: CGFloat
-        if isLiftPulsing {
-            borderColor = RGBAColor(hex: 0x00F5FF, alpha: 1.0).cgColor
-            borderWidth = 4.0
-        } else if isHovered {
-            borderColor = RGBAColor(hex: 0x00E5FF, alpha: 0.95).cgColor
-            borderWidth = 3.0
-        } else {
-            borderColor = RGBAColor(hex: 0x00E5FF, alpha: 0.58).cgColor
-            borderWidth = 2.0
+        let rect = bounds
+        guard rect.width > 4 && rect.height > 4 else { return }
+        let cornerRadius: CGFloat = min(10.0, min(rect.width, rect.height) * 0.15)
+        let cardPath = CGPath(roundedRect: rect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+
+        // 1. Crisp Retina screenshot clipped to native Apple continuous-feel rounded rect
+        ctx.saveGState()
+        ctx.addPath(cardPath)
+        ctx.clip()
+        ctx.interpolationQuality = .high
+        ctx.draw(cgImage, in: rect)
+
+        // 2. Subtle inner edge vignette gradient (barely-there macOS window bevel depth, zero colored border!)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let edgeDepth: CGFloat = 10.0
+        // Soft bottom depth shade
+        if let bottomShade = CGGradient(
+            colorsSpace: cs,
+            colors: [CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.09), CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.0)] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.drawLinearGradient(
+                bottomShade,
+                start: CGPoint(x: rect.midX, y: rect.minY),
+                end: CGPoint(x: rect.midX, y: rect.minY + edgeDepth),
+                options: []
+            )
         }
-        ctx.setStrokeColor(borderColor)
-        ctx.setLineWidth(borderWidth)
-        ctx.stroke(bounds.insetBy(dx: 1.0, dy: 1.0))
+        // Soft top glass sheen
+        if let topSheen = CGGradient(
+            colorsSpace: cs,
+            colors: [CGColor(srgbRed: 1, green: 1, blue: 1, alpha: isLifting ? 0.24 : 0.12), CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.0)] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.drawLinearGradient(
+                topSheen,
+                start: CGPoint(x: rect.midX, y: rect.maxY),
+                end: CGPoint(x: rect.midX, y: rect.maxY - edgeDepth),
+                options: []
+            )
+        }
+        ctx.restoreGState()
+
+        // 3. Seamless Apple macOS hairline treatment:
+        //    (a) Ultra-fine outer dark hairline (0.5pt) for light desktops
+        ctx.saveGState()
+        ctx.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: isHovered ? 0.22 : 0.15))
+        ctx.setLineWidth(0.75)
+        ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: 0.375, dy: 0.375), cornerWidth: max(1, cornerRadius - 0.375), cornerHeight: max(1, cornerRadius - 0.375), transform: nil))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        //    (b) Vertical specular white inner hairline gradient (top brighter -> bottom softer) for dark desktops
+        ctx.saveGState()
+        let innerRect = rect.insetBy(dx: 1.0, dy: 1.0)
+        let innerPath = CGPath(roundedRect: innerRect, cornerWidth: max(1, cornerRadius - 1.0), cornerHeight: max(1, cornerRadius - 1.0), transform: nil)
+        let strokedInner = innerPath.copy(strokingWithWidth: 1.0, lineCap: .round, lineJoin: .round, miterLimit: 4)
+        ctx.addPath(strokedInner)
+        ctx.clip()
+        let topAlpha: CGFloat = isLifting ? 0.62 : (isHovered ? 0.50 : 0.34)
+        let midAlpha: CGFloat = isHovered ? 0.20 : 0.13
+        let botAlpha: CGFloat = isHovered ? 0.12 : 0.06
+        let rimColors = [
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: topAlpha),
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: midAlpha),
+            CGColor(srgbRed: 1, green: 1, blue: 1, alpha: botAlpha)
+        ] as CFArray
+        if let rimGrad = CGGradient(colorsSpace: cs, colors: rimColors, locations: [0.0, 0.35, 1.0]) {
+            ctx.drawLinearGradient(
+                rimGrad,
+                start: CGPoint(x: rect.midX, y: rect.maxY),
+                end: CGPoint(x: rect.midX, y: rect.minY),
+                options: []
+            )
+        }
+        ctx.restoreGState()
     }
 
     public func updateScaleBadge(_ scale: CGFloat) {
@@ -393,22 +455,10 @@ public final class PinnedScreenshotContentView: NSView {
         }
         if event.modifierFlags.contains(.command) {
             let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            if key == "c" {
-                copyToClipboard()
-                return
-            }
-            if key == "s" {
-                saveAsPNG()
-                return
-            }
-            if key == "w" {
-                onRequestClose?()
-                return
-            }
-            if key == "0" {
-                onRequestResetScale?()
-                return
-            }
+            if key == "c" { copyToClipboard(); return }
+            if key == "s" { saveAsPNG(); return }
+            if key == "w" { onRequestClose?(); return }
+            if key == "0" { onRequestResetScale?(); return }
         }
         super.keyDown(with: event)
     }
@@ -438,7 +488,7 @@ public final class PinnedScreenshotContentView: NSView {
             try? await Task.sleep(for: .seconds(1.1))
             guard !Task.isCancelled else { return }
             btn?.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "复制到剪贴板")
-            btn?.contentTintColor = .white
+            btn?.contentTintColor = .labelColor
         }
     }
 
@@ -472,11 +522,15 @@ public final class PinnedScreenshotContentView: NSView {
     }
 
     private func setupHoverBar() {
+        hoverBar.material = .hudWindow
+        hoverBar.blendingMode = .withinWindow
+        hoverBar.state = .active
         hoverBar.wantsLayer = true
-        hoverBar.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.88).cgColor
         hoverBar.layer?.cornerRadius = 13
-        hoverBar.layer?.borderWidth = 0.8
-        hoverBar.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
+        hoverBar.layer?.cornerCurve = .continuous
+        hoverBar.layer?.masksToBounds = true
+        hoverBar.layer?.borderWidth = 0.75
+        hoverBar.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
         hoverBar.isHidden = true
 
         let copyBtn = makeMiniButton(symbol: "doc.on.doc", tooltip: "复制到剪贴板（⌘C）", action: #selector(copyToClipboard))
@@ -495,13 +549,14 @@ public final class PinnedScreenshotContentView: NSView {
     }
 
     private func setupScaleBadge() {
-        scaleLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        scaleLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         scaleLabel.textColor = .white
         scaleLabel.alignment = .center
         scaleLabel.drawsBackground = true
-        scaleLabel.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.84)
+        scaleLabel.backgroundColor = NSColor(calibratedWhite: 0.10, alpha: 0.78)
         scaleLabel.wantsLayer = true
-        scaleLabel.layer?.cornerRadius = 6
+        scaleLabel.layer?.cornerRadius = 7
+        scaleLabel.layer?.cornerCurve = .continuous
         scaleLabel.layer?.masksToBounds = true
         scaleLabel.isHidden = true
         addSubview(scaleLabel)
@@ -512,7 +567,7 @@ public final class PinnedScreenshotContentView: NSView {
         btn.isBordered = false
         btn.bezelStyle = .regularSquare
         btn.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip)
-        btn.contentTintColor = .white
+        btn.contentTintColor = .labelColor
         btn.toolTip = tooltip
         btn.target = self
         btn.action = action

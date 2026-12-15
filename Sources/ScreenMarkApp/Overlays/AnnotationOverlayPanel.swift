@@ -82,6 +82,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var draggingHasMoved: Bool = false
     private var dragStartedFromTextTool: Bool = false
     private var isSpaceHeld: Bool = false
+    private var activeTextContainer: NSView?
     private var activeTextField: NSTextField?
     private var activeTextOrigin: Point2D?
     private var activeTextStyle: StrokeColorStyle = .solid(.presentifyRed)
@@ -221,7 +222,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let fontSize = activeTextFontSize
         let style = activeTextStyle
 
-        field.removeFromSuperview()
+        activeTextContainer?.removeFromSuperview()
+        activeTextContainer = nil
         activeTextField = nil
         activeTextOrigin = nil
         editingExistingItem = nil
@@ -651,46 +653,119 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func openTextEditor(at point: Point2D, initialText: String, fontSize: Double, style: StrokeColorStyle) {
+        activeTextContainer?.removeFromSuperview()
+        activeTextContainer = nil
+        activeTextField = nil
+
         activeTextStyle = style
         activeTextOrigin = point
         activeTextFontSize = fontSize
 
         let cgFontSize = CGFloat(fontSize)
-        let fieldHeight = cgFontSize * 1.65
-        let clampedX = max(12.0, min(point.x - 6, Double(bounds.width) - 240.0))
-        let clampedY = max(12.0, min(point.y - Double(cgFontSize) * 0.32, Double(bounds.height) - Double(fieldHeight) - 12.0))
-        let fieldWidth = max(280.0, min(560.0, Double(bounds.width) - clampedX - 24.0))
+        let padX: CGFloat = 14
+        let padY: CGFloat = 8
+        let font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
+        let desiredWidth = computeTextContainerWidth(for: initialText, font: font, padX: padX, originX: point.x)
+        let containerHeight = ceil(cgFontSize * 1.38) + padY * 2
 
-        let fieldRect = CGRect(
-            x: clampedX,
-            y: clampedY,
-            width: fieldWidth,
-            height: Double(fieldHeight)
-        )
-        let field = NSTextField(frame: fieldRect)
-        field.isBordered = true
+        let clampedX = max(12.0, min(point.x - Double(padX), Double(bounds.width) - Double(desiredWidth) - 16.0))
+        let clampedY = max(12.0, min(point.y - Double(cgFontSize) * 0.25 - Double(padY), Double(bounds.height) - Double(containerHeight) - 16.0))
+
+        // Outer shadow wrapper (macOS Spotlight / Keynote floating popover aesthetic)
+        let shadowWrapper = NSView(frame: CGRect(x: clampedX, y: clampedY, width: Double(desiredWidth), height: Double(containerHeight)))
+        shadowWrapper.wantsLayer = true
+        shadowWrapper.shadow = {
+            let s = NSShadow()
+            s.shadowColor = NSColor.black.withAlphaComponent(0.32)
+            s.shadowBlurRadius = 18
+            s.shadowOffset = NSSize(width: 0, height: -6)
+            return s
+        }()
+
+        // Adaptive frosted Apple glass vibrancy: light frosted glass for dark ink, dark frosted glass for bright ink
+        let rgb = style.primaryColor
+        let luminance = 0.2126 * rgb.red + 0.7152 * rgb.green + 0.0722 * rgb.blue
+        let useLightGlass = luminance < 0.26
+
+        let blurView = NSVisualEffectView(frame: shadowWrapper.bounds)
+        blurView.autoresizingMask = [.width, .height]
+        blurView.material = useLightGlass ? .popover : .hudWindow
+        blurView.appearance = NSAppearance(named: useLightGlass ? .aqua : .darkAqua)
+        blurView.blendingMode = .behindWindow
+        blurView.state = .active
+        blurView.wantsLayer = true
+        blurView.layer?.cornerRadius = 11
+        blurView.layer?.cornerCurve = .continuous
+        blurView.layer?.masksToBounds = true
+        blurView.layer?.borderWidth = 0.75
+        blurView.layer?.borderColor = (useLightGlass
+            ? NSColor.black.withAlphaComponent(0.14)
+            : NSColor.white.withAlphaComponent(0.28)).cgColor
+
+        // Clean borderless NSTextField centered vertically inside glass container
+        let field = NSTextField(frame: NSRect(
+            x: padX,
+            y: padY - 2,
+            width: desiredWidth - padX * 2,
+            height: containerHeight - padY * 2 + 2
+        ))
+        field.autoresizingMask = [.width, .height]
+        field.isBordered = false
         field.isBezeled = false
         field.focusRingType = .none
-        field.drawsBackground = true
-        field.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.62)
-        field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .systemRed
-        field.font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
-        field.placeholderString = "输入文字…（回车确认，Esc 取消）"
+        field.drawsBackground = false
+        field.backgroundColor = .clear
+        field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .labelColor
+        field.font = font
+        field.placeholderAttributedString = NSAttributedString(
+            string: "输入文字…",
+            attributes: [
+                .font: font,
+                .foregroundColor: useLightGlass
+                    ? NSColor.black.withAlphaComponent(0.32)
+                    : NSColor.white.withAlphaComponent(0.42)
+            ]
+        )
         field.stringValue = initialText
-        field.wantsLayer = true
-        field.layer?.cornerRadius = 8
-        field.layer?.borderWidth = 1.5
-        field.layer?.borderColor = style.primaryColor.cgColor
         field.delegate = self
 
-        addSubview(field)
+        blurView.addSubview(field)
+        shadowWrapper.addSubview(blurView)
+        addSubview(shadowWrapper)
+
+        activeTextContainer = shadowWrapper
         activeTextField = field
         needsDisplay = true
         window?.makeFirstResponder(field)
 
-        // Place caret at end when editing existing text so user can immediately continue typing or backspace
-        if !initialText.isEmpty, let editor = field.currentEditor() {
-            editor.selectedRange = NSRange(location: (initialText as NSString).length, length: 0)
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.insertionPointColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .controlAccentColor
+            if !initialText.isEmpty {
+                editor.selectedRange = NSRange(location: (initialText as NSString).length, length: 0)
+            }
+        }
+    }
+
+    private func computeTextContainerWidth(for text: String, font: NSFont, padX: CGFloat, originX: Double) -> CGFloat {
+        let sample = text.isEmpty ? "输入文字…" : text
+        let measured = (sample as NSString).size(withAttributes: [.font: font]).width
+        let maxAvail = max(200.0, CGFloat(bounds.width) - CGFloat(originX) - 24.0)
+        return min(maxAvail, max(168.0, ceil(measured) + padX * 2 + 36.0))
+    }
+
+    public func controlTextDidChange(_ obj: Notification) {
+        guard let field = activeTextField,
+              let container = activeTextContainer,
+              let origin = activeTextOrigin else { return }
+        let font = field.font ?? NSFont.systemFont(ofSize: CGFloat(activeTextFontSize), weight: .semibold)
+        let newWidth = computeTextContainerWidth(for: field.stringValue, font: font, padX: 14, originX: origin.x)
+        var frame = container.frame
+        if abs(frame.width - newWidth) > 2 {
+            frame.size.width = newWidth
+            if frame.maxX > bounds.width - 12 {
+                frame.origin.x = max(12, bounds.width - 12 - newWidth)
+            }
+            container.frame = frame
         }
     }
 
@@ -704,7 +779,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            activeTextField?.removeFromSuperview()
+            activeTextContainer?.removeFromSuperview()
+            activeTextContainer = nil
             activeTextField = nil
             activeTextOrigin = nil
             editingExistingItem = nil
