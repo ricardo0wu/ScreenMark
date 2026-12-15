@@ -53,14 +53,17 @@ public final class MagnifierCaptureService {
         let localYFromBottom = cursor.y - Double(screenFrame.origin.y)
         let localYFromTop = Double(screenFrame.height) - localYFromBottom
 
-        let rawSourceRect = CGRect(
-            x: localX - sourceSizePts / 2.0,
-            y: localYFromTop - sourceSizePts / 2.0,
-            width: sourceSizePts,
-            height: sourceSizePts
+        let effectiveSourceSize = min(sourceSizePts, Double(min(screenFrame.width, screenFrame.height)))
+        let maxX = max(0.0, Double(screenFrame.width) - effectiveSourceSize)
+        let maxY = max(0.0, Double(screenFrame.height) - effectiveSourceSize)
+        let clampedOriginX = min(max(localX - effectiveSourceSize / 2.0, 0.0), maxX)
+        let clampedOriginY = min(max(localYFromTop - effectiveSourceSize / 2.0, 0.0), maxY)
+        let clampedSourceRect = CGRect(
+            x: clampedOriginX,
+            y: clampedOriginY,
+            width: effectiveSourceSize,
+            height: effectiveSourceSize
         )
-        let displayBounds = CGRect(x: 0, y: 0, width: screenFrame.width, height: screenFrame.height)
-        let clampedSourceRect = rawSourceRect.intersection(displayBounds)
 
         guard clampedSourceRect.width > 4 && clampedSourceRect.height > 4 else {
             isCapturing = false

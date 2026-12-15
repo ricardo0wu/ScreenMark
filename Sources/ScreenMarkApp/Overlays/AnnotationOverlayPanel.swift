@@ -8,8 +8,8 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     var currentSettings: AppSettings { get }
     var currentState: PresentationCoordinatorState { get }
     func commitAnnotation(_ item: AnnotationItem)
-    func eraseAnnotation(at point: Point2D)
-    func deleteAnnotations(intersecting rect: Rect2D)
+    func eraseAnnotation(at point: Point2D, displayID: UInt32)
+    func deleteAnnotations(intersecting rect: Rect2D, displayID: UInt32)
     func nextStrokeStyle() -> StrokeColorStyle
     func selectTool(_ tool: DrawingTool)
     func selectFavoriteColor(index: Int)
@@ -28,7 +28,10 @@ public final class AnnotationOverlayPanel: NSPanel {
     public let canvasView: AnnotationCanvasView
 
     public init(for screen: NSScreen, delegate: AnnotationCanvasDelegate) {
-        self.canvasView = AnnotationCanvasView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        self.canvasView = AnnotationCanvasView(
+            frame: CGRect(origin: .zero, size: screen.frame.size),
+            displayID: screen.displayID
+        )
         self.canvasView.delegate = delegate
 
         super.init(
@@ -56,6 +59,7 @@ public final class AnnotationOverlayPanel: NSPanel {
 @MainActor
 public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     public weak var delegate: AnnotationCanvasDelegate?
+    public let displayID: UInt32
 
     private var draftItem: AnnotationItem?
     private var dragStartPoint: Point2D?
@@ -63,12 +67,74 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var draftStyle: StrokeColorStyle = .solid(.presentifyRed)
     private var isCommandSelecting = false
     private var selectionRect: Rect2D?
+    private var hoveredItemID: UUID?
     private var activeTextField: NSTextField?
     private var activeTextOrigin: Point2D?
     private var activeTextStyle: StrokeColorStyle = .solid(.presentifyRed)
+    private var trackingAreaRef: NSTrackingArea?
+
+    public init(frame frameRect: NSRect, displayID: UInt32) {
+        self.displayID = displayID
+        super.init(frame: frameRect)
+    }
+
+    required init?(coder: NSCoder) {
+        self.displayID = CGMainDisplayID()
+        super.init(coder: coder)
+    }
 
     public override var acceptsFirstResponder: Bool { true }
     public override var isOpaque: Bool { false }
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    public override func cursorUpdate(with event: NSEvent) {
+        applyToolCursor(modifierFlags: event.modifierFlags)
+    }
+
+    public func applyToolCursor(modifierFlags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+        guard let delegate else { return }
+        if modifierFlags.contains(.command) {
+            NSCursor.disappearingItem.set()
+            return
+        }
+        switch delegate.currentState.activeTool {
+        case .text:
+            NSCursor.iBeam.set()
+        case .eraser:
+            Self.eraserCursor.set()
+        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle:
+            NSCursor.crosshair.set()
+        }
+    }
+
+    private static let eraserCursor: NSCursor = {
+        let size = NSSize(width: 22, height: 22)
+        let img = NSImage(size: size)
+        img.lockFocus()
+        let rect = NSRect(x: 2, y: 2, width: 18, height: 18)
+        NSColor.white.withAlphaComponent(0.25).setFill()
+        NSBezierPath(ovalIn: rect).fill()
+        NSColor.systemRed.withAlphaComponent(0.9).setStroke()
+        let ring = NSBezierPath(ovalIn: rect)
+        ring.lineWidth = 2.0
+        ring.stroke()
+        img.unlockFocus()
+        return NSCursor(image: img, hotSpot: NSPoint(x: 11, y: 11))
+    }()
 
     public override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext,
@@ -86,11 +152,12 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         CanvasRenderer.renderAnnotations(
             in: ctx,
-            items: state.activeDocument.items,
+            items: state.activeDocument.items(forDisplay: displayID),
             draftItem: draftItem,
             selectionRect: selectionRect,
             settings: settings,
-            now: now
+            now: now,
+            hoveredItemID: hoveredItemID
         )
     }
 
@@ -117,7 +184,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             style: activeTextStyle,
             lineWidth: settings.strokeWidth,
             opacity: 1.0,
-            autoEraseDuration: autoErase
+            autoEraseDuration: autoErase,
+            displayID: displayID
         )
         delegate.commitAnnotation(item)
         window?.makeFirstResponder(self)
@@ -125,6 +193,23 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     // MARK: - Mouse Input
+
+    public override func mouseMoved(with event: NSEvent) {
+        guard let delegate else { return }
+        applyToolCursor(modifierFlags: event.modifierFlags)
+        let shouldHighlightHover = delegate.currentState.activeTool == .eraser || event.modifierFlags.contains(.command)
+        if shouldHighlightHover {
+            let point = Point2D(convert(event.locationInWindow, from: nil))
+            let newHover = delegate.currentState.activeDocument.hitItemID(at: point, displayID: displayID)
+            if newHover != hoveredItemID {
+                hoveredItemID = newHover
+                needsDisplay = true
+            }
+        } else if hoveredItemID != nil {
+            hoveredItemID = nil
+            needsDisplay = true
+        }
+    }
 
     public override func mouseDown(with event: NSEvent) {
         guard let delegate else { return }
@@ -150,7 +235,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let tool = delegate.currentState.activeTool
         switch tool {
         case .eraser:
-            delegate.eraseAnnotation(at: point)
+            hoveredItemID = nil
+            delegate.eraseAnnotation(at: point, displayID: displayID)
             needsDisplay = true
             return
 
@@ -178,7 +264,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
 
         if delegate.currentState.activeTool == .eraser {
-            delegate.eraseAnnotation(at: point)
+            delegate.eraseAnnotation(at: point, displayID: displayID)
             needsDisplay = true
             return
         }
@@ -200,10 +286,11 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             selectionRect = nil
 
             if rect.width < 6 && rect.height < 6 {
-                delegate.eraseAnnotation(at: point)
+                delegate.eraseAnnotation(at: point, displayID: displayID)
             } else {
-                delegate.deleteAnnotations(intersecting: rect)
+                delegate.deleteAnnotations(intersecting: rect, displayID: displayID)
             }
+            hoveredItemID = nil
             needsDisplay = true
             return
         }
@@ -222,6 +309,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         var finalItem = draft
         finalItem.createdAt = Date().timeIntervalSinceReferenceDate
         finalItem.autoEraseDuration = shouldAutoErase ? settings.autoEraseDelaySeconds : nil
+        finalItem.displayID = displayID
 
         draftItem = nil
         dragStartPoint = nil

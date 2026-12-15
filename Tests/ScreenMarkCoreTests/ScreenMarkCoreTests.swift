@@ -135,6 +135,35 @@ struct ScreenMarkCoreTests {
         #expect(doc.items.count == 1)
     }
 
+    @Test("Multi-monitor annotations stay isolated by displayID and support hover hit lookup")
+    func multiMonitorIsolationAndHoverHit() {
+        var doc = AnnotationDocument()
+        let itemA = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 20, y: 20, width: 80, height: 60), filled: true),
+            style: .solid(.presentifyRed),
+            lineWidth: 4,
+            displayID: 1
+        )
+        let itemB = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 20, y: 20, width: 80, height: 60), filled: true),
+            style: .solid(.presentifyBlue),
+            lineWidth: 4,
+            displayID: 2
+        )
+        doc.append(itemA)
+        doc.append(itemB)
+
+        #expect(doc.items(forDisplay: 1).map(\.id) == [itemA.id])
+        #expect(doc.items(forDisplay: 2).map(\.id) == [itemB.id])
+        #expect(doc.hitItemID(at: Point2D(x: 50, y: 50), displayID: 1) == itemA.id)
+        #expect(doc.hitItemID(at: Point2D(x: 50, y: 50), displayID: 2) == itemB.id)
+
+        let erased = doc.eraseItem(at: Point2D(x: 50, y: 50), displayID: 1)
+        #expect(erased)
+        #expect(doc.items(forDisplay: 1).isEmpty)
+        #expect(doc.items(forDisplay: 2).count == 1)
+    }
+
     @Test("Auto-erase fades alpha smoothly and prunes expired strokes")
     func autoEraseAlphaAndExpiration() {
         let t0: TimeInterval = 1000.0

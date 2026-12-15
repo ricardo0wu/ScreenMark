@@ -95,11 +95,26 @@ public enum CanvasRenderer {
         draftItem: AnnotationItem?,
         selectionRect: Rect2D?,
         settings: AppSettings,
-        now: TimeInterval
+        now: TimeInterval,
+        hoveredItemID: UUID? = nil
     ) {
         for item in items {
             let alpha = item.effectiveAlpha(at: now)
             guard alpha > 0.005 else { continue }
+            if item.id == hoveredItemID {
+                let box = GeometryEngine.boundingBox(of: item).expanded(by: 4)
+                ctx.saveGState()
+                ctx.setFillColor(RGBAColor(hex: 0xFF3B30, alpha: 0.14).cgColor)
+                let path = CGPath(roundedRect: box.cgRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.setStrokeColor(RGBAColor(hex: 0xFF3B30, alpha: 0.85).cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.addPath(path)
+                ctx.strokePath()
+                ctx.restoreGState()
+            }
             renderItem(item, alpha: alpha, settings: settings, in: ctx)
         }
         if let draft = draftItem {
@@ -566,6 +581,32 @@ public enum CanvasRenderer {
             : CGPath(roundedRect: innerRect, cornerWidth: 22, cornerHeight: 22, transform: nil)
         ctx.addPath(innerPath)
         ctx.strokePath()
+
+        // Compact zoom-factor pill badge at bottom rim
+        let badgeText = String(format: "%.1f×", settings.zoomLevel)
+        let badgeWidth: CGFloat = 44
+        let badgeHeight: CGFloat = 20
+        let badgeRect = CGRect(
+            x: lensRect.midX - badgeWidth / 2,
+            y: lensRect.minY - badgeHeight / 2 + 2,
+            width: badgeWidth,
+            height: badgeHeight
+        )
+        let badgePath = CGPath(roundedRect: badgeRect, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        ctx.setFillColor(RGBAColor(red: 0.08, green: 0.09, blue: 0.12, alpha: 0.86).cgColor)
+        ctx.addPath(badgePath)
+        ctx.fillPath()
+        ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.35).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(badgePath)
+        ctx.strokePath()
+        renderText(
+            badgeText,
+            at: Point2D(x: Double(badgeRect.minX) + 8, y: Double(badgeRect.minY) + 5.5),
+            fontSize: 11.5,
+            color: .presentifyWhite,
+            in: ctx
+        )
         ctx.restoreGState()
     }
 }

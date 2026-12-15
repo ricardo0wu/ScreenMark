@@ -131,7 +131,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .arrow: return "arrow.up.right"
         case .rectangle: return "rectangle"
         case .circle: return "circle"
-        case .text: return "textformat"
+        case .text: return "character.textbox"
         case .eraser: return "eraser"
         }
     }
@@ -155,6 +155,7 @@ public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
     public var opacity: Double
     public var createdAt: TimeInterval
     public var autoEraseDuration: TimeInterval?
+    public var displayID: UInt32?
 
     public init(
         id: UUID = UUID(),
@@ -163,7 +164,8 @@ public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
         lineWidth: Double,
         opacity: Double = 1.0,
         createdAt: TimeInterval = Date().timeIntervalSinceReferenceDate,
-        autoEraseDuration: TimeInterval? = nil
+        autoEraseDuration: TimeInterval? = nil,
+        displayID: UInt32? = nil
     ) {
         self.id = id
         self.geometry = geometry
@@ -172,6 +174,7 @@ public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
         self.opacity = opacity
         self.createdAt = createdAt
         self.autoEraseDuration = autoEraseDuration
+        self.displayID = displayID
     }
 
     public func effectiveAlpha(at now: TimeInterval, fadeWindow: TimeInterval = 0.65) -> Double {

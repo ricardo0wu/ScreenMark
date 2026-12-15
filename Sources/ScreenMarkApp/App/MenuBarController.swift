@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import ScreenMarkCore
 
@@ -7,6 +8,7 @@ public final class MenuBarController: NSObject {
     private let statusItem: NSStatusItem
     private let controller: AppController
     private let menu = NSMenu()
+    private var cancellables: Set<AnyCancellable> = []
 
     public init(controller: AppController) {
         self.controller = controller
@@ -17,10 +19,20 @@ public final class MenuBarController: NSObject {
         rebuildMenu()
         statusItem.menu = menu
 
-        controller.onStateUpdated = { [weak self] in
-            self?.updateStatusIcon()
-            self?.rebuildMenu()
-        }
+        controller.$state
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.updateStatusIcon()
+                self?.rebuildMenu()
+            }
+            .store(in: &cancellables)
+
+        controller.$settings
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.rebuildMenu()
+            }
+            .store(in: &cancellables)
     }
 
     public func updateStatusIcon() {

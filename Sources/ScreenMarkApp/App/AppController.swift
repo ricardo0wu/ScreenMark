@@ -33,6 +33,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private var floatingToolbar: FloatingToolbarPanel?
     private var shortcutsPanel: ShortcutsOverlayPanel?
     private var preferencesWindow: NSWindow?
+    private var previousFrontmostApp: NSRunningApplication?
     private nonisolated(unsafe) var animationTimer: Timer?
     private nonisolated(unsafe) var bannerClearTask: Task<Void, Never>?
 
@@ -51,7 +52,6 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
         bindServices()
         hotKeyService.registerAll(from: settings)
-        startAnimationTimer()
     }
 
     deinit {
@@ -78,21 +78,31 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         }
     }
 
-    private func startAnimationTimer() {
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.tickAutoErase()
+    private func syncAutoEraseTimer() {
+        let needsTimer = state.activeDocument.hasAutoErasingItems
+        if needsTimer && animationTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.tickAutoErase()
+                }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            animationTimer = timer
+        } else if !needsTimer, let existing = animationTimer {
+            existing.invalidate()
+            animationTimer = nil
         }
-        RunLoop.main.add(timer, forMode: .common)
-        animationTimer = timer
     }
 
     private func tickAutoErase() {
-        guard state.activeDocument.hasAutoErasingItems else { return }
+        guard state.activeDocument.hasAutoErasingItems else {
+            syncAutoEraseTimer()
+            return
+        }
         let now = Date().timeIntervalSinceReferenceDate
         _ = state.activeDocument.pruneExpired(at: now)
         overlayManager.refreshAnnotationCanvases()
+        syncAutoEraseTimer()
     }
 
     private func handleModifierFlagsChanged(_ flags: NSEvent.ModifierFlags) {
@@ -179,8 +189,13 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             if settings.autoSaveSessionScreenshots && !state.activeDocument.isEmpty {
                 saveScreenshot(silent: true)
             }
+            state.toggleAnnotation(showControls: showControls, settings: settings)
+            restorePreviousAppFocus()
+        } else {
+            capturePreviousAppFocus()
+            state.toggleAnnotation(showControls: showControls, settings: settings)
+            NSApp.activate(ignoringOtherApps: true)
         }
-        state.toggleAnnotation(showControls: showControls, settings: settings)
     }
 
     public func toggleCursorHighlight() {
@@ -208,13 +223,37 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func toggleWhiteboard() {
         overlayManager.commitAllActiveTextFields()
+        let wasCapturing = state.shouldCaptureMouseForAnnotation
+        if !wasCapturing && !state.isWhiteboardActive {
+            capturePreviousAppFocus()
+        }
         state.toggleWhiteboard(settings: settings)
+        if state.shouldCaptureMouseForAnnotation {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     public func toggleInteractivePassThrough() {
         guard state.isAnnotating || state.isWhiteboardActive else { return }
         state.isInteractivePassThrough.toggle()
+        if state.effectivePassThrough {
+            restorePreviousAppFocus()
+        } else {
+            capturePreviousAppFocus()
+            NSApp.activate(ignoringOtherApps: true)
+        }
         showBanner(state.isInteractivePassThrough ? "Interactive Pass-Through ON (clicks go to apps)" : "Annotation Drawing ON")
+    }
+
+    private func capturePreviousAppFocus() {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousFrontmostApp = front
+        }
+    }
+
+    private func restorePreviousAppFocus() {
+        previousFrontmostApp?.activate(options: [])
     }
 
     public func adjustEffectSize(delta: Double) {
@@ -253,7 +292,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             let window = NSWindow(contentViewController: hosting)
             window.title = "ScreenMark Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 680, height: 520))
+            window.setContentSize(NSSize(width: 700, height: 560))
             window.center()
             window.isReleasedWhenClosed = false
             preferencesWindow = window
@@ -281,17 +320,20 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func commitAnnotation(_ item: AnnotationItem) {
         state.activeDocument.append(item)
+        syncAutoEraseTimer()
         overlayManager.refreshAnnotationCanvases()
     }
 
-    public func eraseAnnotation(at point: Point2D) {
-        if state.activeDocument.eraseItem(at: point) {
+    public func eraseAnnotation(at point: Point2D, displayID: UInt32) {
+        if state.activeDocument.eraseItem(at: point, displayID: displayID) {
+            syncAutoEraseTimer()
             overlayManager.refreshAnnotationCanvases()
         }
     }
 
-    public func deleteAnnotations(intersecting rect: Rect2D) {
-        if state.activeDocument.deleteItems(intersecting: rect) > 0 {
+    public func deleteAnnotations(intersecting rect: Rect2D, displayID: UInt32) {
+        if state.activeDocument.deleteItems(intersecting: rect, displayID: displayID) > 0 {
+            syncAutoEraseTimer()
             overlayManager.refreshAnnotationCanvases()
         }
     }
@@ -354,6 +396,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     private func syncAllOverlays() {
         updateMouseTrackingFrequency()
+        syncAutoEraseTimer()
         overlayManager.updateAnnotationVisibility(state: state)
 
         let showToolbar = (state.isAnnotating || state.isWhiteboardActive) && state.showFloatingToolbar

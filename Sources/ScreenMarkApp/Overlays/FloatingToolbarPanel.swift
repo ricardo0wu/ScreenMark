@@ -5,10 +5,19 @@ import SwiftUI
 @MainActor
 public final class FloatingToolbarPanel: NSPanel {
     private var hasUserPositioned = false
+    private let hostingView: NSHostingView<FloatingToolbarView>
 
     public init(controller: AppController) {
+        let rootView = FloatingToolbarView(controller: controller)
+        let hosting = NSHostingView(rootView: rootView)
+        self.hostingView = hosting
+
+        let initialSize = hosting.fittingSize
+        let width = max(860, initialSize.width + 8)
+        let height = max(92, initialSize.height + 28)
+
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 54),
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -18,11 +27,10 @@ public final class FloatingToolbarPanel: NSPanel {
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear
-        self.hasShadow = true
+        self.hasShadow = false
         self.isMovableByWindowBackground = true
         self.isReleasedWhenClosed = false
 
-        let hosting = NSHostingView(rootView: FloatingToolbarView(controller: controller))
         hosting.frame = self.contentRect(forFrameRect: self.frame)
         self.contentView = hosting
     }
@@ -37,12 +45,16 @@ public final class FloatingToolbarPanel: NSPanel {
 
     public func setVisible(_ visible: Bool, on screen: NSScreen?) {
         if visible {
+            let fit = hostingView.fittingSize
+            let targetWidth = max(860, ceil(fit.width) + 12)
+            let targetHeight: CGFloat = 94
             if !hasUserPositioned, let screen = screen ?? NSScreen.main {
-                let width: CGFloat = 820
-                let height: CGFloat = 56
-                let x = screen.visibleFrame.midX - width / 2.0
-                let y = screen.visibleFrame.maxY - height - 16.0
-                setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+                let x = screen.visibleFrame.midX - targetWidth / 2.0
+                let y = screen.visibleFrame.maxY - targetHeight - 10.0
+                setFrame(NSRect(x: x, y: y, width: targetWidth, height: targetHeight), display: true)
+            } else if abs(frame.width - targetWidth) > 2 {
+                let newX = frame.midX - targetWidth / 2.0
+                setFrame(NSRect(x: newX, y: frame.origin.y, width: targetWidth, height: targetHeight), display: true)
             }
             if !isVisible {
                 orderFrontRegardless()
@@ -224,11 +236,12 @@ struct FloatingToolbarView: View {
                     controller.exitAnnotationMode()
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
-            .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+            .shadow(color: .black.opacity(0.28), radius: 12, y: 5)
+            .fixedSize()
 
             if let message = controller.statusBannerMessage {
                 Text(message)
@@ -236,10 +249,14 @@ struct FloatingToolbarView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)
-                    .background(Color.black.opacity(0.75), in: Capsule())
+                    .background(Color.black.opacity(0.78), in: Capsule())
+            } else {
+                Color.clear.frame(height: 22)
             }
         }
-        .padding(4)
+        .padding(.horizontal, 6)
+        .padding(.top, 4)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 

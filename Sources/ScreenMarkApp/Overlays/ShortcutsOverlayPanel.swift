@@ -6,7 +6,7 @@ import SwiftUI
 public final class ShortcutsOverlayPanel: NSPanel {
     public init(controller: AppController) {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 460),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -24,8 +24,8 @@ public final class ShortcutsOverlayPanel: NSPanel {
     public func setVisible(_ visible: Bool, on screen: NSScreen?) {
         if visible {
             if let screen = screen ?? NSScreen.main {
-                let w: CGFloat = 560
-                let h: CGFloat = 430
+                let w: CGFloat = 700
+                let h: CGFloat = 460
                 let rect = NSRect(
                     x: screen.visibleFrame.midX - w / 2,
                     y: screen.visibleFrame.midY - h / 2,
@@ -41,7 +41,7 @@ public final class ShortcutsOverlayPanel: NSPanel {
     }
 }
 
-private struct ShortcutsCheatsheetView: View {
+struct ShortcutsCheatsheetView: View {
     @ObservedObject var controller: AppController
 
     private let annotationRows: [(String, String)] = [
@@ -93,25 +93,27 @@ private struct ShortcutsCheatsheetView: View {
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 7) {
                     Text("While Annotating")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     ForEach(annotationRows, id: \.0) { row in
-                        HStack(alignment: .top) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(row.0)
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .padding(.horizontal, 5)
+                                .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                                .fixedSize()
                             Text(row.1)
                                 .font(.system(size: 12))
                                 .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 360, maxWidth: .infinity)
             }
         }
         .padding(20)

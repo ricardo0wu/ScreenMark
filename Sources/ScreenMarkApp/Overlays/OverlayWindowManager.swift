@@ -80,6 +80,7 @@ public final class OverlayWindowManager {
 
     public func refreshAnnotationCanvases() {
         for panel in annotationPanels.values where panel.isVisible {
+            panel.canvasView.applyToolCursor()
             panel.canvasView.refresh()
         }
     }

@@ -32,7 +32,7 @@ public final class ScreenshotService {
 
         let bounds = CGRect(origin: .zero, size: screen.frame.size)
         let scale = screen.backingScaleFactor
-        let items = document.items
+        let items = document.items(forDisplay: screen.displayID)
         let now = Date().timeIntervalSinceReferenceDate
 
         Task { @MainActor in

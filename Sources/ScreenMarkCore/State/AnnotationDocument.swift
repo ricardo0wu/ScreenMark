@@ -48,10 +48,30 @@ public struct AnnotationDocument: Equatable, Sendable {
         items.removeAll()
     }
 
+    public func items(forDisplay displayID: UInt32?) -> [AnnotationItem] {
+        guard let displayID else { return items }
+        return items.filter { $0.displayID == nil || $0.displayID == displayID }
+    }
+
+    public func hitItemID(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> UUID? {
+        for item in items.reversed() {
+            if let displayID, let itemDisplay = item.displayID, itemDisplay != displayID {
+                continue
+            }
+            if GeometryEngine.hitTest(item: item, at: point, tolerance: tolerance) {
+                return item.id
+            }
+        }
+        return nil
+    }
+
     /// Deletes the topmost annotation hit at `point`. Returns true if an item was removed.
     @discardableResult
-    public mutating func eraseItem(at point: Point2D, tolerance: Double = 10.0) -> Bool {
+    public mutating func eraseItem(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> Bool {
         for idx in items.indices.reversed() {
+            if let displayID, let itemDisplay = items[idx].displayID, itemDisplay != displayID {
+                continue
+            }
             if GeometryEngine.hitTest(item: items[idx], at: point, tolerance: tolerance) {
                 pushUndoSnapshot()
                 items.remove(at: idx)
@@ -63,9 +83,14 @@ public struct AnnotationDocument: Equatable, Sendable {
 
     /// Deletes all annotations whose bounding box intersects `selectionRect` (used by Cmd-drag select delete).
     @discardableResult
-    public mutating func deleteItems(intersecting selectionRect: Rect2D) -> Int {
+    public mutating func deleteItems(intersecting selectionRect: Rect2D, displayID: UInt32? = nil) -> Int {
         let matchingIDs = Set(
-            items.filter { GeometryEngine.boundingBox(of: $0).intersects(selectionRect) }.map(\.id)
+            items.filter { item in
+                if let displayID, let itemDisplay = item.displayID, itemDisplay != displayID {
+                    return false
+                }
+                return GeometryEngine.boundingBox(of: item).intersects(selectionRect)
+            }.map(\.id)
         )
         guard !matchingIDs.isEmpty else { return 0 }
         pushUndoSnapshot()

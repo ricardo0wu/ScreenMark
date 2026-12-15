@@ -2,28 +2,83 @@ import AppKit
 import ScreenMarkCore
 import SwiftUI
 
+private enum SettingsTab: String, CaseIterable, Identifiable {
+    case general = "General"
+    case annotate = "Annotate"
+    case cursorZoom = "Cursor & Zoom"
+    case whiteboard = "Whiteboard"
+    case shortcuts = "Shortcuts"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .annotate: return "pencil.tip"
+        case .cursorZoom: return "cursorarrow.rays"
+        case .whiteboard: return "rectangle.on.rectangle"
+        case .shortcuts: return "keyboard"
+        }
+    }
+}
+
 struct PreferencesView: View {
     @ObservedObject var controller: AppController
+    @State private var selectedTab: SettingsTab = .general
 
     var body: some View {
-        TabView {
-            GeneralSettingsTab(controller: controller)
-                .tabItem { Label("General", systemImage: "gearshape") }
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                ForEach(SettingsTab.allCases) { tab in
+                    let isSelected = selectedTab == tab
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(tab.rawValue)
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(isSelected ? Color.white : Color(nsColor: .labelColor))
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(isSelected ? Color.accentColor : Color(nsColor: .controlBackgroundColor).opacity(0.75))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(isSelected ? Color.clear : Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
 
-            AnnotateSettingsTab(controller: controller)
-                .tabItem { Label("Annotate", systemImage: "pencil.tip") }
+            Divider()
 
-            CursorAndZoomSettingsTab(controller: controller)
-                .tabItem { Label("Cursor & Zoom", systemImage: "cursorarrow.rays") }
-
-            WhiteboardSettingsTab(controller: controller)
-                .tabItem { Label("Whiteboard", systemImage: "rectangle.on.rectangle") }
-
-            ShortcutsSettingsTab(controller: controller)
-                .tabItem { Label("Shortcuts", systemImage: "keyboard") }
+            Group {
+                switch selectedTab {
+                case .general:
+                    GeneralSettingsTab(controller: controller)
+                case .annotate:
+                    AnnotateSettingsTab(controller: controller)
+                case .cursorZoom:
+                    CursorAndZoomSettingsTab(controller: controller)
+                case .whiteboard:
+                    WhiteboardSettingsTab(controller: controller)
+                case .shortcuts:
+                    ShortcutsSettingsTab(controller: controller)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(16)
-        .frame(width: 680, height: 520)
+        .frame(width: 700, height: 560)
     }
 }
 
