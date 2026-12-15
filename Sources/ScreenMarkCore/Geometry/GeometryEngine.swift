@@ -189,6 +189,19 @@ public enum GeometryEngine {
         }
     }
 
+    /// Returns the 20x20pt circular delete (`×`) button rect centered at the top-right corner
+    /// of the selected annotation's selection box (AppKit bottom-left coordinate system).
+    public static func selectionDeleteButtonRect(for item: AnnotationItem) -> Rect2D {
+        let box = boundingBox(of: item).expanded(by: 5)
+        let size = 20.0
+        return Rect2D(
+            x: box.maxX - size / 2.0,
+            y: box.maxY - size / 2.0,
+            width: size,
+            height: size
+        )
+    }
+
     public static func hitTest(item: AnnotationItem, at point: Point2D, tolerance: Double = 10.0) -> Bool {
         let threshold = max(tolerance, item.lineWidth * 0.75 + 6.0)
         switch item.geometry {

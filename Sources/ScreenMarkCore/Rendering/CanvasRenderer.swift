@@ -99,6 +99,7 @@ public enum CanvasRenderer {
         hoveredItemID: UUID? = nil,
         hoveredMovableID: UUID? = nil,
         selectedItemID: UUID? = nil,
+        isDeleteBadgeHovered: Bool = false,
         hiddenItemID: UUID? = nil
     ) {
         for item in items {
@@ -138,8 +139,7 @@ public enum CanvasRenderer {
                     let corners = [
                         CGPoint(x: box.minX, y: box.minY),
                         CGPoint(x: box.maxX, y: box.minY),
-                        CGPoint(x: box.minX, y: box.maxY),
-                        CGPoint(x: box.maxX, y: box.maxY)
+                        CGPoint(x: box.minX, y: box.maxY)
                     ]
                     ctx.setFillColor(RGBAColor.presentifyWhite.cgColor)
                     ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF).cgColor)
@@ -153,6 +153,11 @@ public enum CanvasRenderer {
                 ctx.restoreGState()
             }
             renderItem(item, alpha: alpha, settings: settings, in: ctx)
+
+            // Draw the top-right circular delete (`×`) badge above the rendered artwork when selected
+            if item.id == selectedItemID {
+                renderSelectionDeleteBadge(for: item, isHovered: isDeleteBadgeHovered, in: ctx)
+            }
         }
         if let draft = draftItem {
             renderItem(draft, alpha: draft.opacity, settings: settings, in: ctx)
@@ -167,6 +172,43 @@ public enum CanvasRenderer {
             ctx.stroke(sel.cgRect)
             ctx.restoreGState()
         }
+    }
+
+    private static func renderSelectionDeleteBadge(
+        for item: AnnotationItem,
+        isHovered: Bool,
+        in ctx: CGContext
+    ) {
+        let baseRect = GeometryEngine.selectionDeleteButtonRect(for: item)
+        let badgeRect = isHovered ? baseRect.expanded(by: 1.5).cgRect : baseRect.cgRect
+
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -1.5),
+            blur: 4.0,
+            color: RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.42).cgColor
+        )
+        let bg = isHovered ? RGBAColor(hex: 0xFF2D20) : RGBAColor(hex: 0xFF3B30)
+        ctx.setFillColor(bg.cgColor)
+        ctx.fillEllipse(in: badgeRect)
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.setStrokeColor(RGBAColor.presentifyWhite.withAlpha(0.95).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: badgeRect)
+
+        // Crisp `×` glyph
+        let inset = badgeRect.width * 0.30
+        ctx.setStrokeColor(RGBAColor.presentifyWhite.cgColor)
+        ctx.setLineWidth(2.0)
+        ctx.setLineCap(.round)
+        ctx.move(to: CGPoint(x: badgeRect.minX + inset, y: badgeRect.minY + inset))
+        ctx.addLine(to: CGPoint(x: badgeRect.maxX - inset, y: badgeRect.maxY - inset))
+        ctx.move(to: CGPoint(x: badgeRect.maxX - inset, y: badgeRect.minY + inset))
+        ctx.addLine(to: CGPoint(x: badgeRect.minX + inset, y: badgeRect.maxY - inset))
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     public static func renderItem(

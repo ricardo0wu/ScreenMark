@@ -75,6 +75,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var hoveredItemID: UUID?
     private var hoveredMovableID: UUID?
     private var selectedItemID: UUID?
+    private var isDeleteBadgeHovered: Bool = false
     private var draggingOriginalItem: AnnotationItem?
     private var draggingStartPoint: Point2D?
     private var draggingDelta: Point2D = Point2D(x: 0, y: 0)
@@ -122,6 +123,10 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
     public func applyToolCursor(modifierFlags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         guard let delegate else { return }
+        if isDeleteBadgeHovered {
+            NSCursor.pointingHand.set()
+            return
+        }
         if draggingOriginalItem != nil && draggingHasMoved {
             NSCursor.closedHand.set()
             return
@@ -200,6 +205,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             hoveredItemID: hoveredItemID,
             hoveredMovableID: hoveredMovableID,
             selectedItemID: draggingHasMoved ? nil : selectedItemID,
+            isDeleteBadgeHovered: isDeleteBadgeHovered,
             hiddenItemID: hiddenID
         )
     }
@@ -266,6 +272,19 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let shouldHighlightTextMovable = !shouldHighlightDelete && tool == .text
 
         var needsRedraw = false
+
+        // Check hover over the top-right `×` delete button of the currently selected annotation
+        var newDeleteHover = false
+        if let selID = selectedItemID,
+           let selItem = delegate.currentState.activeDocument.item(id: selID) {
+            let hitRect = GeometryEngine.selectionDeleteButtonRect(for: selItem).expanded(by: 4.0)
+            newDeleteHover = hitRect.contains(point)
+        }
+        if newDeleteHover != isDeleteBadgeHovered {
+            isDeleteBadgeHovered = newDeleteHover
+            needsRedraw = true
+        }
+
         if shouldHighlightDelete {
             let newHover = delegate.currentState.activeDocument.hitItemID(at: point, displayID: displayID)
             if newHover != hoveredItemID {
@@ -316,6 +335,21 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
 
         let point = Point2D(convert(event.locationInWindow, from: nil))
+
+        // Clicking the top-right `×` badge on the selected annotation deletes it immediately
+        if let selID = selectedItemID,
+           let selItem = delegate.currentState.activeDocument.item(id: selID) {
+            let deleteHitRect = GeometryEngine.selectionDeleteButtonRect(for: selItem).expanded(by: 4.0)
+            if deleteHitRect.contains(point) {
+                selectedItemID = nil
+                isDeleteBadgeHovered = false
+                hoveredMovableID = nil
+                delegate.removeAnnotation(id: selID)
+                applyToolCursor(modifierFlags: event.modifierFlags)
+                needsDisplay = true
+                return
+            }
+        }
 
         if activeTextField != nil {
             commitActiveTextIfNeeded()

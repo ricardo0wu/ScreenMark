@@ -259,6 +259,13 @@ struct ScreenMarkCoreTests {
         if case .arrow(let s, _) = doc.item(id: arrow.id)?.geometry {
             #expect(abs(s.x - 10) < 0.001)
         }
+
+        // Top-right selection delete `×` badge aligns with selection box top-right corner
+        let rectBox = GeometryEngine.boundingBox(of: doc.item(id: rect.id)!).expanded(by: 5)
+        let badge = GeometryEngine.selectionDeleteButtonRect(for: doc.item(id: rect.id)!)
+        #expect(abs(badge.midX - rectBox.maxX) < 0.01)
+        #expect(abs(badge.midY - rectBox.maxY) < 0.01)
+        #expect(badge.contains(Point2D(x: rectBox.maxX, y: rectBox.maxY)))
     }
 
     @Test("Screenshot crop rect converts AppKit bottom-left points to CGImage top-left Retina pixels and renders overlay")
@@ -447,7 +454,8 @@ struct ScreenMarkCoreTests {
             draftItem: nil,
             selectionRect: Rect2D(x: 80, y: 80, width: 180, height: 90),
             settings: settings,
-            now: now
+            now: now,
+            selectedItemID: items[3].id
         )
 
         let img1 = try #require(ctx1.makeImage())
