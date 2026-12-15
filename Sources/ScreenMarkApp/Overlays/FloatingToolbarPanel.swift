@@ -46,21 +46,18 @@ public final class HoverTooltipState: ObservableObject {
 
 @MainActor
 public final class FloatingToolbarPanel: NSPanel {
-    private var hasUserPositioned = false
+    public var hasUserPositioned = false
     private let hostingView: NSHostingView<FloatingToolbarView>
     public let tooltipState = HoverTooltipState(delaySeconds: 2.0)
 
     public init(controller: AppController) {
         let rootView = FloatingToolbarView(controller: controller, tooltipState: tooltipState)
         let hosting = NSHostingView(rootView: rootView)
+        hosting.autoresizingMask = [.width, .height]
         self.hostingView = hosting
 
-        let initialSize = hosting.fittingSize
-        let width = max(920, initialSize.width + 8)
-        let height = max(98, initialSize.height + 28)
-
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+            contentRect: NSRect(x: 0, y: 0, width: 1020, height: 104),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -71,28 +68,26 @@ public final class FloatingToolbarPanel: NSPanel {
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = false
-        self.isMovableByWindowBackground = true
+        // Disable window-background drag globally so it NEVER steals clicks from toolbar icons;
+        // dragging is handled explicitly by the left drag handle.
+        self.isMovableByWindowBackground = false
         self.acceptsMouseMovedEvents = true
         self.isReleasedWhenClosed = false
 
         hosting.frame = self.contentRect(forFrameRect: self.frame)
         self.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
     }
 
     public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
 
-    public override func mouseDragged(with event: NSEvent) {
-        hasUserPositioned = true
-        tooltipState.dismissImmediately()
-        super.mouseDragged(with: event)
-    }
-
     public func setVisible(_ visible: Bool, on screen: NSScreen?) {
         if visible {
+            hostingView.layoutSubtreeIfNeeded()
             let fit = hostingView.fittingSize
-            let targetWidth = max(920, ceil(fit.width) + 12)
-            let targetHeight: CGFloat = 98
+            let targetWidth = max(980, ceil(fit.width) + 24)
+            let targetHeight: CGFloat = 104
             if !hasUserPositioned, let screen = screen ?? NSScreen.main {
                 let x = screen.visibleFrame.midX - targetWidth / 2.0
                 let y = screen.visibleFrame.maxY - targetHeight - 10.0
@@ -101,6 +96,8 @@ public final class FloatingToolbarPanel: NSPanel {
                 let newX = frame.midX - targetWidth / 2.0
                 setFrame(NSRect(x: newX, y: frame.origin.y, width: targetWidth, height: targetHeight), display: true)
             }
+            hostingView.frame = NSRect(origin: .zero, size: frame.size)
+            hostingView.layoutSubtreeIfNeeded()
             if !isVisible {
                 orderFrontRegardless()
             }
@@ -117,22 +114,25 @@ struct FloatingToolbarView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                // Drag handle
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, height: 26)
-                    .padding(.leading, 2)
-                    .background(
-                        ActiveHoverTracker(
-                            id: "drag-handle",
-                            tooltip: "按住拖拽可自由移动工具条位置",
-                            tooltipState: tooltipState
-                        )
+            HStack(spacing: 5) {
+                // Dedicated window drag handle
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(tooltipState.activeHoverID == "drag-handle" ? Color.white.opacity(0.14) : Color.clear)
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(width: 24, height: 28)
+                .overlay(
+                    DragHandleTrackingRepresentable(
+                        id: "drag-handle",
+                        tooltip: "按住此处拖拽可移动工具条位置",
+                        tooltipState: tooltipState
                     )
+                )
 
-                // Drawing tools
+                // Drawing & selection tools (left)
                 HStack(spacing: 3) {
                     ForEach(DrawingTool.allCases) { tool in
                         ToolIconButton(
@@ -150,13 +150,16 @@ struct FloatingToolbarView: View {
                 Divider().frame(height: 22)
 
                 // 5 Favorite colors + Random Gradient
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     ForEach(Array(controller.settings.favoriteColors.enumerated()), id: \.offset) { idx, rgba in
                         let selected = !controller.settings.useRandomGradient && controller.settings.selectedColorIndex == idx
-                        Button {
-                            tooltipState.dismissImmediately()
-                            controller.selectFavoriteColor(index: idx)
-                        } label: {
+                        ToolbarColorSwatchButton(
+                            hoverID: "color-\(idx)",
+                            tooltip: "常用色 \(idx + 1)（按键 \(idx + 1)）",
+                            isSelected: selected,
+                            tooltipState: tooltipState,
+                            action: { controller.selectFavoriteColor(index: idx) }
+                        ) {
                             Circle()
                                 .fill(rgba.swiftUIColor)
                                 .frame(width: 17, height: 17)
@@ -165,23 +168,16 @@ struct FloatingToolbarView: View {
                                         .strokeBorder(selected ? Color.white : Color.black.opacity(0.25), lineWidth: selected ? 2.5 : 1)
                                 )
                                 .shadow(color: selected ? rgba.swiftUIColor.opacity(0.7) : .clear, radius: 3)
-                                .frame(width: 22, height: 28)
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .background(
-                            ActiveHoverTracker(
-                                id: "color-\(idx)",
-                                tooltip: "常用色 \(idx + 1)（按键 \(idx + 1)）",
-                                tooltipState: tooltipState
-                            )
-                        )
                     }
 
-                    Button {
-                        tooltipState.dismissImmediately()
-                        controller.toggleRandomGradient()
-                    } label: {
+                    ToolbarColorSwatchButton(
+                        hoverID: "color-gradient",
+                        tooltip: "随机渐变色模式（按键 6）",
+                        isSelected: controller.settings.useRandomGradient,
+                        tooltipState: tooltipState,
+                        action: { controller.toggleRandomGradient() }
+                    ) {
                         Circle()
                             .fill(
                                 LinearGradient(
@@ -195,17 +191,7 @@ struct FloatingToolbarView: View {
                                 Circle()
                                     .strokeBorder(controller.settings.useRandomGradient ? Color.white : Color.clear, lineWidth: 2.5)
                             )
-                            .frame(width: 24, height: 28)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .background(
-                        ActiveHoverTracker(
-                            id: "color-gradient",
-                            tooltip: "随机渐变色模式（按键 6）",
-                            tooltipState: tooltipState
-                        )
-                    )
                 }
 
                 Divider().frame(height: 22)
@@ -221,16 +207,21 @@ struct FloatingToolbarView: View {
                     ) {
                         controller.adjustStrokeWidth(delta: -1)
                     }
-                    Text("\(Int(controller.settings.strokeWidth))")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .frame(width: 20, height: 26)
-                        .background(
-                            ActiveHoverTracker(
-                                id: "stroke-value",
-                                tooltip: "当前画笔粗细：\(Int(controller.settings.strokeWidth)) pt（按键 [ / ] 调整）",
-                                tooltipState: tooltipState
-                            )
+                    ZStack {
+                        Text("\(Int(controller.settings.strokeWidth))")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    }
+                    .frame(width: 22, height: 28)
+                    .overlay(
+                        ToolbarInteractiveOverlay(
+                            id: "stroke-value",
+                            tooltip: "当前画笔粗细：\(Int(controller.settings.strokeWidth)) pt（按键 [ / ] 调整）",
+                            disabled: true,
+                            tooltipState: tooltipState,
+                            onPressChanged: { _ in },
+                            onClick: {}
                         )
+                    )
                     ToolIconButton(
                         hoverID: "stroke-plus",
                         systemName: "plus",
@@ -244,7 +235,7 @@ struct FloatingToolbarView: View {
 
                 Divider().frame(height: 22)
 
-                // Mode toggles
+                // Mode toggles (right-center)
                 ToolIconButton(
                     hoverID: "mode-autoerase",
                     systemName: "timer",
@@ -277,11 +268,11 @@ struct FloatingToolbarView: View {
 
                 Divider().frame(height: 22)
 
-                // Actions: Undo, Redo, Clear, Full Screenshot, Region Screenshot, Cheatsheet, Settings, Close
+                // Right-side actions: Undo, Redo, Clear, Full Screenshot, Region Screenshot, Cheatsheet, Settings, Close
                 ToolIconButton(
                     hoverID: "act-undo",
                     systemName: "arrow.uturn.backward",
-                    helpText: "撤销上一步操作（⌘Z）",
+                    helpText: controller.state.activeDocument.canUndo ? "撤销上一步操作（⌘Z）" : "撤销（⌘Z · 当前暂无可撤销步骤）",
                     isSelected: false,
                     disabled: !controller.state.activeDocument.canUndo,
                     tooltipState: tooltipState
@@ -292,7 +283,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-redo",
                     systemName: "arrow.uturn.forward",
-                    helpText: "重做（⌘⇧Z）",
+                    helpText: controller.state.activeDocument.canRedo ? "重做（⌘⇧Z）" : "重做（⌘⇧Z · 当前暂无可重做步骤）",
                     isSelected: false,
                     disabled: !controller.state.activeDocument.canRedo,
                     tooltipState: tooltipState
@@ -387,20 +378,22 @@ struct FloatingToolbarView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
-                .background(Color(white: 0.08, opacity: 0.90), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color(nsColor: .systemCyan).opacity(0.45), lineWidth: 0.9))
+                .background(Color(white: 0.08, opacity: 0.92), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(nsColor: .systemCyan).opacity(0.50), lineWidth: 0.9))
                 .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             } else {
                 Color.clear.frame(height: 24)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 8)
         .padding(.top, 4)
         .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
+/// Full-bounds AppKit-backed icon button: every pixel inside the 28×28 rounded highlight box
+/// reliably receives clicks and 2-second hover tooltips on BOTH left and right sides of the toolbar.
 private struct ToolIconButton: View {
     let hoverID: String
     let systemName: String
@@ -410,72 +403,142 @@ private struct ToolIconButton: View {
     @ObservedObject var tooltipState: HoverTooltipState
     let action: () -> Void
 
+    @State private var isPressed = false
+
     private var isHovered: Bool {
         tooltipState.activeHoverID == hoverID
     }
 
     var body: some View {
-        Button {
-            tooltipState.dismissImmediately()
-            action()
-        } label: {
+        let highlighted = isSelected || (!disabled && isPressed)
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(
+                    highlighted
+                        ? Color.accentColor
+                        : (isHovered ? Color.white.opacity(0.18) : Color.clear)
+                )
             Image(systemName: systemName)
                 .font(.system(size: 13.5, weight: .medium))
-                .frame(width: 28, height: 28)
-                .foregroundStyle(isSelected ? Color.white : (disabled ? Color.secondary.opacity(0.45) : Color.primary))
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? Color.accentColor
-                                : (isHovered ? Color.white.opacity(0.16) : Color.white.opacity(0.001))
-                        )
+                .foregroundStyle(
+                    highlighted
+                        ? Color.white
+                        : (disabled ? Color.secondary.opacity(0.45) : Color.primary)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .background(
-            ActiveHoverTracker(
+        .frame(width: 28, height: 28)
+        .overlay(
+            ToolbarInteractiveOverlay(
                 id: hoverID,
                 tooltip: helpText,
-                tooltipState: tooltipState
+                disabled: disabled,
+                tooltipState: tooltipState,
+                onPressChanged: { pressed in isPressed = pressed },
+                onClick: action
             )
         )
     }
 }
 
-/// Uses AppKit's `.activeAlways` NSTrackingArea so hover detection works reliably
-/// even inside non-activating floating panels and when another application is frontmost.
-private struct ActiveHoverTracker: NSViewRepresentable {
+private struct ToolbarColorSwatchButton<Content: View>: View {
+    let hoverID: String
+    let tooltip: String
+    let isSelected: Bool
+    @ObservedObject var tooltipState: HoverTooltipState
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var isPressed = false
+
+    private var isHovered: Bool {
+        tooltipState.activeHoverID == hoverID
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isHovered || isPressed ? Color.white.opacity(0.15) : Color.clear)
+            content()
+                .scaleEffect(isPressed ? 0.92 : 1.0)
+        }
+        .frame(width: 24, height: 28)
+        .overlay(
+            ToolbarInteractiveOverlay(
+                id: hoverID,
+                tooltip: tooltip,
+                disabled: false,
+                tooltipState: tooltipState,
+                onPressChanged: { pressed in isPressed = pressed },
+                onClick: action
+            )
+        )
+    }
+}
+
+/// Native AppKit NSView overlay covering 100% of the button box:
+/// - `mouseDownCanMoveWindow = false` prevents window-drag hijacking
+/// - `.activeAlways` NSTrackingArea guarantees 2-second hover tooltips even when inactive
+/// - Direct `mouseDown`/`mouseUp` handles clicks anywhere inside the box, left or right
+private struct ToolbarInteractiveOverlay: NSViewRepresentable {
     let id: String
     let tooltip: String
+    let disabled: Bool
     let tooltipState: HoverTooltipState
+    let onPressChanged: (Bool) -> Void
+    let onClick: () -> Void
 
-    func makeNSView(context: Context) -> HoverTrackingNSView {
-        let view = HoverTrackingNSView()
-        view.configure(id: id, tooltip: tooltip, tooltipState: tooltipState)
+    func makeNSView(context: Context) -> InteractiveCellNSView {
+        let view = InteractiveCellNSView()
+        view.configure(
+            id: id,
+            tooltip: tooltip,
+            disabled: disabled,
+            tooltipState: tooltipState,
+            onPressChanged: onPressChanged,
+            onClick: onClick
+        )
         return view
     }
 
-    func updateNSView(_ nsView: HoverTrackingNSView, context: Context) {
-        nsView.configure(id: id, tooltip: tooltip, tooltipState: tooltipState)
+    func updateNSView(_ nsView: InteractiveCellNSView, context: Context) {
+        nsView.configure(
+            id: id,
+            tooltip: tooltip,
+            disabled: disabled,
+            tooltipState: tooltipState,
+            onPressChanged: onPressChanged,
+            onClick: onClick
+        )
     }
 
-    final class HoverTrackingNSView: NSView {
+    final class InteractiveCellNSView: NSView {
         private var trackingArea: NSTrackingArea?
         private var hoverID: String = ""
         private var tooltipText: String = ""
+        private var isDisabled: Bool = false
         private weak var tooltipState: HoverTooltipState?
+        private var onPressChanged: ((Bool) -> Void)?
+        private var onClick: (() -> Void)?
+        private var isTrackingPress = false
 
-        func configure(id: String, tooltip: String, tooltipState: HoverTooltipState) {
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        func configure(
+            id: String,
+            tooltip: String,
+            disabled: Bool,
+            tooltipState: HoverTooltipState,
+            onPressChanged: @escaping (Bool) -> Void,
+            onClick: @escaping () -> Void
+        ) {
             self.hoverID = id
             self.tooltipText = tooltip
+            self.isDisabled = disabled
             self.tooltipState = tooltipState
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            nil
+            self.onPressChanged = onPressChanged
+            self.onClick = onClick
         }
 
         override func updateTrackingAreas() {
@@ -505,9 +568,116 @@ private struct ActiveHoverTracker: NSViewRepresentable {
         override func mouseExited(with event: NSEvent) {
             let id = hoverID
             let state = tooltipState
+            if isTrackingPress {
+                isTrackingPress = false
+                onPressChanged?(false)
+            }
             Task { @MainActor in
                 state?.endHover(id: id)
             }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard !isDisabled else { return }
+            isTrackingPress = true
+            onPressChanged?(true)
+            let state = tooltipState
+            Task { @MainActor in
+                state?.dismissImmediately()
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard isTrackingPress else { return }
+            let pt = convert(event.locationInWindow, from: nil)
+            onPressChanged?(bounds.contains(pt))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard isTrackingPress else { return }
+            isTrackingPress = false
+            onPressChanged?(false)
+            let pt = convert(event.locationInWindow, from: nil)
+            if bounds.contains(pt) && !isDisabled {
+                onClick?()
+            }
+        }
+    }
+}
+
+/// Dedicated drag handle view that lets users drag the floating toolbar smoothly by its left grip.
+private struct DragHandleTrackingRepresentable: NSViewRepresentable {
+    let id: String
+    let tooltip: String
+    let tooltipState: HoverTooltipState
+
+    func makeNSView(context: Context) -> DragHandleNSView {
+        let v = DragHandleNSView()
+        v.configure(id: id, tooltip: tooltip, tooltipState: tooltipState)
+        return v
+    }
+
+    func updateNSView(_ nsView: DragHandleNSView, context: Context) {
+        nsView.configure(id: id, tooltip: tooltip, tooltipState: tooltipState)
+    }
+
+    final class DragHandleNSView: NSView {
+        private var trackingArea: NSTrackingArea?
+        private var hoverID: String = ""
+        private var tooltipText: String = ""
+        private weak var tooltipState: HoverTooltipState?
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        func configure(id: String, tooltip: String, tooltipState: HoverTooltipState) {
+            self.hoverID = id
+            self.tooltipText = tooltip
+            self.tooltipState = tooltipState
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let existing = trackingArea {
+                removeTrackingArea(existing)
+            }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            let id = hoverID
+            let text = tooltipText
+            let state = tooltipState
+            NSCursor.openHand.set()
+            Task { @MainActor in
+                state?.beginHover(id: id, text: text)
+            }
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            let id = hoverID
+            let state = tooltipState
+            NSCursor.arrow.set()
+            Task { @MainActor in
+                state?.endHover(id: id)
+            }
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            let state = tooltipState
+            Task { @MainActor in
+                state?.dismissImmediately()
+            }
+            if let panel = window as? FloatingToolbarPanel {
+                panel.hasUserPositioned = true
+            }
+            window?.performDrag(with: event)
         }
     }
 }

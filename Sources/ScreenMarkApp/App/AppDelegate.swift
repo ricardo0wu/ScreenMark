@@ -47,7 +47,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         snapshotSwiftUI(
             FloatingToolbarView(controller: controller, tooltipState: previewTooltipState),
-            size: NSSize(width: 960, height: 102),
+            size: NSSize(width: 1040, height: 106),
             to: dirURL.appendingPathComponent("ui-floating-toolbar.png")
         )
         snapshotSwiftUI(
