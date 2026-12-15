@@ -1,0 +1,197 @@
+import CoreGraphics
+import Foundation
+
+public struct Point2D: Codable, Equatable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+
+    public init(x: Double, y: Double) {
+        self.x = x
+        self.y = y
+    }
+
+    public init(_ cgPoint: CGPoint) {
+        self.x = Double(cgPoint.x)
+        self.y = Double(cgPoint.y)
+    }
+
+    public var cgPoint: CGPoint {
+        CGPoint(x: x, y: y)
+    }
+
+    public func distance(to other: Point2D) -> Double {
+        hypot(other.x - x, other.y - y)
+    }
+}
+
+public struct Rect2D: Codable, Equatable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public init(from a: Point2D, to b: Point2D) {
+        let minX = min(a.x, b.x)
+        let minY = min(a.y, b.y)
+        self.init(
+            x: minX,
+            y: minY,
+            width: abs(b.x - a.x),
+            height: abs(b.y - a.y)
+        )
+    }
+
+    public init(_ cgRect: CGRect) {
+        self.init(
+            x: Double(cgRect.origin.x),
+            y: Double(cgRect.origin.y),
+            width: Double(cgRect.size.width),
+            height: Double(cgRect.size.height)
+        )
+    }
+
+    public var cgRect: CGRect {
+        CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    public var minX: Double { x }
+    public var maxX: Double { x + width }
+    public var minY: Double { y }
+    public var maxY: Double { y + height }
+    public var midX: Double { x + width / 2.0 }
+    public var midY: Double { y + height / 2.0 }
+
+    public func insetBy(dx: Double, dy: Double) -> Rect2D {
+        Rect2D(x: x + dx, y: y + dy, width: max(0, width - 2 * dx), height: max(0, height - 2 * dy))
+    }
+
+    public func expanded(by margin: Double) -> Rect2D {
+        Rect2D(x: x - margin, y: y - margin, width: width + 2 * margin, height: height + 2 * margin)
+    }
+
+    public func contains(_ point: Point2D) -> Bool {
+        point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
+    }
+
+    public func intersects(_ other: Rect2D) -> Bool {
+        !(maxX < other.minX || other.maxX < minX || maxY < other.minY || other.maxY < minY)
+    }
+}
+
+public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
+    case freehand
+    case highlighter
+    case line
+    case arrow
+    case rectangle
+    case circle
+    case text
+    case eraser
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .freehand: return "Freehand"
+        case .highlighter: return "Highlighter"
+        case .line: return "Line"
+        case .arrow: return "Arrow"
+        case .rectangle: return "Rectangle"
+        case .circle: return "Circle"
+        case .text: return "Text"
+        case .eraser: return "Eraser"
+        }
+    }
+
+    public var shortcutHint: String {
+        switch self {
+        case .freehand: return "F"
+        case .highlighter: return "H"
+        case .line: return "L"
+        case .arrow: return "A"
+        case .rectangle: return "R"
+        case .circle: return "C"
+        case .text: return "T"
+        case .eraser: return "E"
+        }
+    }
+
+    public var sfSymbolName: String {
+        switch self {
+        case .freehand: return "scribble.variable"
+        case .highlighter: return "highlighter"
+        case .line: return "line.diagonal"
+        case .arrow: return "arrow.up.right"
+        case .rectangle: return "rectangle"
+        case .circle: return "circle"
+        case .text: return "textformat"
+        case .eraser: return "eraser"
+        }
+    }
+}
+
+public enum AnnotationGeometry: Codable, Equatable, Hashable, Sendable {
+    case freehand([Point2D])
+    case highlighter([Point2D])
+    case line(start: Point2D, end: Point2D)
+    case arrow(start: Point2D, end: Point2D)
+    case rectangle(rect: Rect2D, filled: Bool)
+    case circle(rect: Rect2D, filled: Bool)
+    case text(origin: Point2D, content: String, fontSize: Double)
+}
+
+public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var geometry: AnnotationGeometry
+    public var style: StrokeColorStyle
+    public var lineWidth: Double
+    public var opacity: Double
+    public var createdAt: TimeInterval
+    public var autoEraseDuration: TimeInterval?
+
+    public init(
+        id: UUID = UUID(),
+        geometry: AnnotationGeometry,
+        style: StrokeColorStyle,
+        lineWidth: Double,
+        opacity: Double = 1.0,
+        createdAt: TimeInterval = Date().timeIntervalSinceReferenceDate,
+        autoEraseDuration: TimeInterval? = nil
+    ) {
+        self.id = id
+        self.geometry = geometry
+        self.style = style
+        self.lineWidth = lineWidth
+        self.opacity = opacity
+        self.createdAt = createdAt
+        self.autoEraseDuration = autoEraseDuration
+    }
+
+    public func effectiveAlpha(at now: TimeInterval, fadeWindow: TimeInterval = 0.65) -> Double {
+        guard let duration = autoEraseDuration, duration > 0 else {
+            return opacity
+        }
+        let elapsed = now - createdAt
+        if elapsed >= duration {
+            return 0.0
+        }
+        let fadeStart = max(0, duration - min(fadeWindow, duration * 0.45))
+        if elapsed <= fadeStart {
+            return opacity
+        }
+        let remainingRatio = max(0.0, (duration - elapsed) / max(0.001, duration - fadeStart))
+        return opacity * remainingRatio
+    }
+
+    public func isExpired(at now: TimeInterval) -> Bool {
+        guard let duration = autoEraseDuration, duration > 0 else { return false }
+        return (now - createdAt) >= duration
+    }
+}

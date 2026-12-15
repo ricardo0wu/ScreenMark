@@ -1,0 +1,5 @@
+.build/
+build/
+.verify-renders/
+.DS_Store
+*.xcuserstate

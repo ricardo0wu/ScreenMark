@@ -1,0 +1,571 @@
+import CoreGraphics
+import CoreText
+import Foundation
+
+public struct CursorEffectsRenderInput: Sendable {
+    public var cursorPointInView: Point2D?
+    public var isCursorHighlightActive: Bool
+    public var cursorHighlightAlphaMultiplier: Double
+    public var isSpotlightActive: Bool
+    public var isZoomActive: Bool
+    public var ripples: [ClickRipple]
+    public var screenOriginInGlobal: Point2D
+    public var now: TimeInterval
+
+    public init(
+        cursorPointInView: Point2D?,
+        isCursorHighlightActive: Bool,
+        cursorHighlightAlphaMultiplier: Double = 1.0,
+        isSpotlightActive: Bool,
+        isZoomActive: Bool,
+        ripples: [ClickRipple] = [],
+        screenOriginInGlobal: Point2D = Point2D(x: 0, y: 0),
+        now: TimeInterval = Date().timeIntervalSinceReferenceDate
+    ) {
+        self.cursorPointInView = cursorPointInView
+        self.isCursorHighlightActive = isCursorHighlightActive
+        self.cursorHighlightAlphaMultiplier = cursorHighlightAlphaMultiplier
+        self.isSpotlightActive = isSpotlightActive
+        self.isZoomActive = isZoomActive
+        self.ripples = ripples
+        self.screenOriginInGlobal = screenOriginInGlobal
+        self.now = now
+    }
+}
+
+public enum CanvasRenderer {
+    // MARK: - Whiteboard Background
+
+    public static func renderWhiteboard(
+        in ctx: CGContext,
+        bounds: CGRect,
+        settings: AppSettings
+    ) {
+        let baseColor = settings.whiteboardTheme.backgroundColor(customColor: settings.whiteboardCustomColor)
+            .withAlpha(settings.whiteboardOpacity)
+
+        ctx.saveGState()
+        ctx.setFillColor(baseColor.cgColor)
+        ctx.fill(bounds)
+
+        let patternColor: RGBAColor = settings.whiteboardTheme.isDark
+            ? RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.10)
+            : RGBAColor(red: 0.1, green: 0.15, blue: 0.25, alpha: 0.10)
+
+        let spacing: CGFloat = 28.0
+        switch settings.whiteboardPattern {
+        case .none:
+            break
+        case .dots:
+            ctx.setFillColor(patternColor.cgColor)
+            var y = spacing
+            while y < bounds.height {
+                var x = spacing
+                while x < bounds.width {
+                    ctx.fillEllipse(in: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4))
+                    x += spacing
+                }
+                y += spacing
+            }
+        case .grid:
+            ctx.setStrokeColor(patternColor.cgColor)
+            ctx.setLineWidth(1.0)
+            var x = spacing
+            while x < bounds.width {
+                ctx.move(to: CGPoint(x: x, y: 0))
+                ctx.addLine(to: CGPoint(x: x, y: bounds.height))
+                x += spacing
+            }
+            var y = spacing
+            while y < bounds.height {
+                ctx.move(to: CGPoint(x: 0, y: y))
+                ctx.addLine(to: CGPoint(x: bounds.width, y: y))
+                y += spacing
+            }
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    // MARK: - Annotations
+
+    public static func renderAnnotations(
+        in ctx: CGContext,
+        items: [AnnotationItem],
+        draftItem: AnnotationItem?,
+        selectionRect: Rect2D?,
+        settings: AppSettings,
+        now: TimeInterval
+    ) {
+        for item in items {
+            let alpha = item.effectiveAlpha(at: now)
+            guard alpha > 0.005 else { continue }
+            renderItem(item, alpha: alpha, settings: settings, in: ctx)
+        }
+        if let draft = draftItem {
+            renderItem(draft, alpha: draft.opacity, settings: settings, in: ctx)
+        }
+        if let sel = selectionRect {
+            ctx.saveGState()
+            ctx.setFillColor(RGBAColor(hex: 0x0A84FF, alpha: 0.14).cgColor)
+            ctx.fill(sel.cgRect)
+            ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF, alpha: 0.85).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.setLineDash(phase: 0, lengths: [5, 4])
+            ctx.stroke(sel.cgRect)
+            ctx.restoreGState()
+        }
+    }
+
+    public static func renderItem(
+        _ item: AnnotationItem,
+        alpha: Double,
+        settings: AppSettings,
+        in ctx: CGContext
+    ) {
+        ctx.saveGState()
+        ctx.setAlpha(CGFloat(alpha))
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        switch item.geometry {
+        case .freehand(let points):
+            let path = GeometryEngine.smoothPath(for: points)
+            strokePath(path, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+        case .highlighter(let points):
+            let path = GeometryEngine.smoothPath(for: points)
+            ctx.setBlendMode(.normal)
+            strokePath(path, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+        case .line(let start, let end):
+            let path = CGMutablePath()
+            path.move(to: start.cgPoint)
+            path.addLine(to: end.cgPoint)
+            strokePath(path, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+        case .arrow(let start, let end):
+            let geo = GeometryEngine.arrowGeometry(from: start, to: end, lineWidth: item.lineWidth)
+            let shaft = CGMutablePath()
+            shaft.move(to: start.cgPoint)
+            shaft.addLine(to: geo.shaftEnd.cgPoint)
+            strokePath(shaft, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+            let head = CGMutablePath()
+            head.move(to: geo.tip.cgPoint)
+            head.addLine(to: geo.leftWing.cgPoint)
+            head.addLine(to: geo.rightWing.cgPoint)
+            head.closeSubpath()
+
+            switch item.style {
+            case .solid(let color):
+                ctx.setFillColor(color.cgColor)
+                ctx.addPath(head)
+                ctx.fillPath()
+            case .gradient(let grad):
+                ctx.setFillColor(grad.end.cgColor)
+                ctx.addPath(head)
+                ctx.fillPath()
+            }
+
+        case .rectangle(let rect, let filled):
+            let corner = min(6.0, min(rect.width, rect.height) * 0.12)
+            let path = CGPath(
+                roundedRect: rect.cgRect,
+                cornerWidth: corner,
+                cornerHeight: corner,
+                transform: nil
+            )
+            if filled {
+                ctx.saveGState()
+                ctx.setFillColor(item.style.primaryColor.withAlpha(settings.shapeFillOpacity).cgColor)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+            strokePath(path, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+        case .circle(let rect, let filled):
+            let path = CGPath(ellipseIn: rect.cgRect, transform: nil)
+            if filled {
+                ctx.saveGState()
+                ctx.setFillColor(item.style.primaryColor.withAlpha(settings.shapeFillOpacity).cgColor)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+            strokePath(path, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+        case .text(let origin, let content, let fontSize):
+            renderText(content, at: origin, fontSize: fontSize, color: item.style.primaryColor, in: ctx)
+        }
+
+        ctx.restoreGState()
+    }
+
+    private static func strokePath(
+        _ path: CGPath,
+        style: StrokeColorStyle,
+        lineWidth: Double,
+        in ctx: CGContext
+    ) {
+        ctx.saveGState()
+        ctx.setLineWidth(CGFloat(lineWidth))
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        switch style {
+        case .solid(let color):
+            ctx.setStrokeColor(color.cgColor)
+            ctx.addPath(path)
+            ctx.strokePath()
+
+        case .gradient(let palette):
+            let stroked = path.copy(
+                strokingWithWidth: CGFloat(lineWidth),
+                lineCap: .round,
+                lineJoin: .round,
+                miterLimit: 4.0
+            )
+            let box = stroked.boundingBoxOfPath
+            ctx.addPath(stroked)
+            ctx.clip()
+            let colorSpace = CGColorSpaceCreateDeviceRGB()
+            let colors = [palette.start.cgColor, palette.end.cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: [0.0, 1.0]) {
+                let startPt = CGPoint(x: box.minX, y: box.maxY)
+                let endPt = CGPoint(x: box.maxX, y: box.minY)
+                ctx.drawLinearGradient(gradient, start: startPt, end: endPt, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            }
+        }
+        ctx.restoreGState()
+    }
+
+    private static func renderText(
+        _ content: String,
+        at origin: Point2D,
+        fontSize: Double,
+        color: RGBAColor,
+        in ctx: CGContext
+    ) {
+        guard !content.isEmpty else { return }
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -1),
+            blur: 3.5,
+            color: RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.45).cgColor
+        )
+
+        let font = CTFontCreateWithName("SFProDisplay-Semibold" as CFString, CGFloat(fontSize), nil)
+        let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
+        let lineHeight = fontSize * 1.28
+
+        // CoreGraphics / AppKit non-flipped coordinates have y growing upward;
+        // draw lines going downward from origin.y
+        for (idx, lineSubstr) in lines.enumerated() {
+            let lineStr = String(lineSubstr)
+            let attrs: [CFString: Any] = [
+                kCTFontAttributeName: font,
+                kCTForegroundColorAttributeName: color.cgColor
+            ]
+            let attrStr = CFAttributedStringCreate(nil, lineStr as CFString, attrs as CFDictionary)!
+            let ctLine = CTLineCreateWithAttributedString(attrStr)
+            let yPos = origin.y - Double(idx) * lineHeight
+            ctx.textPosition = CGPoint(x: origin.x, y: yPos)
+            CTLineDraw(ctLine, ctx)
+        }
+        ctx.restoreGState()
+    }
+
+    // MARK: - Cursor Highlight, Spotlight, Ripples & Magnifier
+
+    public static func renderCursorEffects(
+        in ctx: CGContext,
+        bounds: CGRect,
+        input: CursorEffectsRenderInput,
+        settings: AppSettings,
+        magnifierImage: CGImage?
+    ) {
+        // 1. Spotlight (bottom-most cursor effect)
+        if input.isSpotlightActive {
+            renderSpotlight(
+                in: ctx,
+                bounds: bounds,
+                cursorPoint: input.cursorPointInView,
+                settings: settings
+            )
+        }
+
+        // 2. Cursor highlight halo
+        if input.isCursorHighlightActive,
+           let cursor = input.cursorPointInView,
+           input.cursorHighlightAlphaMultiplier > 0.005 {
+            renderCursorHighlight(
+                in: ctx,
+                center: cursor,
+                alphaMultiplier: input.cursorHighlightAlphaMultiplier,
+                settings: settings
+            )
+        }
+
+        // 3. Click ripple animations
+        if settings.cursorClickAnimationEnabled && (input.isCursorHighlightActive || input.isSpotlightActive) {
+            for ripple in input.ripples {
+                let progress = ripple.progress(at: input.now)
+                guard progress < 1.0 else { continue }
+                let localPt = Point2D(
+                    x: ripple.screenLocation.x - input.screenOriginInGlobal.x,
+                    y: ripple.screenLocation.y - input.screenOriginInGlobal.y
+                )
+                guard bounds.insetBy(dx: -120, dy: -120).contains(localPt.cgPoint) else { continue }
+                renderClickRipple(in: ctx, center: localPt, progress: progress, settings: settings)
+            }
+        }
+
+        // 4. Magnifier Zoom lens (top-most)
+        if input.isZoomActive, let cursor = input.cursorPointInView {
+            renderMagnifier(
+                in: ctx,
+                center: cursor,
+                capturedCrop: magnifierImage,
+                settings: settings
+            )
+        }
+    }
+
+    private static func renderSpotlight(
+        in ctx: CGContext,
+        bounds: CGRect,
+        cursorPoint: Point2D?,
+        settings: AppSettings
+    ) {
+        ctx.saveGState()
+        let dimColor = RGBAColor(red: 0, green: 0, blue: 0, alpha: settings.spotlightDimOpacity).cgColor
+
+        guard let center = cursorPoint else {
+            ctx.setFillColor(dimColor)
+            ctx.fill(bounds)
+            ctx.restoreGState()
+            return
+        }
+
+        let r = settings.spotlightRadius
+        let cutoutRect = CGRect(
+            x: center.x - r,
+            y: center.y - r,
+            width: r * 2.0,
+            height: r * 2.0
+        )
+
+        // Draw dimmed background with even-odd cutout
+        let fullPath = CGMutablePath()
+        fullPath.addRect(bounds)
+        let cutoutPath = spotlightPath(in: cutoutRect, shape: settings.spotlightShape)
+        fullPath.addPath(cutoutPath)
+
+        ctx.addPath(fullPath)
+        ctx.setFillColor(dimColor)
+        ctx.fillPath(using: .evenOdd)
+
+        // Soft inner edge ring for feathering & polish
+        let featherSteps = max(1, min(8, Int(settings.spotlightFeather / 4.0)))
+        for step in 0..<featherSteps {
+            let ratio = Double(step + 1) / Double(featherSteps)
+            let inset = CGFloat(settings.spotlightFeather * (1.0 - ratio) * 0.65)
+            let ringRect = cutoutRect.insetBy(dx: inset, dy: inset)
+            guard ringRect.width > 4 && ringRect.height > 4 else { continue }
+            let ringPath = spotlightPath(in: ringRect, shape: settings.spotlightShape)
+            ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: settings.spotlightDimOpacity * 0.14 * ratio).cgColor)
+            ctx.setLineWidth(CGFloat(settings.spotlightFeather / Double(featherSteps)))
+            ctx.addPath(ringPath)
+            ctx.strokePath()
+        }
+
+        // Subtle luminous rim
+        ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.25).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.addPath(cutoutPath)
+        ctx.strokePath()
+
+        ctx.restoreGState()
+    }
+
+    private static func spotlightPath(in rect: CGRect, shape: SpotlightShape) -> CGPath {
+        switch shape {
+        case .circle:
+            return CGPath(ellipseIn: rect, transform: nil)
+        case .squircle:
+            let corner = min(rect.width, rect.height) * 0.28
+            return CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+        case .rectangle:
+            let wideRect = CGRect(
+                x: rect.midX - rect.width * 0.72,
+                y: rect.midY - rect.height * 0.42,
+                width: rect.width * 1.44,
+                height: rect.height * 0.84
+            )
+            return CGPath(roundedRect: wideRect, cornerWidth: 12, cornerHeight: 12, transform: nil)
+        }
+    }
+
+    private static func renderCursorHighlight(
+        in ctx: CGContext,
+        center: Point2D,
+        alphaMultiplier: Double,
+        settings: AppSettings
+    ) {
+        let size = settings.cursorSize
+        let rect = CGRect(
+            x: center.x - size / 2.0,
+            y: center.y - size / 2.0,
+            width: size,
+            height: size
+        )
+        let shapePath = cursorShapePath(in: rect, shape: settings.cursorShape)
+
+        ctx.saveGState()
+        ctx.setAlpha(CGFloat(alphaMultiplier))
+
+        // Fill
+        ctx.setFillColor(settings.cursorColor.withAlpha(settings.cursorOpacity).cgColor)
+        ctx.addPath(shapePath)
+        ctx.fillPath()
+
+        // Border
+        if settings.cursorBorderWidth > 0.2 {
+            ctx.setStrokeColor(settings.cursorBorderColor.cgColor)
+            ctx.setLineWidth(CGFloat(settings.cursorBorderWidth))
+            ctx.addPath(shapePath)
+            ctx.strokePath()
+        }
+
+        ctx.restoreGState()
+    }
+
+    private static func cursorShapePath(in rect: CGRect, shape: CursorHighlightShape) -> CGPath {
+        switch shape {
+        case .circle:
+            return CGPath(ellipseIn: rect, transform: nil)
+        case .squircle:
+            let radius = min(rect.width, rect.height) * 0.30
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        case .rhombus:
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: rect.midX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.closeSubpath()
+            return path
+        }
+    }
+
+    private static func renderClickRipple(
+        in ctx: CGContext,
+        center: Point2D,
+        progress: Double,
+        settings: AppSettings
+    ) {
+        let eased = 1.0 - pow(1.0 - progress, 3.0)
+        let startSize = settings.cursorSize * 0.72
+        let endSize = settings.cursorSize * 1.85
+        let currentSize = startSize + (endSize - startSize) * eased
+        let rect = CGRect(
+            x: center.x - currentSize / 2.0,
+            y: center.y - currentSize / 2.0,
+            width: currentSize,
+            height: currentSize
+        )
+        let alpha = (1.0 - progress) * 0.85
+
+        ctx.saveGState()
+        ctx.setStrokeColor(settings.cursorBorderColor.withAlpha(alpha).cgColor)
+        ctx.setLineWidth(CGFloat(max(1.5, 4.0 * (1.0 - progress))))
+        ctx.addPath(cursorShapePath(in: rect, shape: settings.cursorShape))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private static func renderMagnifier(
+        in ctx: CGContext,
+        center: Point2D,
+        capturedCrop: CGImage?,
+        settings: AppSettings
+    ) {
+        let size = settings.zoomLensSize
+        let lensRect = CGRect(
+            x: center.x - size / 2.0,
+            y: center.y - size / 2.0,
+            width: size,
+            height: size
+        )
+        let lensPath: CGPath = {
+            switch settings.zoomShape {
+            case .circle:
+                return CGPath(ellipseIn: lensRect, transform: nil)
+            case .roundedRectangle:
+                return CGPath(roundedRect: lensRect, cornerWidth: 24, cornerHeight: 24, transform: nil)
+            }
+        }()
+
+        // Drop shadow behind lens
+        ctx.saveGState()
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -8),
+            blur: 20,
+            color: RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.42).cgColor
+        )
+        ctx.setFillColor(RGBAColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 0.92).cgColor)
+        ctx.addPath(lensPath)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // Clipped magnified image
+        ctx.saveGState()
+        ctx.addPath(lensPath)
+        ctx.clip()
+
+        if let image = capturedCrop {
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: lensRect)
+        } else {
+            ctx.setFillColor(RGBAColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.92).cgColor)
+            ctx.fill(lensRect)
+            renderText(
+                "Grant Screen Recording\nin System Settings",
+                at: Point2D(x: lensRect.minX + 24, y: lensRect.midY + 8),
+                fontSize: 14,
+                color: .presentifyWhite,
+                in: ctx
+            )
+        }
+
+        if settings.zoomShowCrosshair {
+            ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF, alpha: 0.65).cgColor)
+            ctx.setLineWidth(1.0)
+            ctx.move(to: CGPoint(x: lensRect.midX - 12, y: lensRect.midY))
+            ctx.addLine(to: CGPoint(x: lensRect.midX + 12, y: lensRect.midY))
+            ctx.move(to: CGPoint(x: lensRect.midX, y: lensRect.midY - 12))
+            ctx.addLine(to: CGPoint(x: lensRect.midX, y: lensRect.midY + 12))
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+
+        // Crisp double bezel border
+        ctx.saveGState()
+        ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.92).cgColor)
+        ctx.setLineWidth(3.0)
+        ctx.addPath(lensPath)
+        ctx.strokePath()
+
+        ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.35).cgColor)
+        ctx.setLineWidth(1.0)
+        let innerRect = lensRect.insetBy(dx: 2.0, dy: 2.0)
+        let innerPath: CGPath = settings.zoomShape == .circle
+            ? CGPath(ellipseIn: innerRect, transform: nil)
+            : CGPath(roundedRect: innerRect, cornerWidth: 22, cornerHeight: 22, transform: nil)
+        ctx.addPath(innerPath)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+}

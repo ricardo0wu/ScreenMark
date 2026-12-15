@@ -1,0 +1,360 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Testing
+import UniformTypeIdentifiers
+@testable import ScreenMarkCore
+
+@Suite("ScreenMarkCore Unit & Visual Rendering Suite")
+struct ScreenMarkCoreTests {
+    // MARK: - Geometry Engine
+
+    @Test("Shift snap aligns lines to 45-degree increments")
+    func snapLineSnapsTo45DegreeIncrements() {
+        let start = Point2D(x: 100, y: 100)
+        let almostHorizontal = Point2D(x: 200, y: 108)
+        let snappedH = GeometryEngine.snapLine(from: start, to: almostHorizontal)
+        #expect(abs(snappedH.y - 100) < 0.01)
+        #expect(snappedH.x > 195)
+
+        let almostDiagonal = Point2D(x: 200, y: 192)
+        let snappedD = GeometryEngine.snapLine(from: start, to: almostDiagonal)
+        #expect(abs((snappedD.x - start.x) - (snappedD.y - start.y)) < 0.01)
+    }
+
+    @Test("Shift square/circle lock preserves 1:1 aspect ratio across quadrants")
+    func constrainedSquareRectPreservesAspectAcrossQuadrants() {
+        let start = Point2D(x: 200, y: 200)
+        let rectBR = GeometryEngine.constrainedSquareRect(from: start, to: Point2D(x: 260, y: 220))
+        #expect(abs(rectBR.width - 60) < 0.001)
+        #expect(abs(rectBR.height - 60) < 0.001)
+
+        let rectTL = GeometryEngine.constrainedSquareRect(from: start, to: Point2D(x: 170, y: 120))
+        #expect(abs(rectTL.width - 80) < 0.001)
+        #expect(abs(rectTL.height - 80) < 0.001)
+        #expect(abs(rectTL.maxX - 200) < 0.001)
+        #expect(abs(rectTL.maxY - 200) < 0.001)
+    }
+
+    @Test("Arrow geometry produces symmetric wings and shortened shaft")
+    func arrowGeometryWingsAreSymmetric() {
+        let start = Point2D(x: 0, y: 0)
+        let end = Point2D(x: 100, y: 0)
+        let geo = GeometryEngine.arrowGeometry(from: start, to: end, lineWidth: 5.0)
+        #expect(geo.tip == end)
+        #expect(geo.shaftEnd.x < end.x)
+        #expect(abs(geo.leftWing.x - geo.rightWing.x) < 0.001)
+        #expect(abs(geo.leftWing.y + geo.rightWing.y) < 0.001)
+        #expect(abs(geo.leftWing.y) > 4.0)
+    }
+
+    @Test("Hit testing distinguishes hollow vs filled shapes and freehand paths")
+    func hitTestCoversShapesAndFreehand() {
+        let rectItem = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 50, y: 50, width: 100, height: 80), filled: false),
+            style: .solid(.presentifyRed),
+            lineWidth: 4
+        )
+        #expect(GeometryEngine.hitTest(item: rectItem, at: Point2D(x: 50, y: 90)))
+        #expect(!GeometryEngine.hitTest(item: rectItem, at: Point2D(x: 100, y: 90)))
+
+        let filledRect = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 50, y: 50, width: 100, height: 80), filled: true),
+            style: .solid(.presentifyBlue),
+            lineWidth: 4
+        )
+        #expect(GeometryEngine.hitTest(item: filledRect, at: Point2D(x: 100, y: 90)))
+
+        let stroke = AnnotationItem(
+            geometry: .freehand([Point2D(x: 0, y: 0), Point2D(x: 50, y: 50), Point2D(x: 100, y: 50)]),
+            style: .solid(.presentifyGreen),
+            lineWidth: 6
+        )
+        #expect(GeometryEngine.hitTest(item: stroke, at: Point2D(x: 75, y: 52)))
+        #expect(!GeometryEngine.hitTest(item: stroke, at: Point2D(x: 75, y: 95)))
+    }
+
+    // MARK: - Document State & Auto-Erase
+
+    @Test("Undo, redo, erase-by-hit, and clear/restore work reliably")
+    func undoRedoClearAndErase() {
+        var doc = AnnotationDocument()
+        let line1 = AnnotationItem(
+            geometry: .line(start: Point2D(x: 10, y: 10), end: Point2D(x: 90, y: 10)),
+            style: .solid(.presentifyRed),
+            lineWidth: 5
+        )
+        let line2 = AnnotationItem(
+            geometry: .line(start: Point2D(x: 10, y: 60), end: Point2D(x: 90, y: 60)),
+            style: .solid(.presentifyBlue),
+            lineWidth: 5
+        )
+
+        doc.append(line1)
+        doc.append(line2)
+        #expect(doc.items.count == 2)
+        #expect(doc.canUndo)
+
+        let didUndo1 = doc.undo()
+        #expect(didUndo1)
+        #expect(doc.items.count == 1)
+        #expect(doc.canRedo)
+
+        let didRedo = doc.redo()
+        #expect(didRedo)
+        #expect(doc.items.count == 2)
+
+        let didErase = doc.eraseItem(at: Point2D(x: 50, y: 60))
+        #expect(didErase)
+        #expect(doc.items.count == 1)
+        #expect(doc.items[0].id == line1.id)
+
+        doc.clear()
+        #expect(doc.isEmpty)
+        let didUndoClear = doc.undo()
+        #expect(didUndoClear)
+        #expect(doc.items.count == 1)
+    }
+
+    @Test("Command-drag marquee deletion removes intersecting items")
+    func marqueeDeleteRemovesIntersectingItems() {
+        var doc = AnnotationDocument()
+        doc.append(AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 10, y: 10, width: 30, height: 30), filled: true),
+            style: .solid(.presentifyRed),
+            lineWidth: 4
+        ))
+        doc.append(AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 300, y: 300, width: 30, height: 30), filled: true),
+            style: .solid(.presentifyGreen),
+            lineWidth: 4
+        ))
+
+        let removed = doc.deleteItems(intersecting: Rect2D(x: 0, y: 0, width: 60, height: 60))
+        #expect(removed == 1)
+        #expect(doc.items.count == 1)
+    }
+
+    @Test("Auto-erase fades alpha smoothly and prunes expired strokes")
+    func autoEraseAlphaAndExpiration() {
+        let t0: TimeInterval = 1000.0
+        var doc = AnnotationDocument()
+        let fading = AnnotationItem(
+            geometry: .line(start: Point2D(x: 0, y: 0), end: Point2D(x: 100, y: 0)),
+            style: .solid(.presentifyAmber),
+            lineWidth: 5,
+            opacity: 1.0,
+            createdAt: t0,
+            autoEraseDuration: 3.0
+        )
+        doc.append(fading)
+
+        #expect(abs(fading.effectiveAlpha(at: t0 + 1.0) - 1.0) < 0.001)
+        let midFade = fading.effectiveAlpha(at: t0 + 2.7)
+        #expect(midFade > 0.0 && midFade < 1.0)
+        #expect(abs(fading.effectiveAlpha(at: t0 + 3.1)) < 0.001)
+
+        let prunedEarly = doc.pruneExpired(at: t0 + 2.5)
+        #expect(prunedEarly == 0)
+        let prunedExpired = doc.pruneExpired(at: t0 + 3.1)
+        #expect(prunedExpired == 1)
+        #expect(doc.isEmpty)
+    }
+
+    // MARK: - Coordinator & Settings
+
+    @Test("Coordinator handles annotation, whiteboard isolation, pass-through, and live resizing")
+    func coordinatorModesPassThroughAndResizing() {
+        var settings = AppSettings()
+        var state = PresentationCoordinatorState()
+
+        state.toggleAnnotation(showControls: true, settings: settings)
+        #expect(state.isAnnotating)
+        #expect(state.shouldCaptureMouseForAnnotation)
+
+        state.isTemporaryPassThroughHeld = true
+        #expect(!state.shouldCaptureMouseForAnnotation)
+        state.isTemporaryPassThroughHeld = false
+
+        state.screenDocument.append(AnnotationItem(
+            geometry: .line(start: Point2D(x: 0, y: 0), end: Point2D(x: 20, y: 20)),
+            style: .solid(.presentifyRed),
+            lineWidth: 4
+        ))
+        state.toggleWhiteboard(settings: settings)
+        #expect(state.isWhiteboardActive)
+        #expect(state.activeDocument.isEmpty)
+
+        state.isSpotlightActive = true
+        let oldRadius = settings.spotlightRadius
+        state.adjustEffectSize(delta: 20, settings: &settings)
+        #expect(abs(settings.spotlightRadius - (oldRadius + 20)) < 0.01)
+
+        state.isZoomActive = true
+        let oldLens = settings.zoomLensSize
+        state.adjustEffectSize(delta: 20, settings: &settings)
+        #expect(settings.zoomLensSize > oldLens)
+    }
+
+    @Test("Settings serialize cleanly and match Presentify default shortcuts")
+    func settingsCodableAndShortcutDisplay() throws {
+        var settings = AppSettings()
+        settings.strokeWidth = 9.0
+        settings.useRandomGradient = true
+        settings.cursorShape = .rhombus
+        settings.whiteboardTheme = .blackboard
+
+        #expect(settings.shortcut(for: .toggleAnnotate).displayString == "⌃A")
+        #expect(settings.shortcut(for: .toggleAnnotateWithoutControls).displayString == "⌃⌥A")
+        #expect(settings.shortcut(for: .toggleCursorHighlight).displayString == "⌃S")
+        #expect(settings.shortcut(for: .toggleSpotlight).displayString == "⌃L")
+        #expect(settings.shortcut(for: .toggleZoom).displayString == "⌃Z")
+
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        #expect(decoded == settings)
+    }
+
+    // MARK: - Offscreen Visual Rendering Verification
+
+    @Test("CoreGraphics offscreen renderer draws annotations, whiteboard, spotlight, halo, ripple, and zoom lens")
+    func offscreenRenderProducesRichShowcasePNGs() throws {
+        let width = 960
+        let height = 540
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        var settings = AppSettings()
+        settings.whiteboardTheme = .warmPaper
+        settings.whiteboardPattern = .dots
+
+        let ctx1 = try #require(makeBitmapContext(width: width, height: height))
+        CanvasRenderer.renderWhiteboard(in: ctx1, bounds: bounds, settings: settings)
+
+        let now = Date().timeIntervalSinceReferenceDate
+        let items: [AnnotationItem] = [
+            AnnotationItem(
+                geometry: .freehand([
+                    Point2D(x: 70, y: 420), Point2D(x: 130, y: 465),
+                    Point2D(x: 200, y: 410), Point2D(x: 270, y: 455), Point2D(x: 340, y: 420)
+                ]),
+                style: .gradient(GradientPalette.presets[0]),
+                lineWidth: 9,
+                createdAt: now
+            ),
+            AnnotationItem(
+                geometry: .highlighter([Point2D(x: 70, y: 330), Point2D(x: 360, y: 330)]),
+                style: .solid(.presentifyYellow),
+                lineWidth: 26,
+                opacity: 0.42,
+                createdAt: now
+            ),
+            AnnotationItem(
+                geometry: .arrow(start: Point2D(x: 100, y: 210), end: Point2D(x: 340, y: 270)),
+                style: .solid(.presentifyBlue),
+                lineWidth: 6,
+                createdAt: now
+            ),
+            AnnotationItem(
+                geometry: .rectangle(rect: Rect2D(x: 420, y: 290, width: 210, height: 140), filled: true),
+                style: .solid(.presentifyGreen),
+                lineWidth: 5,
+                createdAt: now
+            ),
+            AnnotationItem(
+                geometry: .circle(rect: Rect2D(x: 680, y: 290, width: 160, height: 160), filled: true),
+                style: .gradient(GradientPalette.presets[2]),
+                lineWidth: 5,
+                createdAt: now
+            ),
+            AnnotationItem(
+                geometry: .text(origin: Point2D(x: 435, y: 220), content: "ScreenMark Native Replica", fontSize: 32),
+                style: .solid(.presentifyBlack),
+                lineWidth: 4,
+                createdAt: now
+            )
+        ]
+
+        CanvasRenderer.renderAnnotations(
+            in: ctx1,
+            items: items,
+            draftItem: nil,
+            selectionRect: Rect2D(x: 80, y: 80, width: 180, height: 90),
+            settings: settings,
+            now: now
+        )
+
+        let img1 = try #require(ctx1.makeImage())
+        let png1 = try encodePNG(img1)
+        #expect(png1.count > 5_000)
+
+        let ctx2 = try #require(makeBitmapContext(width: width, height: height))
+        ctx2.setFillColor(RGBAColor(hex: 0x1E293B).cgColor)
+        ctx2.fill(bounds)
+        ctx2.setFillColor(RGBAColor(hex: 0x38BDF8).cgColor)
+        ctx2.fill(CGRect(x: 320, y: 170, width: 320, height: 200))
+
+        settings.cursorShape = .squircle
+        settings.spotlightShape = .circle
+        settings.spotlightRadius = 150
+        settings.zoomShape = .circle
+        settings.zoomLensSize = 180
+        settings.zoomShowCrosshair = true
+
+        let input = CursorEffectsRenderInput(
+            cursorPointInView: Point2D(x: 480, y: 270),
+            isCursorHighlightActive: true,
+            cursorHighlightAlphaMultiplier: 1.0,
+            isSpotlightActive: true,
+            isZoomActive: true,
+            ripples: [ClickRipple(screenLocation: Point2D(x: 480, y: 270), createdAt: now - 0.16)],
+            screenOriginInGlobal: Point2D(x: 0, y: 0),
+            now: now
+        )
+        CanvasRenderer.renderCursorEffects(
+            in: ctx2,
+            bounds: bounds,
+            input: input,
+            settings: settings,
+            magnifierImage: img1
+        )
+
+        let img2 = try #require(ctx2.makeImage())
+        let png2 = try encodePNG(img2)
+        #expect(png2.count > 5_000)
+
+        if let outDir = ProcessInfo.processInfo.environment["SCREENMARK_RENDER_OUT"] {
+            let dirURL = URL(fileURLWithPath: outDir, isDirectory: true)
+            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+            try png1.write(to: dirURL.appendingPathComponent("verify-annotations.png"))
+            try png2.write(to: dirURL.appendingPathComponent("verify-cursor-effects.png"))
+        }
+    }
+
+    private func makeBitmapContext(width: Int, height: Int) -> CGContext? {
+        CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+    }
+
+    private func encodePNG(_ image: CGImage) throws -> Data {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            data as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw NSError(domain: "ScreenMarkTests", code: 1)
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            throw NSError(domain: "ScreenMarkTests", code: 2)
+        }
+        return data as Data
+    }
+}

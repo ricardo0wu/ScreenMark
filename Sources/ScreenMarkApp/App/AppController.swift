@@ -1,0 +1,366 @@
+import AppKit
+import Combine
+import Foundation
+import ScreenMarkCore
+import SwiftUI
+
+@MainActor
+public final class AppController: ObservableObject, AnnotationCanvasDelegate {
+    @Published public var settings: AppSettings {
+        didSet {
+            settings.save()
+            hotKeyService.registerAll(from: settings)
+            PermissionsService.shared.setLaunchAtLogin(settings.launchAtLogin)
+            syncAllOverlays()
+        }
+    }
+
+    @Published public var state: PresentationCoordinatorState = PresentationCoordinatorState() {
+        didSet {
+            syncAllOverlays()
+            onStateUpdated?()
+        }
+    }
+
+    @Published public var statusBannerMessage: String?
+
+    public var onStateUpdated: (() -> Void)?
+
+    private let hotKeyService = GlobalHotKeyService()
+    private let mouseTracker = MouseTrackerService()
+    private let magnifierCapture = MagnifierCaptureService()
+    private var overlayManager: OverlayWindowManager!
+    private var floatingToolbar: FloatingToolbarPanel?
+    private var shortcutsPanel: ShortcutsOverlayPanel?
+    private var preferencesWindow: NSWindow?
+    private nonisolated(unsafe) var animationTimer: Timer?
+    private nonisolated(unsafe) var bannerClearTask: Task<Void, Never>?
+
+    public var currentSettings: AppSettings { settings }
+    public var currentState: PresentationCoordinatorState { state }
+
+    public init() {
+        self.settings = AppSettings.load()
+        self.overlayManager = OverlayWindowManager(canvasDelegate: self)
+        self.overlayManager.onScreensChanged = { [weak self] in
+            self?.syncAllOverlays()
+        }
+
+        self.floatingToolbar = FloatingToolbarPanel(controller: self)
+        self.shortcutsPanel = ShortcutsOverlayPanel(controller: self)
+
+        bindServices()
+        hotKeyService.registerAll(from: settings)
+        startAnimationTimer()
+    }
+
+    deinit {
+        animationTimer?.invalidate()
+        bannerClearTask?.cancel()
+    }
+
+    private func bindServices() {
+        hotKeyService.onAction = { [weak self] action in
+            self?.handleGlobalAction(action)
+        }
+
+        mouseTracker.onMouseTick = { [weak self] loc, now in
+            self?.handleMouseTick(globalCursor: loc, now: now)
+        }
+
+        mouseTracker.onClick = { [weak self] loc in
+            guard let self else { return }
+            self.handleMouseTick(globalCursor: loc, now: Date().timeIntervalSinceReferenceDate)
+        }
+
+        mouseTracker.onModifierFlagsChanged = { [weak self] flags in
+            self?.handleModifierFlagsChanged(flags)
+        }
+    }
+
+    private func startAnimationTimer() {
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.tickAutoErase()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
+    }
+
+    private func tickAutoErase() {
+        guard state.activeDocument.hasAutoErasingItems else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        _ = state.activeDocument.pruneExpired(at: now)
+        overlayManager.refreshAnnotationCanvases()
+    }
+
+    private func handleModifierFlagsChanged(_ flags: NSEvent.ModifierFlags) {
+        guard state.isAnnotating || state.isWhiteboardActive else { return }
+        switch settings.passThroughModifier {
+        case .fnKey:
+            let held = flags.contains(.function)
+            if state.isTemporaryPassThroughHeld != held {
+                state.isTemporaryPassThroughHeld = held
+            }
+        case .capsLock:
+            let locked = flags.contains(.capsLock)
+            if state.isTemporaryPassThroughHeld != locked {
+                state.isTemporaryPassThroughHeld = locked
+            }
+        case .disabled:
+            if state.isTemporaryPassThroughHeld {
+                state.isTemporaryPassThroughHeld = false
+            }
+        }
+    }
+
+    private func handleMouseTick(globalCursor: Point2D, now: TimeInterval) {
+        guard state.anyCursorEffectActive else { return }
+
+        if state.isZoomActive, let screen = overlayManager.screenContaining(globalPoint: globalCursor) {
+            magnifierCapture.requestFrame(
+                atGlobalCursor: globalCursor,
+                on: screen,
+                lensSize: settings.zoomLensSize,
+                zoomLevel: settings.zoomLevel
+            ) { [weak self] in
+                guard let self else { return }
+                let updateNow = Date().timeIntervalSinceReferenceDate
+                self.pushCursorEffectsFrame(globalCursor: self.mouseTracker.currentGlobalLocation, now: updateNow)
+            }
+        }
+
+        pushCursorEffectsFrame(globalCursor: globalCursor, now: now)
+    }
+
+    private func pushCursorEffectsFrame(globalCursor: Point2D, now: TimeInterval) {
+        let alpha = mouseTracker.cursorHighlightAlpha(settings: settings, now: now)
+        overlayManager.updateCursorEffects(
+            state: state,
+            settings: settings,
+            globalCursor: globalCursor,
+            highlightAlpha: alpha,
+            ripples: mouseTracker.activeRipples,
+            magnifierImage: magnifierCapture.latestImage,
+            now: now
+        )
+    }
+
+    // MARK: - Global Actions
+
+    public func handleGlobalAction(_ action: GlobalHotKeyAction) {
+        switch action {
+        case .toggleAnnotate:
+            toggleAnnotation(showControls: settings.showFloatingToolbarByDefault)
+        case .toggleAnnotateWithoutControls:
+            toggleAnnotation(showControls: false)
+        case .toggleCursorHighlight:
+            toggleCursorHighlight()
+        case .toggleSpotlight:
+            toggleSpotlight()
+        case .toggleZoom:
+            toggleZoom()
+        case .toggleWhiteboard:
+            toggleWhiteboard()
+        case .toggleInteractivePassThrough:
+            toggleInteractivePassThrough()
+        case .decreaseEffectSize:
+            adjustEffectSize(delta: -16.0)
+        case .increaseEffectSize:
+            adjustEffectSize(delta: 16.0)
+        }
+    }
+
+    public func toggleAnnotation(showControls: Bool) {
+        let wasAnnotating = state.isAnnotating
+        if wasAnnotating {
+            overlayManager.commitAllActiveTextFields()
+            if settings.autoSaveSessionScreenshots && !state.activeDocument.isEmpty {
+                saveScreenshot(silent: true)
+            }
+        }
+        state.toggleAnnotation(showControls: showControls, settings: settings)
+    }
+
+    public func toggleCursorHighlight() {
+        state.isCursorHighlightActive.toggle()
+        updateMouseTrackingFrequency()
+    }
+
+    public func toggleSpotlight() {
+        state.isSpotlightActive.toggle()
+        updateMouseTrackingFrequency()
+    }
+
+    public func toggleZoom() {
+        let turningOn = !state.isZoomActive
+        if turningOn && !PermissionsService.shared.hasScreenRecordingPermission {
+            PermissionsService.shared.requestScreenRecordingPermission()
+            showBanner("Zoom requires Screen Recording permission — open Settings > General to enable.")
+        }
+        state.isZoomActive = turningOn
+        if !turningOn {
+            magnifierCapture.reset()
+        }
+        updateMouseTrackingFrequency()
+    }
+
+    public func toggleWhiteboard() {
+        overlayManager.commitAllActiveTextFields()
+        state.toggleWhiteboard(settings: settings)
+    }
+
+    public func toggleInteractivePassThrough() {
+        guard state.isAnnotating || state.isWhiteboardActive else { return }
+        state.isInteractivePassThrough.toggle()
+        showBanner(state.isInteractivePassThrough ? "Interactive Pass-Through ON (clicks go to apps)" : "Annotation Drawing ON")
+    }
+
+    public func adjustEffectSize(delta: Double) {
+        var updated = settings
+        state.adjustEffectSize(delta: delta, settings: &updated)
+        settings = updated
+    }
+
+    public func toggleAutoErase() {
+        settings.autoEraseEnabled.toggle()
+        showBanner(settings.autoEraseEnabled ? "Auto-Erase ON (\(String(format: "%.1fs", settings.autoEraseDelaySeconds)))" : "Auto-Erase OFF")
+    }
+
+    public func saveScreenshot(silent: Bool = false) {
+        overlayManager.commitAllActiveTextFields()
+        guard let screen = overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation) else { return }
+        ScreenshotService.shared.saveAnnotatedScreenshot(
+            screen: screen,
+            document: state.activeDocument,
+            isWhiteboard: state.isWhiteboardActive,
+            settings: settings
+        ) { [weak self] result in
+            guard let self, !silent else { return }
+            switch result {
+            case .success(let url):
+                self.showBanner("Saved screenshot: \(url.lastPathComponent)")
+            case .failure(let error):
+                self.showBanner("Screenshot failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    public func openPreferences() {
+        if preferencesWindow == nil {
+            let hosting = NSHostingController(rootView: PreferencesView(controller: self))
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "ScreenMark Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.setContentSize(NSSize(width: 680, height: 520))
+            window.center()
+            window.isReleasedWhenClosed = false
+            preferencesWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        preferencesWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    public func resetShortcutsToDefaults() {
+        settings.shortcuts = AppSettings.defaultShortcuts
+        showBanner("Shortcuts reset to Presentify defaults")
+    }
+
+    public func showBanner(_ message: String) {
+        statusBannerMessage = message
+        bannerClearTask?.cancel()
+        bannerClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.8))
+            guard !Task.isCancelled else { return }
+            self?.statusBannerMessage = nil
+        }
+    }
+
+    // MARK: - AnnotationCanvasDelegate
+
+    public func commitAnnotation(_ item: AnnotationItem) {
+        state.activeDocument.append(item)
+        overlayManager.refreshAnnotationCanvases()
+    }
+
+    public func eraseAnnotation(at point: Point2D) {
+        if state.activeDocument.eraseItem(at: point) {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func deleteAnnotations(intersecting rect: Rect2D) {
+        if state.activeDocument.deleteItems(intersecting: rect) > 0 {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func nextStrokeStyle() -> StrokeColorStyle {
+        state.nextStrokeStyle(settings: settings)
+    }
+
+    public func selectTool(_ tool: DrawingTool) {
+        state.activeTool = tool
+    }
+
+    public func selectFavoriteColor(index: Int) {
+        guard index >= 0 && index < settings.favoriteColors.count else { return }
+        settings.useRandomGradient = false
+        settings.selectedColorIndex = index
+    }
+
+    public func toggleRandomGradient() {
+        settings.useRandomGradient.toggle()
+    }
+
+    public func toggleShortcutsCheatsheet() {
+        state.isShortcutsCheatsheetVisible.toggle()
+    }
+
+    public func undoAnnotation() {
+        if state.activeDocument.undo() {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func redoAnnotation() {
+        if state.activeDocument.redo() {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func clearAnnotations() {
+        overlayManager.commitAllActiveTextFields()
+        state.activeDocument.clear()
+        overlayManager.refreshAnnotationCanvases()
+    }
+
+    public func adjustStrokeWidth(delta: Double) {
+        settings.strokeWidth = min(max(settings.strokeWidth + delta, 1.5), 28.0)
+    }
+
+    public func exitAnnotationMode() {
+        if state.isAnnotating || state.isWhiteboardActive {
+            toggleAnnotation(showControls: false)
+        }
+    }
+
+    // MARK: - Synchronization
+
+    private func updateMouseTrackingFrequency() {
+        mouseTracker.setHighFrequencyTracking(state.anyCursorEffectActive)
+    }
+
+    private func syncAllOverlays() {
+        updateMouseTrackingFrequency()
+        overlayManager.updateAnnotationVisibility(state: state)
+
+        let showToolbar = (state.isAnnotating || state.isWhiteboardActive) && state.showFloatingToolbar
+        floatingToolbar?.setVisible(showToolbar, on: overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation))
+        shortcutsPanel?.setVisible(state.isShortcutsCheatsheetVisible, on: overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation))
+
+        let now = Date().timeIntervalSinceReferenceDate
+        pushCursorEffectsFrame(globalCursor: mouseTracker.currentGlobalLocation, now: now)
+    }
+}

@@ -1,0 +1,124 @@
+import AppKit
+import Foundation
+import ScreenMarkCore
+
+@MainActor
+public final class MouseTrackerService {
+    public private(set) var currentGlobalLocation: Point2D = Point2D(NSEvent.mouseLocation)
+    public private(set) var lastMoveTimestamp: TimeInterval = Date().timeIntervalSinceReferenceDate
+    public private(set) var activeRipples: [ClickRipple] = []
+
+    public var onMouseTick: ((Point2D, TimeInterval) -> Void)?
+    public var onClick: ((Point2D) -> Void)?
+    public var onModifierFlagsChanged: ((NSEvent.ModifierFlags) -> Void)?
+
+    private nonisolated(unsafe) var timer: Timer?
+    private nonisolated(unsafe) var globalClickMonitor: Any?
+    private nonisolated(unsafe) var localClickMonitor: Any?
+    private nonisolated(unsafe) var globalFlagsMonitor: Any?
+    private nonisolated(unsafe) var localFlagsMonitor: Any?
+    private var isTrackingHighFrequency = false
+
+    public init() {
+        installMonitors()
+    }
+
+    deinit {
+        timer?.invalidate()
+        if let m = globalClickMonitor { NSEvent.removeMonitor(m) }
+        if let m = localClickMonitor { NSEvent.removeMonitor(m) }
+        if let m = globalFlagsMonitor { NSEvent.removeMonitor(m) }
+        if let m = localFlagsMonitor { NSEvent.removeMonitor(m) }
+    }
+
+    public func setHighFrequencyTracking(_ enabled: Bool) {
+        guard enabled != isTrackingHighFrequency else { return }
+        isTrackingHighFrequency = enabled
+        timer?.invalidate()
+        timer = nil
+
+        if enabled {
+            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.pollMouse()
+                }
+            }
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+            pollMouse()
+        }
+    }
+
+    public func cursorHighlightAlpha(
+        settings: AppSettings,
+        now: TimeInterval
+    ) -> Double {
+        switch settings.cursorTriggerMode {
+        case .always:
+            return 1.0
+        case .whileMoving:
+            let idle = now - lastMoveTimestamp
+            let delay = max(0.3, settings.cursorIdleFadeDelay)
+            if idle <= delay {
+                return 1.0
+            }
+            let fadeDuration = 0.45
+            let remaining = max(0.0, 1.0 - (idle - delay) / fadeDuration)
+            return remaining
+        case .onClick:
+            guard let newest = activeRipples.last else { return 0.0 }
+            let p = newest.progress(at: now)
+            return p < 1.0 ? (1.0 - p) : 0.0
+        }
+    }
+
+    private func pollMouse() {
+        let now = Date().timeIntervalSinceReferenceDate
+        let loc = Point2D(NSEvent.mouseLocation)
+        if loc.distance(to: currentGlobalLocation) > 0.4 {
+            currentGlobalLocation = loc
+            lastMoveTimestamp = now
+        }
+        activeRipples.removeAll { $0.isExpired(at: now) }
+        onMouseTick?(currentGlobalLocation, now)
+    }
+
+    private func installMonitors() {
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                self?.recordClick()
+            }
+        }
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            Task { @MainActor in
+                self?.recordClick()
+            }
+            return event
+        }
+        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            let flags = event.modifierFlags
+            Task { @MainActor in
+                self?.onModifierFlagsChanged?(flags)
+            }
+        }
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+            let flags = event.modifierFlags
+            Task { @MainActor in
+                self?.onModifierFlagsChanged?(flags)
+            }
+            return event
+        }
+    }
+
+    private func recordClick() {
+        let now = Date().timeIntervalSinceReferenceDate
+        let loc = Point2D(NSEvent.mouseLocation)
+        currentGlobalLocation = loc
+        lastMoveTimestamp = now
+        activeRipples.append(ClickRipple(screenLocation: loc, createdAt: now))
+        if activeRipples.count > 12 {
+            activeRipples.removeFirst(activeRipples.count - 12)
+        }
+        onClick?(loc)
+    }
+}
