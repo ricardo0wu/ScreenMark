@@ -121,11 +121,16 @@ private struct GeneralSettingsTab: View {
                     VStack(alignment: .leading) {
                         Text("录屏与系统录音")
                             .fontWeight(.medium)
-                        Text("仅用于实时屏幕放大镜与带桌面的整屏标注截图。")
+                        Text("用于框选截图、全屏截图与放大镜。版本更新后如已勾选仍提示无权限，请点右侧「重置并重新授权」。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if !hasScreenRecording {
+                        Button("重置并重新授权") {
+                            PermissionsService.shared.resetStaleScreenRecordingEntryAndOpenSettings()
+                        }
+                    }
                     Button(hasScreenRecording ? "已授权" : "前往系统设置") {
                         PermissionsService.shared.requestScreenRecordingPermission()
                         PermissionsService.shared.openScreenRecordingSettings()
@@ -148,17 +153,28 @@ private struct GeneralSettingsTab: View {
                     }
                 }
 
-                Button("刷新权限状态") {
-                    hasScreenRecording = PermissionsService.shared.hasScreenRecordingPermission
-                    hasAccessibility = PermissionsService.shared.hasAccessibilityPermission
+                HStack(spacing: 12) {
+                    Button("刷新权限状态") {
+                        Task { @MainActor in
+                            hasScreenRecording = await PermissionsService.shared.probeScreenRecordingLive()
+                            hasAccessibility = PermissionsService.shared.hasAccessibilityPermission
+                        }
+                    }
+                    .font(.caption)
+
+                    Button("重启 ScreenMark 使权限生效") {
+                        PermissionsService.shared.relaunchApp()
+                    }
+                    .font(.caption)
                 }
-                .font(.caption)
             }
         }
         .formStyle(.grouped)
         .onAppear {
-            hasScreenRecording = PermissionsService.shared.hasScreenRecordingPermission
             hasAccessibility = PermissionsService.shared.hasAccessibilityPermission
+            Task { @MainActor in
+                hasScreenRecording = await PermissionsService.shared.probeScreenRecordingLive()
+            }
         }
     }
 }

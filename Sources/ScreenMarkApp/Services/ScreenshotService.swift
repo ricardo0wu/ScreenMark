@@ -15,16 +15,16 @@ public struct ScreenshotResult: @unchecked Sendable {
 
 public enum ScreenshotError: LocalizedError {
     case screenRecordingPermissionRequired
-    case captureFailed
+    case captureFailed(String)
     case cropOutOfBounds
     case encodeFailed
 
     public var errorDescription: String? {
         switch self {
         case .screenRecordingPermissionRequired:
-            return "需要「录屏与系统录音」权限，请在系统设置中勾选 ScreenMark 后重试"
-        case .captureFailed:
-            return "未能捕获屏幕画面，请确认已开启录屏权限"
+            return "录屏权限未生效：请在「偏好设置 → 通用」点「重置权限并重新授权」，勾选后重启 ScreenMark"
+        case .captureFailed(let detail):
+            return "截屏失败（\(detail)）"
         case .cropOutOfBounds:
             return "框选区域无效，请重新框选"
         case .encodeFailed:
@@ -59,14 +59,20 @@ public final class ScreenshotService {
         Task { @MainActor in
             var backgroundImage: CGImage? = nil
             if !isWhiteboard {
-                guard PermissionsService.shared.hasScreenRecordingPermission else {
-                    PermissionsService.shared.requestScreenRecordingPermission()
-                    completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
-                    return
-                }
-                backgroundImage = await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
-                guard backgroundImage != nil else {
-                    completion?(.failure(ScreenshotError.captureFailed))
+                do {
+                    backgroundImage = try await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
+                } catch {
+                    let nsErr = error as NSError
+                    // ScreenCaptureKit error -3801 (user declined TCC) or permission denial
+                    if nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801 {
+                        _ = PermissionsService.shared.requestScreenRecordingPermission()
+                        completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
+                    } else if !PermissionsService.shared.hasScreenRecordingPermission {
+                        _ = PermissionsService.shared.requestScreenRecordingPermission()
+                        completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
+                    } else {
+                        completion?(.failure(ScreenshotError.captureFailed(error.localizedDescription)))
+                    }
                     return
                 }
             }
@@ -155,31 +161,27 @@ public final class ScreenshotService {
         }
     }
 
-    private func captureDisplayBackground(for screen: NSScreen, excludedWindowNumbers: Set<Int>) async -> CGImage? {
-        do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let displayID = screen.displayID
-            guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
-                return nil
-            }
-            let filter: SCContentFilter
-            if excludedWindowNumbers.isEmpty {
-                let ownPID = ProcessInfo.processInfo.processIdentifier
-                let excludedApps = content.applications.filter { $0.processID == ownPID }
-                filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
-            } else {
-                // Exclude only ScreenMark overlays/toolbars so existing PinnedScreenshotPanels remain visible!
-                let excludedWindows = content.windows.filter { excludedWindowNumbers.contains(Int($0.windowID)) }
-                filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
-            }
-            let config = SCStreamConfiguration()
-            config.width = Int(round(screen.frame.width * screen.backingScaleFactor))
-            config.height = Int(round(screen.frame.height * screen.backingScaleFactor))
-            config.showsCursor = false
-            return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        } catch {
-            return nil
+    private func captureDisplayBackground(for screen: NSScreen, excludedWindowNumbers: Set<Int>) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let displayID = screen.displayID
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+            throw ScreenshotError.captureFailed("未找到可用显示器")
         }
+        let filter: SCContentFilter
+        if excludedWindowNumbers.isEmpty {
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            let excludedApps = content.applications.filter { $0.processID == ownPID }
+            filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+        } else {
+            // Exclude only ScreenMark overlays/toolbars so existing PinnedScreenshotPanels remain visible!
+            let excludedWindows = content.windows.filter { excludedWindowNumbers.contains(Int($0.windowID)) }
+            filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
+        }
+        let config = SCStreamConfiguration()
+        config.width = Int(round(screen.frame.width * screen.backingScaleFactor))
+        config.height = Int(round(screen.frame.height * screen.backingScaleFactor))
+        config.showsCursor = false
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     private func renderCompositeImage(

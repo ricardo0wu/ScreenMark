@@ -33,12 +33,6 @@ public final class MagnifierCaptureService {
         let now = Date().timeIntervalSinceReferenceDate
         guard !isCapturing, (now - lastCaptureTime) >= minInterval else { return }
 
-        guard PermissionsService.shared.hasScreenRecordingPermission else {
-            latestImage = nil
-            lastError = "Screen Recording permission required"
-            return
-        }
-
         isCapturing = true
         lastCaptureTime = now
 
