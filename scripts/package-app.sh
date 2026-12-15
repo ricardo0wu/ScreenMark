@@ -40,6 +40,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon.icns</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}</string>
@@ -70,7 +72,9 @@ EOF
 echo "[4/5] Applying ad-hoc codesign..."
 codesign --force --deep --sign - "$APP_BUNDLE"
 
-echo "[5/5] Verifying bundle signature..."
+echo "[5/5] Verifying bundle signature & refreshing macOS icon cache..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_BUNDLE" >/dev/null 2>&1 || true
+touch "$APP_BUNDLE"
 
 echo "Built and verified: $APP_BUNDLE"

@@ -86,6 +86,7 @@ public struct Rect2D: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
+    case select
     case freehand
     case highlighter
     case line
@@ -99,6 +100,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
+        case .select: return "选择与移动"
         case .freehand: return "自由画笔"
         case .highlighter: return "荧光笔"
         case .line: return "直线"
@@ -112,6 +114,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var shortcutHint: String {
         switch self {
+        case .select: return "V"
         case .freehand: return "F"
         case .highlighter: return "H"
         case .line: return "L"
@@ -125,6 +128,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var sfSymbolName: String {
         switch self {
+        case .select: return "cursorarrow"
         case .freehand: return "scribble.variable"
         case .highlighter: return "highlighter"
         case .line: return "line.diagonal"
@@ -145,6 +149,41 @@ public enum AnnotationGeometry: Codable, Equatable, Hashable, Sendable {
     case rectangle(rect: Rect2D, filled: Bool)
     case circle(rect: Rect2D, filled: Bool)
     case text(origin: Point2D, content: String, fontSize: Double)
+
+    public func translated(dx: Double, dy: Double) -> AnnotationGeometry {
+        switch self {
+        case .freehand(let pts):
+            return .freehand(pts.map { Point2D(x: $0.x + dx, y: $0.y + dy) })
+        case .highlighter(let pts):
+            return .highlighter(pts.map { Point2D(x: $0.x + dx, y: $0.y + dy) })
+        case .line(let start, let end):
+            return .line(
+                start: Point2D(x: start.x + dx, y: start.y + dy),
+                end: Point2D(x: end.x + dx, y: end.y + dy)
+            )
+        case .arrow(let start, let end):
+            return .arrow(
+                start: Point2D(x: start.x + dx, y: start.y + dy),
+                end: Point2D(x: end.x + dx, y: end.y + dy)
+            )
+        case .rectangle(let rect, let filled):
+            return .rectangle(
+                rect: Rect2D(x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height),
+                filled: filled
+            )
+        case .circle(let rect, let filled):
+            return .circle(
+                rect: Rect2D(x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height),
+                filled: filled
+            )
+        case .text(let origin, let content, let fontSize):
+            return .text(
+                origin: Point2D(x: origin.x + dx, y: origin.y + dy),
+                content: content,
+                fontSize: fontSize
+            )
+        }
+    }
 }
 
 public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {

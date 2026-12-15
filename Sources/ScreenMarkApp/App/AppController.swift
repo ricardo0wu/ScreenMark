@@ -331,6 +331,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         }
     }
 
+    public func moveAnnotation(id: UUID, dx: Double, dy: Double) {
+        if state.activeDocument.moveItem(id: id, dx: dx, dy: dy) {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
     public func removeAnnotation(id: UUID) {
         if state.activeDocument.removeItem(id: id) {
             syncAutoEraseTimer()

@@ -38,14 +38,66 @@ public final class MenuBarController: NSObject {
     public func updateStatusIcon() {
         guard let button = statusItem.button else { return }
         let isActive = controller.state.isAnnotating || controller.state.anyCursorEffectActive
-        let symbolName = isActive ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle"
-        if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "ScreenMark") {
-            image.isTemplate = true
-            button.image = image
-        } else {
-            button.title = "SM"
-        }
+        let icon = Self.makeTechMenuBarIcon(active: isActive)
+        icon.isTemplate = !isActive
+        button.image = icon
         button.toolTip = isActive ? "ScreenMark（运行中）" : "ScreenMark 屏幕标注"
+    }
+
+    private static func makeTechMenuBarIcon(active: Bool) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let s = rect.width
+            let primary: NSColor = active ? NSColor(srgbRed: 0.05, green: 0.78, blue: 1.0, alpha: 1.0) : NSColor.labelColor
+            let accent: NSColor = active ? NSColor(srgbRed: 0.72, green: 0.30, blue: 1.0, alpha: 1.0) : NSColor.labelColor
+
+            // Sci-fi targeting ring
+            let ringRect = NSRect(x: 2.2, y: 2.2, width: s - 5.4, height: s - 5.4)
+            let ring = NSBezierPath(ovalIn: ringRect)
+            ring.lineWidth = active ? 1.8 : 1.5
+            primary.setStroke()
+            ring.stroke()
+
+            // Precision crosshair ticks
+            let ticks = NSBezierPath()
+            ticks.lineWidth = 1.3
+            ticks.lineCapStyle = .round
+            let cx = ringRect.midX
+            let cy = ringRect.midY
+            let r = ringRect.width / 2
+            ticks.move(to: NSPoint(x: cx, y: cy + r - 1.2))
+            ticks.line(to: NSPoint(x: cx, y: cy + r + 1.5))
+            ticks.move(to: NSPoint(x: cx, y: cy - r + 1.2))
+            ticks.line(to: NSPoint(x: cx, y: cy - r - 1.5))
+            ticks.move(to: NSPoint(x: cx - r + 1.2, y: cy))
+            ticks.line(to: NSPoint(x: cx - r - 1.5, y: cy))
+            ticks.stroke()
+
+            // Sweeping vector trail
+            let trail = NSBezierPath()
+            trail.move(to: NSPoint(x: 3.4, y: 5.2))
+            trail.curve(
+                to: NSPoint(x: 11.4, y: 10.6),
+                controlPoint1: NSPoint(x: 6.2, y: 11.4),
+                controlPoint2: NSPoint(x: 8.8, y: 6.4)
+            )
+            trail.lineWidth = 2.0
+            trail.lineCapStyle = .round
+            accent.setStroke()
+            trail.stroke()
+
+            // Precision pointer head
+            let pointer = NSBezierPath()
+            pointer.move(to: NSPoint(x: 16.4, y: 15.6))
+            pointer.line(to: NSPoint(x: 10.2, y: 11.8))
+            pointer.line(to: NSPoint(x: 12.6, y: 11.1))
+            pointer.line(to: NSPoint(x: 14.4, y: 8.6))
+            pointer.close()
+            primary.setFill()
+            pointer.fill()
+            return true
+        }
+        return image
     }
 
     public func rebuildMenu() {

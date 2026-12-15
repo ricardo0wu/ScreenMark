@@ -9,6 +9,7 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     var currentState: PresentationCoordinatorState { get }
     func commitAnnotation(_ item: AnnotationItem)
     func updateAnnotation(id: UUID, newItem: AnnotationItem)
+    func moveAnnotation(id: UUID, dx: Double, dy: Double)
     func removeAnnotation(id: UUID)
     func eraseAnnotation(at point: Point2D, displayID: UInt32)
     func deleteAnnotations(intersecting rect: Rect2D, displayID: UInt32)
@@ -70,7 +71,14 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var isCommandSelecting = false
     private var selectionRect: Rect2D?
     private var hoveredItemID: UUID?
-    private var hoveredTextEditableID: UUID?
+    private var hoveredMovableID: UUID?
+    private var selectedItemID: UUID?
+    private var draggingOriginalItem: AnnotationItem?
+    private var draggingStartPoint: Point2D?
+    private var draggingDelta: Point2D = Point2D(x: 0, y: 0)
+    private var draggingHasMoved: Bool = false
+    private var dragStartedFromTextTool: Bool = false
+    private var isSpaceHeld: Bool = false
     private var activeTextField: NSTextField?
     private var activeTextOrigin: Point2D?
     private var activeTextStyle: StrokeColorStyle = .solid(.presentifyRed)
@@ -112,13 +120,23 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
     public func applyToolCursor(modifierFlags: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
         guard let delegate else { return }
+        if draggingOriginalItem != nil && draggingHasMoved {
+            NSCursor.closedHand.set()
+            return
+        }
         if modifierFlags.contains(.command) {
             NSCursor.disappearingItem.set()
             return
         }
+        if isSpaceHeld {
+            (hoveredMovableID != nil ? NSCursor.openHand : NSCursor.arrow).set()
+            return
+        }
         switch delegate.currentState.activeTool {
+        case .select:
+            (hoveredMovableID != nil ? NSCursor.openHand : NSCursor.arrow).set()
         case .text:
-            NSCursor.iBeam.set()
+            (hoveredMovableID != nil ? NSCursor.openHand : NSCursor.iBeam).set()
         case .eraser:
             Self.eraserCursor.set()
         case .freehand, .highlighter, .line, .arrow, .rectangle, .circle:
@@ -155,16 +173,32 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             CanvasRenderer.renderWhiteboard(in: ctx, bounds: bounds, settings: settings)
         }
 
+        let previewDraft: AnnotationItem? = {
+            if let orig = draggingOriginalItem, draggingHasMoved {
+                var moved = orig
+                moved.geometry = orig.geometry.translated(dx: draggingDelta.x, dy: draggingDelta.y)
+                return moved
+            }
+            return draftItem
+        }()
+
+        let hiddenID: UUID? = {
+            if let editingID = editingExistingItem?.id { return editingID }
+            if let dragID = draggingOriginalItem?.id, draggingHasMoved { return dragID }
+            return nil
+        }()
+
         CanvasRenderer.renderAnnotations(
             in: ctx,
             items: state.activeDocument.items(forDisplay: displayID),
-            draftItem: draftItem,
+            draftItem: previewDraft,
             selectionRect: selectionRect,
             settings: settings,
             now: now,
             hoveredItemID: hoveredItemID,
-            hoveredTextEditableID: hoveredTextEditableID,
-            hiddenItemID: editingExistingItem?.id
+            hoveredMovableID: hoveredMovableID,
+            selectedItemID: draggingHasMoved ? nil : selectedItemID,
+            hiddenItemID: hiddenID
         )
     }
 
@@ -224,8 +258,10 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     public override func mouseMoved(with event: NSEvent) {
         guard let delegate else { return }
         let point = Point2D(convert(event.locationInWindow, from: nil))
-        let shouldHighlightDelete = delegate.currentState.activeTool == .eraser || event.modifierFlags.contains(.command)
-        let shouldHighlightText = !shouldHighlightDelete && delegate.currentState.activeTool == .text
+        let tool = delegate.currentState.activeTool
+        let shouldHighlightDelete = tool == .eraser || event.modifierFlags.contains(.command)
+        let shouldHighlightAnyMovable = !shouldHighlightDelete && (tool == .select || isSpaceHeld)
+        let shouldHighlightTextMovable = !shouldHighlightDelete && tool == .text
 
         var needsRedraw = false
         if shouldHighlightDelete {
@@ -234,24 +270,34 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 hoveredItemID = newHover
                 needsRedraw = true
             }
-            if hoveredTextEditableID != nil {
-                hoveredTextEditableID = nil
+            if hoveredMovableID != nil {
+                hoveredMovableID = nil
                 needsRedraw = true
             }
-        } else if shouldHighlightText {
+        } else if shouldHighlightAnyMovable {
+            if hoveredItemID != nil {
+                hoveredItemID = nil
+                needsRedraw = true
+            }
+            let newMovable = delegate.currentState.activeDocument.hitItemID(at: point, displayID: displayID)
+            if newMovable != hoveredMovableID {
+                hoveredMovableID = newMovable
+                needsRedraw = true
+            }
+        } else if shouldHighlightTextMovable {
             if hoveredItemID != nil {
                 hoveredItemID = nil
                 needsRedraw = true
             }
             let newTextHover = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID)?.id
-            if newTextHover != hoveredTextEditableID {
-                hoveredTextEditableID = newTextHover
+            if newTextHover != hoveredMovableID {
+                hoveredMovableID = newTextHover
                 needsRedraw = true
             }
         } else {
-            if hoveredItemID != nil || hoveredTextEditableID != nil {
+            if hoveredItemID != nil || hoveredMovableID != nil {
                 hoveredItemID = nil
-                hoveredTextEditableID = nil
+                hoveredMovableID = nil
                 needsRedraw = true
             }
         }
@@ -271,7 +317,6 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         if activeTextField != nil {
             commitActiveTextIfNeeded()
-            // If user clicked directly on another existing text annotation while in Text tool, open it immediately
             if delegate.currentState.activeTool == .text,
                let existingText = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID) {
                 beginEditingExistingText(existingText)
@@ -281,6 +326,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         // Command-click / Command-drag deletes individual or marquee-selected annotations
         if event.modifierFlags.contains(.command) {
+            selectedItemID = nil
             isCommandSelecting = true
             dragStartPoint = point
             selectionRect = Rect2D(from: point, to: point)
@@ -290,16 +336,38 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         let tool = delegate.currentState.activeTool
 
-        // Double-clicking an existing text annotation with any non-eraser tool opens it for editing
+        // Double-clicking an existing text annotation with any non-eraser tool opens inline text editing
         if tool != .eraser,
            event.clickCount >= 2,
            let existingText = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID) {
+            selectedItemID = nil
             beginEditingExistingText(existingText)
             return
         }
 
+        // Select/Move tool OR holding Space grabs and drags ANY existing annotation
+        if tool == .select || isSpaceHeld {
+            if let hit = delegate.currentState.activeDocument.hitItem(at: point, displayID: displayID) {
+                selectedItemID = hit.id
+                draggingOriginalItem = hit
+                draggingStartPoint = point
+                draggingDelta = Point2D(x: 0, y: 0)
+                draggingHasMoved = false
+                dragStartedFromTextTool = false
+                NSCursor.closedHand.set()
+            } else {
+                selectedItemID = nil
+            }
+            needsDisplay = true
+            return
+        }
+
         switch tool {
+        case .select:
+            break
+
         case .eraser:
+            selectedItemID = nil
             hoveredItemID = nil
             delegate.eraseAnnotation(at: point, displayID: displayID)
             needsDisplay = true
@@ -307,13 +375,22 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         case .text:
             if let existingText = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID) {
-                beginEditingExistingText(existingText)
+                // Click & drag moves the text; simple click (< 4pt movement) opens inline editor on mouseUp!
+                selectedItemID = existingText.id
+                draggingOriginalItem = existingText
+                draggingStartPoint = point
+                draggingDelta = Point2D(x: 0, y: 0)
+                draggingHasMoved = false
+                dragStartedFromTextTool = true
+                needsDisplay = true
             } else {
+                selectedItemID = nil
                 beginInlineText(at: point)
             }
             return
 
         case .freehand, .highlighter, .line, .arrow, .rectangle, .circle:
+            selectedItemID = nil
             dragStartPoint = point
             dragCurrentPoints = [point]
             draftStyle = delegate.nextStrokeStyle()
@@ -325,6 +402,20 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     public override func mouseDragged(with event: NSEvent) {
         guard let delegate else { return }
         let point = Point2D(convert(event.locationInWindow, from: nil))
+
+        if draggingOriginalItem != nil, let start = draggingStartPoint {
+            let dx = point.x - start.x
+            let dy = point.y - start.y
+            if !draggingHasMoved && hypot(dx, dy) >= 4.0 {
+                draggingHasMoved = true
+                NSCursor.closedHand.set()
+            }
+            if draggingHasMoved {
+                draggingDelta = Point2D(x: dx, y: dy)
+                needsDisplay = true
+            }
+            return
+        }
 
         if isCommandSelecting, let start = dragStartPoint {
             selectionRect = Rect2D(from: start, to: point)
@@ -347,6 +438,29 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     public override func mouseUp(with event: NSEvent) {
         guard let delegate else { return }
         let point = Point2D(convert(event.locationInWindow, from: nil))
+
+        if let orig = draggingOriginalItem {
+            let didMove = draggingHasMoved
+            let delta = draggingDelta
+            let fromTextTool = dragStartedFromTextTool
+
+            draggingOriginalItem = nil
+            draggingStartPoint = nil
+            draggingDelta = Point2D(x: 0, y: 0)
+            draggingHasMoved = false
+            dragStartedFromTextTool = false
+
+            if didMove {
+                delegate.moveAnnotation(id: orig.id, dx: delta.x, dy: delta.y)
+                selectedItemID = orig.id
+            } else if fromTextTool {
+                // User simply clicked an existing text annotation in Text tool -> open inline editor
+                beginEditingExistingText(orig)
+            }
+            applyToolCursor(modifierFlags: event.modifierFlags)
+            needsDisplay = true
+            return
+        }
 
         if isCommandSelecting, let start = dragStartPoint {
             let rect = Rect2D(from: start, to: point)
@@ -468,7 +582,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 opacity: 1.0
             )
 
-        case .text, .eraser:
+        case .select, .text, .eraser:
             break
         }
     }
@@ -476,7 +590,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private func beginEditingExistingText(_ item: AnnotationItem) {
         guard case .text(let origin, let content, let fontSize) = item.geometry else { return }
         editingExistingItem = item
-        hoveredTextEditableID = nil
+        hoveredMovableID = nil
         openTextEditor(at: origin, initialText: content, fontSize: fontSize, style: item.style)
     }
 
@@ -579,7 +693,30 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
 
         switch event.keyCode {
+        case 49: // Space (hold to drag any annotation)
+            if !isSpaceHeld {
+                isSpaceHeld = true
+                applyToolCursor(modifierFlags: event.modifierFlags)
+            }
+            return
+        case 123, 124, 125, 126: // Arrow keys nudge selected annotation
+            if let selID = selectedItemID {
+                let step: Double = event.modifierFlags.contains(.shift) ? 10.0 : 2.0
+                switch event.keyCode {
+                case 123: delegate.moveAnnotation(id: selID, dx: -step, dy: 0)
+                case 124: delegate.moveAnnotation(id: selID, dx: step, dy: 0)
+                case 125: delegate.moveAnnotation(id: selID, dx: 0, dy: -step)
+                case 126: delegate.moveAnnotation(id: selID, dx: 0, dy: step)
+                default: break
+                }
+                return
+            }
         case 53: // Esc
+            if selectedItemID != nil {
+                selectedItemID = nil
+                needsDisplay = true
+                return
+            }
             if delegate.currentState.isShortcutsCheatsheetVisible {
                 delegate.toggleShortcutsCheatsheet()
             } else {
@@ -587,7 +724,12 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             }
             return
         case 51, 117: // Backspace / Forward Delete
-            delegate.clearAnnotations()
+            if let selID = selectedItemID {
+                selectedItemID = nil
+                delegate.removeAnnotation(id: selID)
+            } else {
+                delegate.clearAnnotations()
+            }
             return
         default:
             break
@@ -599,6 +741,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
 
         switch chars {
+        case "v": delegate.selectTool(.select)
         case "f": delegate.selectTool(.freehand)
         case "h": delegate.selectTool(.highlighter)
         case "l": delegate.selectTool(.line)
@@ -619,6 +762,15 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         case "]": delegate.adjustStrokeWidth(delta: 1.0)
         default:
             super.keyDown(with: event)
+        }
+    }
+
+    public override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 && isSpaceHeld {
+            isSpaceHeld = false
+            applyToolCursor(modifierFlags: event.modifierFlags)
+        } else {
+            super.keyUp(with: event)
         }
     }
 }

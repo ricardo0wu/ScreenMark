@@ -53,16 +53,32 @@ public struct AnnotationDocument: Equatable, Sendable {
         return items.filter { $0.displayID == nil || $0.displayID == displayID }
     }
 
-    public func hitItemID(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> UUID? {
+    public func item(id: UUID) -> AnnotationItem? {
+        items.first { $0.id == id }
+    }
+
+    public func hitItem(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> AnnotationItem? {
         for item in items.reversed() {
             if let displayID, let itemDisplay = item.displayID, itemDisplay != displayID {
                 continue
             }
             if GeometryEngine.hitTest(item: item, at: point, tolerance: tolerance) {
-                return item.id
+                return item
             }
         }
         return nil
+    }
+
+    public func hitItemID(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> UUID? {
+        hitItem(at: point, displayID: displayID, tolerance: tolerance)?.id
+    }
+
+    @discardableResult
+    public mutating func moveItem(id: UUID, dx: Double, dy: Double) -> Bool {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
+        pushUndoSnapshot()
+        items[idx].geometry = items[idx].geometry.translated(dx: dx, dy: dy)
+        return true
     }
 
     public func hitTextItem(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> AnnotationItem? {

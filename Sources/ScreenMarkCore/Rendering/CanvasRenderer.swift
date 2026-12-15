@@ -97,7 +97,8 @@ public enum CanvasRenderer {
         settings: AppSettings,
         now: TimeInterval,
         hoveredItemID: UUID? = nil,
-        hoveredTextEditableID: UUID? = nil,
+        hoveredMovableID: UUID? = nil,
+        selectedItemID: UUID? = nil,
         hiddenItemID: UUID? = nil
     ) {
         for item in items {
@@ -117,18 +118,38 @@ public enum CanvasRenderer {
                 ctx.addPath(path)
                 ctx.strokePath()
                 ctx.restoreGState()
-            } else if item.id == hoveredTextEditableID {
-                let box = GeometryEngine.boundingBox(of: item).expanded(by: 4)
+            } else if item.id == selectedItemID || item.id == hoveredMovableID {
+                let isSelected = (item.id == selectedItemID)
+                let box = GeometryEngine.boundingBox(of: item).expanded(by: 5)
                 ctx.saveGState()
-                ctx.setFillColor(RGBAColor(hex: 0x0A84FF, alpha: 0.10).cgColor)
+                ctx.setFillColor(RGBAColor(hex: 0x0A84FF, alpha: isSelected ? 0.12 : 0.08).cgColor)
                 let path = CGPath(roundedRect: box.cgRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
                 ctx.addPath(path)
                 ctx.fillPath()
-                ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF, alpha: 0.80).cgColor)
-                ctx.setLineWidth(1.5)
-                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF, alpha: isSelected ? 0.95 : 0.72).cgColor)
+                ctx.setLineWidth(isSelected ? 1.8 : 1.4)
+                if !isSelected {
+                    ctx.setLineDash(phase: 0, lengths: [5, 3])
+                }
                 ctx.addPath(path)
                 ctx.strokePath()
+                if isSelected {
+                    let handleSize: CGFloat = 6.0
+                    let corners = [
+                        CGPoint(x: box.minX, y: box.minY),
+                        CGPoint(x: box.maxX, y: box.minY),
+                        CGPoint(x: box.minX, y: box.maxY),
+                        CGPoint(x: box.maxX, y: box.maxY)
+                    ]
+                    ctx.setFillColor(RGBAColor.presentifyWhite.cgColor)
+                    ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF).cgColor)
+                    ctx.setLineWidth(1.5)
+                    for corner in corners {
+                        let hr = CGRect(x: corner.x - handleSize / 2, y: corner.y - handleSize / 2, width: handleSize, height: handleSize)
+                        ctx.fillEllipse(in: hr)
+                        ctx.strokeEllipse(in: hr)
+                    }
+                }
                 ctx.restoreGState()
             }
             renderItem(item, alpha: alpha, settings: settings, in: ctx)

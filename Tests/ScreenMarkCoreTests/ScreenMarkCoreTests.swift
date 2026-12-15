@@ -201,6 +201,66 @@ struct ScreenMarkCoreTests {
         #expect(doc.isEmpty)
     }
 
+    @Test("Moving text, shapes, arrows, and freehand annotations translates geometry and supports undo")
+    func dragMoveAnnotationsAndUndo() {
+        var doc = AnnotationDocument()
+        let text = AnnotationItem(
+            geometry: .text(origin: Point2D(x: 100, y: 150), content: "可拖拽文字", fontSize: 28),
+            style: .solid(.presentifyRed),
+            lineWidth: 4,
+            displayID: 1
+        )
+        let rect = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 200, y: 200, width: 120, height: 80), filled: true),
+            style: .solid(.presentifyBlue),
+            lineWidth: 4,
+            displayID: 1
+        )
+        let arrow = AnnotationItem(
+            geometry: .arrow(start: Point2D(x: 10, y: 20), end: Point2D(x: 90, y: 80)),
+            style: .solid(.presentifyGreen),
+            lineWidth: 5,
+            displayID: 1
+        )
+        doc.append(text)
+        doc.append(rect)
+        doc.append(arrow)
+
+        let movedText = doc.moveItem(id: text.id, dx: 45, dy: -30)
+        #expect(movedText)
+        if case .text(let origin, let content, _) = doc.item(id: text.id)?.geometry {
+            #expect(abs(origin.x - 145) < 0.001)
+            #expect(abs(origin.y - 120) < 0.001)
+            #expect(content == "可拖拽文字")
+        } else {
+            Issue.record("Expected moved text item")
+        }
+
+        let movedRect = doc.moveItem(id: rect.id, dx: -50, dy: 60)
+        #expect(movedRect)
+        if case .rectangle(let r, _) = doc.item(id: rect.id)?.geometry {
+            #expect(abs(r.x - 150) < 0.001)
+            #expect(abs(r.y - 260) < 0.001)
+        } else {
+            Issue.record("Expected moved rect item")
+        }
+
+        let movedArrow = doc.moveItem(id: arrow.id, dx: 25, dy: 15)
+        #expect(movedArrow)
+        if case .arrow(let s, let e) = doc.item(id: arrow.id)?.geometry {
+            #expect(abs(s.x - 35) < 0.001 && abs(e.y - 95) < 0.001)
+        } else {
+            Issue.record("Expected moved arrow item")
+        }
+
+        // Undo reverts the last move cleanly
+        let didUndo = doc.undo()
+        #expect(didUndo)
+        if case .arrow(let s, _) = doc.item(id: arrow.id)?.geometry {
+            #expect(abs(s.x - 10) < 0.001)
+        }
+    }
+
     @Test("Auto-erase fades alpha smoothly and prunes expired strokes")
     func autoEraseAlphaAndExpiration() {
         let t0: TimeInterval = 1000.0

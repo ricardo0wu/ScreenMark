@@ -192,7 +192,7 @@ private struct AnnotateSettingsTab: View {
 
             Section("画笔与文字") {
                 Picker("默认工具", selection: $controller.settings.defaultTool) {
-                    ForEach(DrawingTool.allCases.filter { $0 != .eraser }) { tool in
+                    ForEach(DrawingTool.allCases.filter { $0 != .eraser && $0 != .select }) { tool in
                         Text("\(tool.displayName)（\(tool.shortcutHint)）").tag(tool)
                     }
                 }
