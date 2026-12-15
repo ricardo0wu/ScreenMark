@@ -38,14 +38,15 @@ public final class ScreenshotService {
     public static let shared = ScreenshotService()
     private init() {}
 
-    /// Full-screen or region screenshot: composites underlying desktop (or whiteboard) + live annotations,
-    /// copies PNG+TIFF directly to macOS Clipboard, and optionally saves PNG to disk.
+    /// Full-screen or region screenshot: composites underlying desktop (including any existing pinned screenshots!)
+    /// + live annotations, copies PNG+TIFF directly to macOS Clipboard, and optionally saves PNG to disk.
     public func capture(
         screen: NSScreen,
         cropRectInView: Rect2D?,
         document: AnnotationDocument,
         isWhiteboard: Bool,
         settings: AppSettings,
+        excludedWindowNumbers: Set<Int> = [],
         copyToClipboard: Bool = true,
         saveToDisk: Bool = false,
         completion: (@MainActor (Result<ScreenshotResult, Error>) -> Void)? = nil
@@ -63,7 +64,7 @@ public final class ScreenshotService {
                     completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
                     return
                 }
-                backgroundImage = await captureDisplayBackground(for: screen)
+                backgroundImage = await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
                 guard backgroundImage != nil else {
                     completion?(.failure(ScreenshotError.captureFailed))
                     return
@@ -154,16 +155,23 @@ public final class ScreenshotService {
         }
     }
 
-    private func captureDisplayBackground(for screen: NSScreen) async -> CGImage? {
+    private func captureDisplayBackground(for screen: NSScreen, excludedWindowNumbers: Set<Int>) async -> CGImage? {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             let displayID = screen.displayID
             guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
                 return nil
             }
-            let ownPID = ProcessInfo.processInfo.processIdentifier
-            let excludedApps = content.applications.filter { $0.processID == ownPID }
-            let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+            let filter: SCContentFilter
+            if excludedWindowNumbers.isEmpty {
+                let ownPID = ProcessInfo.processInfo.processIdentifier
+                let excludedApps = content.applications.filter { $0.processID == ownPID }
+                filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+            } else {
+                // Exclude only ScreenMark overlays/toolbars so existing PinnedScreenshotPanels remain visible!
+                let excludedWindows = content.windows.filter { excludedWindowNumbers.contains(Int($0.windowID)) }
+                filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
+            }
             let config = SCStreamConfiguration()
             config.width = Int(round(screen.frame.width * screen.backingScaleFactor))
             config.height = Int(round(screen.frame.height * screen.backingScaleFactor))

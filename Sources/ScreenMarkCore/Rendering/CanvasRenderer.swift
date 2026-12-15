@@ -765,8 +765,8 @@ public enum CanvasRenderer {
             ctx.fill(bounds)
 
             // Centered top instruction pill
-            let hint = "拖拽框选截图区域 · 松手自动复制到剪贴板 · Esc / 右键取消"
-            let pillW: CGFloat = 410
+            let hint = "拖拽框选区域（按住 Space 平移选区）· 松手原位悬浮并复制 · Esc / 右键取消"
+            let pillW: CGFloat = 530
             let pillH: CGFloat = 34
             let pillRect = CGRect(
                 x: bounds.midX - pillW / 2,
@@ -784,7 +784,7 @@ public enum CanvasRenderer {
             ctx.strokePath()
             renderText(
                 hint,
-                at: Point2D(x: Double(pillRect.minX) + 20, y: Double(pillRect.minY) + 11),
+                at: Point2D(x: Double(pillRect.minX) + 22, y: Double(pillRect.minY) + 11),
                 fontSize: 13,
                 color: .presentifyWhite,
                 in: ctx

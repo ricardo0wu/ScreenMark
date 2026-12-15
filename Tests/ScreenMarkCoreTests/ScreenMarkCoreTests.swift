@@ -327,10 +327,12 @@ struct ScreenMarkCoreTests {
         #expect(abs(cropPx.width - 800) < 0.01)
         #expect(abs(cropPx.height - 400) < 0.01)
 
-        // Default screenshot shortcuts
+        // Default screenshot & restore shortcuts + workflow default
         let settings = AppSettings()
+        #expect(settings.autoFinishAnnotationAfterRegionCapture == true)
         #expect(settings.shortcut(for: .captureFullScreen).displayString == "⌃⇧S")
         #expect(settings.shortcut(for: .captureRegion).displayString == "⌃⇧X")
+        #expect(settings.shortcut(for: .restoreClosedPin).displayString == "⌃⇧R")
 
         // Render region screenshot overlay offscreen to verify visuals
         let ctx = try #require(makeBitmapContext(width: 960, height: 540))

@@ -1,51 +1,111 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import QuartzCore
 import ScreenMarkCore
+
+private struct ClosedPinnedEntry {
+    let cgImage: CGImage
+    let pngData: Data
+    let frame: NSRect
+    let alphaValue: CGFloat
+}
 
 @MainActor
 public final class PinnedScreenshotManager {
     public private(set) var panels: [PinnedScreenshotPanel] = []
-    public var onCountChanged: ((Int) -> Void)?
+    private var closedHistory: [ClosedPinnedEntry] = []
+    private let maxClosedHistory = 5
+
+    public var onStateChanged: ((Int, Int) -> Void)?
 
     public init() {}
 
     public var count: Int { panels.count }
+    public var closedCount: Int { closedHistory.count }
 
     @discardableResult
     public func pin(
         cgImage: CGImage,
         pngData: Data,
         atScreenRect screenRect: NSRect,
+        alphaValue: CGFloat = 1.0,
         onStatusMessage: @escaping @MainActor (String) -> Void
     ) -> PinnedScreenshotPanel {
         let panel = PinnedScreenshotPanel(
             cgImage: cgImage,
             pngData: pngData,
             initialFrame: screenRect,
+            initialAlpha: alphaValue,
             onStatusMessage: onStatusMessage
         ) { [weak self] closedPanel in
-            self?.remove(closedPanel)
+            self?.recordAndRemove(closedPanel)
         }
         panels.append(panel)
         panel.orderFrontRegardless()
-        onCountChanged?(panels.count)
+        panel.playLiftAppearanceAnimation()
+        notifyChanged()
         return panel
+    }
+
+    @discardableResult
+    public func restoreLastClosed(onStatusMessage: @escaping @MainActor (String) -> Void) -> Bool {
+        guard let entry = closedHistory.popLast() else { return false }
+        pin(
+            cgImage: entry.cgImage,
+            pngData: entry.pngData,
+            atScreenRect: entry.frame,
+            alphaValue: entry.alphaValue,
+            onStatusMessage: onStatusMessage
+        )
+        return true
     }
 
     public func closeAll() {
         let copy = panels
         panels.removeAll()
         for panel in copy {
+            closedHistory.append(ClosedPinnedEntry(
+                cgImage: panel.pinnedView.cgImage,
+                pngData: panel.pinnedView.pngData,
+                frame: panel.frame,
+                alphaValue: panel.alphaValue
+            ))
             panel.orderOut(nil)
         }
-        onCountChanged?(0)
+        trimHistory()
+        notifyChanged()
     }
 
-    private func remove(_ panel: PinnedScreenshotPanel) {
-        panel.orderOut(nil)
+    private func recordAndRemove(_ panel: PinnedScreenshotPanel) {
+        closedHistory.append(ClosedPinnedEntry(
+            cgImage: panel.pinnedView.cgImage,
+            pngData: panel.pinnedView.pngData,
+            frame: panel.frame,
+            alphaValue: panel.alphaValue
+        ))
+        trimHistory()
         panels.removeAll { $0 === panel }
-        onCountChanged?(panels.count)
+        notifyChanged()
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.12
+            panel.animator().alphaValue = 0.0
+        }, completionHandler: {
+            Task { @MainActor in
+                panel.orderOut(nil)
+            }
+        })
+    }
+
+    private func trimHistory() {
+        if closedHistory.count > maxClosedHistory {
+            closedHistory.removeFirst(closedHistory.count - maxClosedHistory)
+        }
+    }
+
+    private func notifyChanged() {
+        onStateChanged?(panels.count, closedHistory.count)
     }
 }
 
@@ -60,6 +120,7 @@ public final class PinnedScreenshotPanel: NSPanel {
         cgImage: CGImage,
         pngData: Data,
         initialFrame: NSRect,
+        initialAlpha: CGFloat = 1.0,
         onStatusMessage: @escaping @MainActor (String) -> Void,
         onClose: @escaping @MainActor (PinnedScreenshotPanel) -> Void
     ) {
@@ -79,12 +140,12 @@ public final class PinnedScreenshotPanel: NSPanel {
             defer: false
         )
 
-        // Float above all normal applications & spaces while staying below active annotation overlay
         self.level = .floating
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = true
+        self.alphaValue = initialAlpha
         self.isMovableByWindowBackground = false
         self.acceptsMouseMovedEvents = true
         self.isReleasedWhenClosed = false
@@ -107,6 +168,25 @@ public final class PinnedScreenshotPanel: NSPanel {
 
     public override var canBecomeKey: Bool { true }
     public override var canBecomeMain: Bool { false }
+
+    /// Subtle 0.2s lift-off pop + luminous cyan rim pulse so the user immediately sees
+    /// the screenshot has peeled off the desktop and is now floating live.
+    public func playLiftAppearanceAnimation() {
+        pinnedView.triggerLiftPulse()
+        let finalFrame = frame
+        let liftedFrame = NSRect(
+            x: finalFrame.origin.x - 2,
+            y: finalFrame.origin.y + 3,
+            width: finalFrame.width + 4,
+            height: finalFrame.height + 4
+        )
+        setFrame(liftedFrame, display: true)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.20
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.animator().setFrame(finalFrame, display: true)
+        }
+    }
 
     public func adjustScale(by delta: CGFloat) {
         setScale(currentScale + delta)
@@ -132,10 +212,17 @@ public final class PinnedScreenshotPanel: NSPanel {
     }
 }
 
+/// Shield view that absorbs clicks inside the hover mini-bar (even in 1px gaps between buttons)
+/// so rapid clicks on Copy/Save NEVER bubble through to trigger double-click close.
+private final class HoverBarShieldView: NSView {
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+}
+
 @MainActor
 public final class PinnedScreenshotContentView: NSView {
-    private let cgImage: CGImage
-    private let pngData: Data
+    public let cgImage: CGImage
+    public let pngData: Data
     private let onStatusMessage: @MainActor (String) -> Void
 
     public var onRequestClose: (() -> Void)?
@@ -144,10 +231,14 @@ public final class PinnedScreenshotContentView: NSView {
     public var onRequestOpacity: ((CGFloat) -> Void)?
 
     private var isHovered = false
+    private var isLiftPulsing = false
     private var trackingAreaRef: NSTrackingArea?
-    private let hoverBar = NSView()
+    private let hoverBar = HoverBarShieldView()
+    private var copyButton: NSButton?
     private let scaleLabel = NSTextField(labelWithString: "")
     private var scaleFadeTask: Task<Void, Never>?
+    private var copyResetTask: Task<Void, Never>?
+    private var pulseTask: Task<Void, Never>?
 
     public init(
         frame: NSRect,
@@ -173,6 +264,18 @@ public final class PinnedScreenshotContentView: NSView {
 
     public override var acceptsFirstResponder: Bool { true }
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    public func triggerLiftPulse() {
+        isLiftPulsing = true
+        needsDisplay = true
+        pulseTask?.cancel()
+        pulseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(420))
+            guard !Task.isCancelled else { return }
+            self?.isLiftPulsing = false
+            self?.needsDisplay = true
+        }
+    }
 
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -209,12 +312,20 @@ public final class PinnedScreenshotContentView: NSView {
         ctx.interpolationQuality = .high
         ctx.draw(cgImage, in: bounds)
 
-        // Crisp subtle futuristic cyan border so the pinned card is clearly distinguishable from underlying content
-        let borderColor = isHovered
-            ? RGBAColor(hex: 0x00E5FF, alpha: 0.95).cgColor
-            : RGBAColor(hex: 0x00E5FF, alpha: 0.58).cgColor
+        let borderColor: CGColor
+        let borderWidth: CGFloat
+        if isLiftPulsing {
+            borderColor = RGBAColor(hex: 0x00F5FF, alpha: 1.0).cgColor
+            borderWidth = 4.0
+        } else if isHovered {
+            borderColor = RGBAColor(hex: 0x00E5FF, alpha: 0.95).cgColor
+            borderWidth = 3.0
+        } else {
+            borderColor = RGBAColor(hex: 0x00E5FF, alpha: 0.58).cgColor
+            borderWidth = 2.0
+        }
         ctx.setStrokeColor(borderColor)
-        ctx.setLineWidth(isHovered ? 3.0 : 2.0)
+        ctx.setLineWidth(borderWidth)
         ctx.stroke(bounds.insetBy(dx: 1.0, dy: 1.0))
     }
 
@@ -266,12 +377,12 @@ public final class PinnedScreenshotContentView: NSView {
         menu.addItem(makeMenuItem("复制到剪贴板（⌘C）", action: #selector(copyToClipboard)))
         menu.addItem(makeMenuItem("保存为 PNG 文件…（⌘S）", action: #selector(saveAsPNG)))
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem("还原 100% 原始尺寸", action: #selector(resetScale)))
+        menu.addItem(makeMenuItem("还原 100% 原始尺寸（⌘0）", action: #selector(resetScale)))
         menu.addItem(makeMenuItem("不透明度：100%", action: #selector(setOpacity100)))
         menu.addItem(makeMenuItem("不透明度：75%", action: #selector(setOpacity75)))
         menu.addItem(makeMenuItem("不透明度：45%", action: #selector(setOpacity45)))
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem("关闭此悬浮截图（Esc / 双击）", action: #selector(closeSelf)))
+        menu.addItem(makeMenuItem("关闭此悬浮截图（双击 / Esc）", action: #selector(closeSelf)))
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
@@ -314,7 +425,21 @@ public final class PinnedScreenshotContentView: NSView {
             item.setData(tiff, forType: .tiff)
         }
         pasteboard.writeObjects([item])
+        flashCopyCheckmark()
         onStatusMessage("已重新复制悬浮截图到剪贴板")
+    }
+
+    private func flashCopyCheckmark() {
+        guard let btn = copyButton else { return }
+        btn.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "已复制")
+        btn.contentTintColor = .systemGreen
+        copyResetTask?.cancel()
+        copyResetTask = Task { @MainActor [weak btn] in
+            try? await Task.sleep(for: .seconds(1.1))
+            guard !Task.isCancelled else { return }
+            btn?.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "复制到剪贴板")
+            btn?.contentTintColor = .white
+        }
     }
 
     @objc private func saveAsPNG() {
@@ -334,17 +459,11 @@ public final class PinnedScreenshotContentView: NSView {
         }
     }
 
-    @objc private func resetScale() {
-        onRequestResetScale?()
-    }
-
+    @objc private func resetScale() { onRequestResetScale?() }
     @objc private func setOpacity100() { onRequestOpacity?(1.0) }
     @objc private func setOpacity75()  { onRequestOpacity?(0.75) }
     @objc private func setOpacity45()  { onRequestOpacity?(0.45) }
-
-    @objc private func closeSelf() {
-        onRequestClose?()
-    }
+    @objc private func closeSelf() { onRequestClose?() }
 
     private func makeMenuItem(_ title: String, action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -354,15 +473,16 @@ public final class PinnedScreenshotContentView: NSView {
 
     private func setupHoverBar() {
         hoverBar.wantsLayer = true
-        hoverBar.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.86).cgColor
+        hoverBar.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.88).cgColor
         hoverBar.layer?.cornerRadius = 13
         hoverBar.layer?.borderWidth = 0.8
         hoverBar.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
         hoverBar.isHidden = true
 
-        let copyBtn = makeMiniButton(symbol: "doc.on.doc", tooltip: "复制到剪贴板", action: #selector(copyToClipboard))
-        let saveBtn = makeMiniButton(symbol: "square.and.arrow.down", tooltip: "保存为 PNG", action: #selector(saveAsPNG))
-        let closeBtn = makeMiniButton(symbol: "xmark", tooltip: "关闭悬浮截图", action: #selector(closeSelf))
+        let copyBtn = makeMiniButton(symbol: "doc.on.doc", tooltip: "复制到剪贴板（⌘C）", action: #selector(copyToClipboard))
+        let saveBtn = makeMiniButton(symbol: "square.and.arrow.down", tooltip: "保存为 PNG（⌘S）", action: #selector(saveAsPNG))
+        let closeBtn = makeMiniButton(symbol: "xmark", tooltip: "关闭悬浮截图（双击 / Esc）", action: #selector(closeSelf))
+        self.copyButton = copyBtn
 
         copyBtn.frame = NSRect(x: 5, y: 2, width: 24, height: 22)
         saveBtn.frame = NSRect(x: 31, y: 2, width: 24, height: 22)

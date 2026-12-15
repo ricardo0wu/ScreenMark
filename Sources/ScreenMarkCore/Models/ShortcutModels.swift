@@ -105,6 +105,7 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
     case increaseEffectSize
     case captureFullScreen
     case captureRegion
+    case restoreClosedPin
 
     public var id: String { rawValue }
 
@@ -120,7 +121,8 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
         case .decreaseEffectSize: return "缩小光标 / 镜头尺寸"
         case .increaseEffectSize: return "放大光标 / 镜头尺寸"
         case .captureFullScreen: return "全屏截图到剪贴板"
-        case .captureRegion: return "框选区域截图到剪贴板"
+        case .captureRegion: return "框选区域截图（原位悬浮）"
+        case .restoreClosedPin: return "恢复刚关闭的悬浮截图"
         }
     }
 
@@ -137,6 +139,7 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
         case .increaseEffectSize: return 109
         case .captureFullScreen: return 110
         case .captureRegion: return 111
+        case .restoreClosedPin: return 112
         }
     }
 
@@ -164,6 +167,8 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
             return KeyCombo(keyCode: 1, modifiers: [.control, .shift])         // ⌃⇧S
         case .captureRegion:
             return KeyCombo(keyCode: 7, modifiers: [.control, .shift])         // ⌃⇧X
+        case .restoreClosedPin:
+            return KeyCombo(keyCode: 15, modifiers: [.control, .shift])        // ⌃⇧R
         }
     }
 }

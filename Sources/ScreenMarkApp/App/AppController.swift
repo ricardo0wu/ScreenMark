@@ -25,6 +25,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     @Published public var statusBannerMessage: String?
     @Published public var hotKeyConflicts: Set<GlobalHotKeyAction> = []
     @Published public var pinnedScreenshotCount: Int = 0
+    @Published public var closedPinnedScreenshotCount: Int = 0
 
     public var onStateUpdated: (() -> Void)?
 
@@ -56,8 +57,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         self.shortcutsPanel = ShortcutsOverlayPanel(controller: self)
 
         bindServices()
-        pinnedScreenshotManager.onCountChanged = { [weak self] count in
-            self?.pinnedScreenshotCount = count
+        pinnedScreenshotManager.onStateChanged = { [weak self] activeCount, closedCount in
+            self?.pinnedScreenshotCount = activeCount
+            self?.closedPinnedScreenshotCount = closedCount
         }
         hotKeyConflicts = hotKeyService.registerAll(from: settings)
     }
@@ -191,6 +193,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             captureFullScreenToClipboard()
         case .captureRegion:
             beginRegionScreenshotToClipboard()
+        case .restoreClosedPin:
+            restoreLastClosedPinnedScreenshot()
         }
     }
 
@@ -283,6 +287,15 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         captureFullScreenToClipboard(saveToDisk: true, silent: silent)
     }
 
+    private func excludedControlWindowNumbers() -> Set<Int> {
+        var nums = overlayManager.overlayWindowNumbers
+        if let n = floatingToolbar?.windowNumber { nums.insert(n) }
+        if let n = shortcutsPanel?.windowNumber { nums.insert(n) }
+        if let n = toastPanel?.windowNumber { nums.insert(n) }
+        if let n = preferencesWindow?.windowNumber { nums.insert(n) }
+        return nums
+    }
+
     public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) {
         overlayManager.commitAllActiveTextFields()
         guard let screen = overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation) else { return }
@@ -305,6 +318,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 document: self.state.activeDocument,
                 isWhiteboard: self.state.isWhiteboardActive,
                 settings: self.settings,
+                excludedWindowNumbers: self.excludedControlWindowNumbers(),
                 copyToClipboard: true,
                 saveToDisk: shouldSave
             ) { [weak self] result in
@@ -338,22 +352,42 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         regionCaptureController.begin { [weak self] capturedScreen, selectionRect in
             guard let self else { return }
             let shouldSave = self.settings.autoSaveSessionScreenshots
+            let snapshotDoc = self.state.activeDocument
+            let snapshotWhiteboard = self.state.isWhiteboardActive
+
             ScreenshotService.shared.capture(
                 screen: capturedScreen,
                 cropRectInView: selectionRect,
-                document: self.state.activeDocument,
-                isWhiteboard: self.state.isWhiteboardActive,
+                document: snapshotDoc,
+                isWhiteboard: snapshotWhiteboard,
                 settings: self.settings,
+                excludedWindowNumbers: self.excludedControlWindowNumbers(),
                 copyToClipboard: true,
                 saveToDisk: shouldSave
             ) { [weak self] result in
                 guard let self else { return }
-                if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: capturedScreen) }
-                if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: capturedScreen) }
-                if !wasAnnotating { self.restorePreviousAppFocus() }
-
                 switch result {
                 case .success(let info):
+                    // Auto-finish annotation & clear temporary canvas so user can immediately
+                    // drag/double-click the newly pinned floating screenshot without ghost overlays!
+                    if wasAnnotating && self.settings.autoFinishAnnotationAfterRegionCapture {
+                        if snapshotWhiteboard {
+                            self.state.whiteboardDocument.clear()
+                        } else {
+                            self.state.screenDocument.clear()
+                        }
+                        self.state.isAnnotating = false
+                        self.state.isWhiteboardActive = false
+                        self.state.isInteractivePassThrough = false
+                        self.state.isTemporaryPassThroughHeld = false
+                        self.state.isShortcutsCheatsheetVisible = false
+                        self.restorePreviousAppFocus()
+                    } else {
+                        if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: capturedScreen) }
+                        if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: capturedScreen) }
+                        if !wasAnnotating { self.restorePreviousAppFocus() }
+                    }
+
                     let pinScreenRect = NSRect(
                         x: capturedScreen.frame.origin.x + selectionRect.minX,
                         y: capturedScreen.frame.origin.y + selectionRect.minY,
@@ -368,8 +402,11 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                         self?.showBanner(msg)
                     }
                     let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
-                    self.showBanner("已原位悬浮并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight) · 双击或按 Esc 关闭）\(suffix)")
+                    self.showBanner("已原位悬浮并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight) · 拖拽移动 / 双击关闭）\(suffix)")
                 case .failure(let error):
+                    if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: capturedScreen) }
+                    if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: capturedScreen) }
+                    if !wasAnnotating { self.restorePreviousAppFocus() }
                     self.showBanner("区域截图失败：\(error.localizedDescription)")
                 }
             }
@@ -387,7 +424,17 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func closeAllPinnedScreenshots() {
         pinnedScreenshotManager.closeAll()
-        showBanner("已关闭全部悬浮截图")
+        showBanner("已关闭全部悬浮截图（可按 \(settings.shortcut(for: .restoreClosedPin).displayString) 恢复）")
+    }
+
+    public func restoreLastClosedPinnedScreenshot() {
+        if pinnedScreenshotManager.restoreLastClosed(onStatusMessage: { [weak self] msg in
+            self?.showBanner(msg)
+        }) {
+            showBanner("已恢复刚关闭的悬浮截图")
+        } else {
+            showBanner("暂无可恢复的已关闭悬浮截图")
+        }
     }
 
     public func openPreferences() {
@@ -396,7 +443,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             let window = NSWindow(contentViewController: hosting)
             window.title = "ScreenMark 设置"
             window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 700, height: 560))
+            window.setContentSize(NSSize(width: 700, height: 600))
             window.center()
             window.isReleasedWhenClosed = false
             preferencesWindow = window

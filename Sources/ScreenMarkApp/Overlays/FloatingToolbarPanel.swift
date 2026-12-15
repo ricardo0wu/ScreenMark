@@ -324,7 +324,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-cheatsheet",
                     systemName: "questionmark.circle",
-                    helpText: "打开快捷键速查表（/）",
+                    helpText: "打开使用指南与快捷键速查（/）",
                     isSelected: controller.state.isShortcutsCheatsheetVisible,
                     tooltipState: tooltipState
                 ) {

@@ -126,6 +126,8 @@ private final class RegionCaptureView: NSView {
     private let onCancel: @MainActor () -> Void
     private var startPoint: Point2D?
     private var currentRect: Rect2D?
+    private var isSpacePanning = false
+    private var lastPanPoint: Point2D?
     private var trackingAreaRef: NSTrackingArea?
 
     init(
@@ -189,6 +191,24 @@ private final class RegionCaptureView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let start = startPoint else { return }
         let pt = Point2D(convert(event.locationInWindow, from: nil))
+
+        if isSpacePanning {
+            if let prev = lastPanPoint, let rect = currentRect {
+                let dx = pt.x - prev.x
+                let dy = pt.y - prev.y
+                let newX = min(max(0, rect.x + dx), Double(bounds.width) - rect.width)
+                let newY = min(max(0, rect.y + dy), Double(bounds.height) - rect.height)
+                let actualDX = newX - rect.x
+                let actualDY = newY - rect.y
+                currentRect = Rect2D(x: newX, y: newY, width: rect.width, height: rect.height)
+                startPoint = Point2D(x: start.x + actualDX, y: start.y + actualDY)
+            }
+            lastPanPoint = pt
+            needsDisplay = true
+            return
+        }
+
+        lastPanPoint = pt
         currentRect = Rect2D(from: start, to: pt)
         needsDisplay = true
     }
@@ -196,9 +216,11 @@ private final class RegionCaptureView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let start = startPoint else { return }
         let pt = Point2D(convert(event.locationInWindow, from: nil))
-        let finalRect = Rect2D(from: start, to: pt)
+        let finalRect = isSpacePanning ? (currentRect ?? Rect2D(from: start, to: pt)) : Rect2D(from: start, to: pt)
         startPoint = nil
         currentRect = nil
+        isSpacePanning = false
+        lastPanPoint = nil
 
         if finalRect.width >= 8 && finalRect.height >= 8 {
             onComplete(screen, finalRect)
@@ -214,8 +236,20 @@ private final class RegionCaptureView: NSView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Esc
             onCancel()
+        } else if event.keyCode == 49 { // Space: hold to pan selection rect while dragging
+            isSpacePanning = true
+            lastPanPoint = nil
         } else {
             super.keyDown(with: event)
+        }
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 {
+            isSpacePanning = false
+            lastPanPoint = nil
+        } else {
+            super.keyUp(with: event)
         }
     }
 }

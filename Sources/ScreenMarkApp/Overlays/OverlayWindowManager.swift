@@ -44,6 +44,13 @@ public final class OverlayWindowManager {
         }
     }
 
+    public var overlayWindowNumbers: Set<Int> {
+        var numbers: Set<Int> = []
+        for panel in annotationPanels.values { numbers.insert(panel.windowNumber) }
+        for panel in cursorPanels.values { numbers.insert(panel.windowNumber) }
+        return numbers
+    }
+
     public func screenContaining(globalPoint: Point2D) -> NSScreen? {
         let cgPt = globalPoint.cgPoint
         return NSScreen.screens.first(where: { $0.frame.contains(cgPt) }) ?? NSScreen.main ?? NSScreen.screens.first

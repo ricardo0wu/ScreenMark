@@ -123,8 +123,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var launchAtLogin: Bool
     public var showFloatingToolbarByDefault: Bool
     public var clearAnnotationsOnExit: Bool
+    private var autoFinishAnnotationAfterRegionCaptureStorage: Bool?
     public var autoSaveSessionScreenshots: Bool
     public var screenshotDirectoryPath: String
+
+    public var autoFinishAnnotationAfterRegionCapture: Bool {
+        get { autoFinishAnnotationAfterRegionCaptureStorage ?? true }
+        set { autoFinishAnnotationAfterRegionCaptureStorage = newValue }
+    }
 
     // Annotation
     public var favoriteColors: [RGBAColor]
@@ -176,6 +182,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         launchAtLogin: Bool = false,
         showFloatingToolbarByDefault: Bool = true,
         clearAnnotationsOnExit: Bool = false,
+        autoFinishAnnotationAfterRegionCapture: Bool = true,
         autoSaveSessionScreenshots: Bool = false,
         screenshotDirectoryPath: String = "~/Desktop/ScreenMark",
         favoriteColors: [RGBAColor] = RGBAColor.defaultFavoriteColors,
@@ -216,6 +223,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.launchAtLogin = launchAtLogin
         self.showFloatingToolbarByDefault = showFloatingToolbarByDefault
         self.clearAnnotationsOnExit = clearAnnotationsOnExit
+        self.autoFinishAnnotationAfterRegionCaptureStorage = autoFinishAnnotationAfterRegionCapture
         self.autoSaveSessionScreenshots = autoSaveSessionScreenshots
         self.screenshotDirectoryPath = screenshotDirectoryPath
         self.favoriteColors = favoriteColors.isEmpty ? RGBAColor.defaultFavoriteColors : favoriteColors

@@ -52,12 +52,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         snapshotSwiftUI(
             ShortcutsCheatsheetView(controller: controller),
-            size: NSSize(width: 700, height: 460),
+            size: NSSize(width: 760, height: 610),
             to: dirURL.appendingPathComponent("ui-shortcuts-cheatsheet.png")
         )
         snapshotSwiftUI(
             PreferencesView(controller: controller),
-            size: NSSize(width: 700, height: 560),
+            size: NSSize(width: 700, height: 600),
             to: dirURL.appendingPathComponent("ui-preferences.png")
         )
     }

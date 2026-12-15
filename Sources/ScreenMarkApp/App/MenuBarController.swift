@@ -40,6 +40,13 @@ public final class MenuBarController: NSObject {
                 self?.rebuildMenu()
             }
             .store(in: &cancellables)
+
+        controller.$closedPinnedScreenshotCount
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.rebuildMenu()
+            }
+            .store(in: &cancellables)
     }
 
     public func updateStatusIcon() {
@@ -193,6 +200,14 @@ public final class MenuBarController: NSObject {
                 action: #selector(closeAllPinnedScreenshots)
             )
         }
+        if controller.closedPinnedScreenshotCount > 0 {
+            addItem(
+                title: "恢复刚关闭的悬浮截图",
+                hint: settings.shortcut(for: .restoreClosedPin).displayString,
+                state: false,
+                action: #selector(restoreLastClosedPin)
+            )
+        }
         addItem(
             title: "保存当前标注截图到文件…",
             hint: "",
@@ -202,7 +217,7 @@ public final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        addItem(title: "快捷键速查表", hint: "/", state: state.isShortcutsCheatsheetVisible, action: #selector(toggleShortcuts))
+        addItem(title: "使用指南与快捷键速查", hint: "/", state: state.isShortcutsCheatsheetVisible, action: #selector(toggleShortcuts))
         let prefsItem = NSMenuItem(title: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ",")
         prefsItem.target = self
         menu.addItem(prefsItem)
@@ -268,6 +283,10 @@ public final class MenuBarController: NSObject {
 
     @objc private func closeAllPinnedScreenshots() {
         controller.closeAllPinnedScreenshots()
+    }
+
+    @objc private func restoreLastClosedPin() {
+        controller.restoreLastClosedPinnedScreenshot()
     }
 
     @objc private func saveScreenshot() {
