@@ -24,6 +24,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     @Published public var statusBannerMessage: String?
     @Published public var hotKeyConflicts: Set<GlobalHotKeyAction> = []
+    @Published public var pinnedScreenshotCount: Int = 0
 
     public var onStateUpdated: (() -> Void)?
 
@@ -31,6 +32,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private let mouseTracker = MouseTrackerService()
     private let magnifierCapture = MagnifierCaptureService()
     private let regionCaptureController = RegionCaptureController()
+    private let pinnedScreenshotManager = PinnedScreenshotManager()
     private var overlayManager: OverlayWindowManager!
     private var floatingToolbar: FloatingToolbarPanel?
     private var shortcutsPanel: ShortcutsOverlayPanel?
@@ -54,6 +56,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         self.shortcutsPanel = ShortcutsOverlayPanel(controller: self)
 
         bindServices()
+        pinnedScreenshotManager.onCountChanged = { [weak self] count in
+            self?.pinnedScreenshotCount = count
+        }
         hotKeyConflicts = hotKeyService.registerAll(from: settings)
     }
 
@@ -349,8 +354,21 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
                 switch result {
                 case .success(let info):
+                    let pinScreenRect = NSRect(
+                        x: capturedScreen.frame.origin.x + selectionRect.minX,
+                        y: capturedScreen.frame.origin.y + selectionRect.minY,
+                        width: selectionRect.width,
+                        height: selectionRect.height
+                    )
+                    self.pinnedScreenshotManager.pin(
+                        cgImage: info.cgImage,
+                        pngData: info.pngData,
+                        atScreenRect: pinScreenRect
+                    ) { [weak self] msg in
+                        self?.showBanner(msg)
+                    }
                     let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
-                    self.showBanner("已复制区域截图到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）\(suffix)")
+                    self.showBanner("已原位悬浮并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight) · 双击或按 Esc 关闭）\(suffix)")
                 case .failure(let error):
                     self.showBanner("区域截图失败：\(error.localizedDescription)")
                 }
@@ -365,6 +383,11 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             }
             if !wasAnnotating { self.restorePreviousAppFocus() }
         }
+    }
+
+    public func closeAllPinnedScreenshots() {
+        pinnedScreenshotManager.closeAll()
+        showBanner("已关闭全部悬浮截图")
     }
 
     public func openPreferences() {

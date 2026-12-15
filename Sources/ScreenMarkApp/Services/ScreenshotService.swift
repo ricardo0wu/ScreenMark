@@ -4,7 +4,9 @@ import Foundation
 @preconcurrency import ScreenCaptureKit
 import ScreenMarkCore
 
-public struct ScreenshotResult: Sendable {
+public struct ScreenshotResult: @unchecked Sendable {
+    public let cgImage: CGImage
+    public let pngData: Data
     public let pixelWidth: Int
     public let pixelHeight: Int
     public let copiedToClipboard: Bool
@@ -132,6 +134,8 @@ public final class ScreenshotService {
             }
 
             completion?(.success(ScreenshotResult(
+                cgImage: fullImage,
+                pngData: pngData,
                 pixelWidth: fullImage.width,
                 pixelHeight: fullImage.height,
                 copiedToClipboard: copyToClipboard,

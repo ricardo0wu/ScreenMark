@@ -33,6 +33,13 @@ public final class MenuBarController: NSObject {
                 self?.rebuildMenu()
             }
             .store(in: &cancellables)
+
+        controller.$pinnedScreenshotCount
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.rebuildMenu()
+            }
+            .store(in: &cancellables)
     }
 
     public func updateStatusIcon() {
@@ -173,11 +180,19 @@ public final class MenuBarController: NSObject {
             action: #selector(captureFullScreen)
         )
         addItem(
-            title: "框选区域截图到剪贴板",
+            title: "框选区域截图（原位悬浮 + 复制）",
             hint: settings.shortcut(for: .captureRegion).displayString,
             state: false,
             action: #selector(captureRegion)
         )
+        if controller.pinnedScreenshotCount > 0 {
+            addItem(
+                title: "关闭全部悬浮截图（\(controller.pinnedScreenshotCount)）",
+                hint: "",
+                state: false,
+                action: #selector(closeAllPinnedScreenshots)
+            )
+        }
         addItem(
             title: "保存当前标注截图到文件…",
             hint: "",
@@ -249,6 +264,10 @@ public final class MenuBarController: NSObject {
 
     @objc private func captureRegion() {
         controller.beginRegionScreenshotToClipboard()
+    }
+
+    @objc private func closeAllPinnedScreenshots() {
+        controller.closeAllPinnedScreenshots()
     }
 
     @objc private func saveScreenshot() {

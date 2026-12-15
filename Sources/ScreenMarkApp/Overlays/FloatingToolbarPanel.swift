@@ -314,7 +314,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-shot-region",
                     systemName: "crop",
-                    helpText: "框选区域截图并复制到剪贴板（画屏按 X / 全局 \(controller.settings.shortcut(for: .captureRegion).displayString)）",
+                    helpText: "框选区域截图：原位悬浮并复制到剪贴板（画屏按 X / 全局 \(controller.settings.shortcut(for: .captureRegion).displayString)）",
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {
