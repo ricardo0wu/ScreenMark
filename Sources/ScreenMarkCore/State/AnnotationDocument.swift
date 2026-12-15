@@ -65,6 +65,35 @@ public struct AnnotationDocument: Equatable, Sendable {
         return nil
     }
 
+    public func hitTextItem(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> AnnotationItem? {
+        for item in items.reversed() {
+            if let displayID, let itemDisplay = item.displayID, itemDisplay != displayID {
+                continue
+            }
+            if case .text = item.geometry,
+               GeometryEngine.hitTest(item: item, at: point, tolerance: tolerance) {
+                return item
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    public mutating func updateItem(id: UUID, newItem: AnnotationItem) -> Bool {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
+        pushUndoSnapshot()
+        items[idx] = newItem
+        return true
+    }
+
+    @discardableResult
+    public mutating func removeItem(id: UUID) -> Bool {
+        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
+        pushUndoSnapshot()
+        items.remove(at: idx)
+        return true
+    }
+
     /// Deletes the topmost annotation hit at `point`. Returns true if an item was removed.
     @discardableResult
     public mutating func eraseItem(at point: Point2D, displayID: UInt32? = nil, tolerance: Double = 10.0) -> Bool {

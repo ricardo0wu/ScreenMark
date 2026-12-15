@@ -45,27 +45,27 @@ struct ShortcutsCheatsheetView: View {
     @ObservedObject var controller: AppController
 
     private let annotationRows: [(String, String)] = [
-        ("F / H / L / A", "Freehand / Highlighter / Line / Arrow"),
-        ("R / C / T / E", "Rectangle / Circle / Text / Eraser"),
-        ("Shift (hold)", "Straight line or 1:1 square/circle"),
-        ("Option (hold)", "Semi-transparent filled shape"),
-        ("Control (hold)", "Invert Auto-Erase for current stroke"),
-        ("⌘ Click / Drag", "Select & delete individual annotations"),
-        ("1 – 5 / 6", "Favorite colors 1–5 / Random Gradient"),
-        ("W", "Toggle Whiteboard canvas"),
-        ("Fn (hold)", "Interactive pass-through to apps"),
-        ("⌘Z / ⌘⇧Z / ⌫", "Undo / Redo / Clear all annotations"),
-        ("[ / ]", "Decrease / Increase stroke width"),
-        ("/ or Esc", "Toggle this cheatsheet / Exit")
+        ("F / H / L / A", "自由画笔 / 荧光笔 / 直线 / 箭头"),
+        ("R / C / T / E", "矩形 / 圆形 / 文字 / 橡皮擦"),
+        ("点击 / 双击文字", "重新编辑已放置的文字标注"),
+        ("按住 Shift", "画水平/45°直线 或 锁定正方/正圆"),
+        ("按住 Option", "绘制半透明填充矩形/圆形"),
+        ("按住 Control", "临时反转当前笔画的自动擦除"),
+        ("⌘ 点击 / 框选", "精准删除单个或多个标注"),
+        ("1 – 5 / 6", "切换常用色 1–5 / 随机渐变色"),
+        ("W", "切换白板画布"),
+        ("按住 Fn", "临时穿透操作底层应用"),
+        ("⌘Z / ⌘⇧Z / ⌫", "撤销 / 重做 / 清空全部标注"),
+        ("[ / ]  ·  / 或 Esc", "调线条粗细 · 快捷键速查 / 退出")
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("ScreenMark Keyboard Shortcuts", systemImage: "keyboard")
+                Label("ScreenMark 快捷键速查", systemImage: "keyboard")
                     .font(.headline)
                 Spacer()
-                Button("Close") {
+                Button("关闭") {
                     controller.toggleShortcutsCheatsheet()
                 }
                 .keyboardShortcut(.escape, modifiers: [])
@@ -73,7 +73,7 @@ struct ShortcutsCheatsheetView: View {
 
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Global Shortcuts")
+                    Text("全局快捷键")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     ForEach(GlobalHotKeyAction.allCases) { action in
@@ -94,7 +94,7 @@ struct ShortcutsCheatsheetView: View {
                 Divider()
 
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("While Annotating")
+                    Text("标注模式快捷键")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
                     ForEach(annotationRows, id: \.0) { row in

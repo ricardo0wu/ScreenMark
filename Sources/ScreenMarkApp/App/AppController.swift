@@ -212,7 +212,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         let turningOn = !state.isZoomActive
         if turningOn && !PermissionsService.shared.hasScreenRecordingPermission {
             PermissionsService.shared.requestScreenRecordingPermission()
-            showBanner("Zoom requires Screen Recording permission — open Settings > General to enable.")
+            showBanner("放大镜需要「录屏与系统录音」权限，可在「设置 → 通用」中开启")
         }
         state.isZoomActive = turningOn
         if !turningOn {
@@ -242,7 +242,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             capturePreviousAppFocus()
             NSApp.activate(ignoringOtherApps: true)
         }
-        showBanner(state.isInteractivePassThrough ? "Interactive Pass-Through ON (clicks go to apps)" : "Annotation Drawing ON")
+        showBanner(state.isInteractivePassThrough ? "已开启交互穿透（鼠标点击将穿透到底层应用）" : "已恢复屏幕标注绘制")
     }
 
     private func capturePreviousAppFocus() {
@@ -264,7 +264,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func toggleAutoErase() {
         settings.autoEraseEnabled.toggle()
-        showBanner(settings.autoEraseEnabled ? "Auto-Erase ON (\(String(format: "%.1fs", settings.autoEraseDelaySeconds)))" : "Auto-Erase OFF")
+        showBanner(settings.autoEraseEnabled ? "自动擦除已开启（\(String(format: "%.1f 秒", settings.autoEraseDelaySeconds))）" : "自动擦除已关闭")
     }
 
     public func saveScreenshot(silent: Bool = false) {
@@ -279,9 +279,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             guard let self, !silent else { return }
             switch result {
             case .success(let url):
-                self.showBanner("Saved screenshot: \(url.lastPathComponent)")
+                self.showBanner("截图已保存：\(url.lastPathComponent)")
             case .failure(let error):
-                self.showBanner("Screenshot failed: \(error.localizedDescription)")
+                self.showBanner("截图保存失败：\(error.localizedDescription)")
             }
         }
     }
@@ -290,7 +290,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if preferencesWindow == nil {
             let hosting = NSHostingController(rootView: PreferencesView(controller: self))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "ScreenMark Settings"
+            window.title = "ScreenMark 设置"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.setContentSize(NSSize(width: 700, height: 560))
             window.center()
@@ -303,7 +303,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func resetShortcutsToDefaults() {
         settings.shortcuts = AppSettings.defaultShortcuts
-        showBanner("Shortcuts reset to Presentify defaults")
+        showBanner("已恢复默认快捷键")
     }
 
     public func showBanner(_ message: String) {
@@ -322,6 +322,20 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         state.activeDocument.append(item)
         syncAutoEraseTimer()
         overlayManager.refreshAnnotationCanvases()
+    }
+
+    public func updateAnnotation(id: UUID, newItem: AnnotationItem) {
+        if state.activeDocument.updateItem(id: id, newItem: newItem) {
+            syncAutoEraseTimer()
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func removeAnnotation(id: UUID) {
+        if state.activeDocument.removeItem(id: id) {
+            syncAutoEraseTimer()
+            overlayManager.refreshAnnotationCanvases()
+        }
     }
 
     public func eraseAnnotation(at point: Point2D, displayID: UInt32) {

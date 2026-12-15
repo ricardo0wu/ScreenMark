@@ -3,11 +3,11 @@ import ScreenMarkCore
 import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
-    case general = "General"
-    case annotate = "Annotate"
-    case cursorZoom = "Cursor & Zoom"
-    case whiteboard = "Whiteboard"
-    case shortcuts = "Shortcuts"
+    case general = "通用"
+    case annotate = "屏幕标注"
+    case cursorZoom = "光标与放大镜"
+    case whiteboard = "白板"
+    case shortcuts = "快捷键"
 
     var id: String { rawValue }
 
@@ -82,7 +82,7 @@ struct PreferencesView: View {
     }
 }
 
-// MARK: - Tab 1: General
+// MARK: - 标签 1：通用
 
 private struct GeneralSettingsTab: View {
     @ObservedObject var controller: AppController
@@ -91,17 +91,17 @@ private struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Behavior") {
-                Toggle("Launch ScreenMark at login", isOn: $controller.settings.launchAtLogin)
-                Toggle("Show floating toolbar when annotating", isOn: $controller.settings.showFloatingToolbarByDefault)
-                Toggle("Clear screen annotations when exiting annotation mode", isOn: $controller.settings.clearAnnotationsOnExit)
+            Section("常规行为") {
+                Toggle("开机自动启动 ScreenMark", isOn: $controller.settings.launchAtLogin)
+                Toggle("进入标注时默认显示顶部悬浮工具条", isOn: $controller.settings.showFloatingToolbarByDefault)
+                Toggle("退出屏幕标注时自动清空画布内容", isOn: $controller.settings.clearAnnotationsOnExit)
             }
 
-            Section("Session Screenshots") {
-                Toggle("Auto-save PNG when ending an annotation session", isOn: $controller.settings.autoSaveSessionScreenshots)
+            Section("标注截图保存") {
+                Toggle("结束标注会话时自动保存 PNG 截图", isOn: $controller.settings.autoSaveSessionScreenshots)
                 HStack {
-                    TextField("Save folder", text: $controller.settings.screenshotDirectoryPath)
-                    Button("Choose…") {
+                    TextField("保存目录", text: $controller.settings.screenshotDirectoryPath)
+                    Button("选择目录…") {
                         let panel = NSOpenPanel()
                         panel.canChooseFiles = false
                         panel.canChooseDirectories = true
@@ -113,19 +113,19 @@ private struct GeneralSettingsTab: View {
                 }
             }
 
-            Section("macOS Permissions") {
+            Section("macOS 系统权限") {
                 HStack {
                     Image(systemName: hasScreenRecording ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(hasScreenRecording ? .green : .orange)
                     VStack(alignment: .leading) {
-                        Text("Screen Recording")
+                        Text("录屏与系统录音")
                             .fontWeight(.medium)
-                        Text("Required for Zoom Magnifier and full-screen composite screenshots.")
+                        Text("仅用于实时屏幕放大镜与带桌面的整屏标注截图。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(hasScreenRecording ? "Granted" : "Open Settings") {
+                    Button(hasScreenRecording ? "已授权" : "前往系统设置") {
                         PermissionsService.shared.requestScreenRecordingPermission()
                         PermissionsService.shared.openScreenRecordingSettings()
                     }
@@ -135,19 +135,19 @@ private struct GeneralSettingsTab: View {
                     Image(systemName: hasAccessibility ? "checkmark.circle.fill" : "info.circle.fill")
                         .foregroundStyle(hasAccessibility ? .green : .blue)
                     VStack(alignment: .leading) {
-                        Text("Accessibility (Optional)")
+                        Text("辅助功能（可选）")
                             .fontWeight(.medium)
-                        Text("Enables global click ripple animation and Fn pass-through while other apps are focused.")
+                        Text("用于在操作其他应用时显示鼠标点击波纹及 Fn 临时穿透。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(hasAccessibility ? "Granted" : "Open Settings") {
+                    Button(hasAccessibility ? "已授权" : "前往系统设置") {
                         PermissionsService.shared.openAccessibilitySettings()
                     }
                 }
 
-                Button("Refresh Permission Status") {
+                Button("刷新权限状态") {
                     hasScreenRecording = PermissionsService.shared.hasScreenRecordingPermission
                     hasAccessibility = PermissionsService.shared.hasAccessibilityPermission
                 }
@@ -162,16 +162,16 @@ private struct GeneralSettingsTab: View {
     }
 }
 
-// MARK: - Tab 2: Annotate
+// MARK: - 标签 2：屏幕标注
 
 private struct AnnotateSettingsTab: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
         Form {
-            Section("Colors & Gradients") {
+            Section("色彩与渐变") {
                 HStack(spacing: 14) {
-                    Text("Favorite Colors (Keys 1–5)")
+                    Text("常用颜色（数字键 1–5）")
                     Spacer()
                     ForEach(0..<controller.settings.favoriteColors.count, id: \.self) { idx in
                         ColorPicker(
@@ -187,26 +187,26 @@ private struct AnnotateSettingsTab: View {
                         .labelsHidden()
                     }
                 }
-                Toggle("Random Gradient Color Mode (Key 6)", isOn: $controller.settings.useRandomGradient)
+                Toggle("随机渐变色模式（数字键 6）", isOn: $controller.settings.useRandomGradient)
             }
 
-            Section("Tools & Stroke") {
-                Picker("Default Tool", selection: $controller.settings.defaultTool) {
+            Section("画笔与文字") {
+                Picker("默认工具", selection: $controller.settings.defaultTool) {
                     ForEach(DrawingTool.allCases.filter { $0 != .eraser }) { tool in
-                        Text("\(tool.displayName) (\(tool.shortcutHint))").tag(tool)
+                        Text("\(tool.displayName)（\(tool.shortcutHint)）").tag(tool)
                     }
                 }
-                SliderRow(title: "Pen / Shape Width", value: $controller.settings.strokeWidth, range: 1.5...24, suffix: "pt")
-                SliderRow(title: "Highlighter Width", value: $controller.settings.highlighterWidth, range: 10...48, suffix: "pt")
-                SliderRow(title: "Highlighter Opacity", value: $controller.settings.highlighterOpacity, range: 0.15...0.75, format: "%.2f")
-                SliderRow(title: "Filled Shape Opacity (Option)", value: $controller.settings.shapeFillOpacity, range: 0.1...0.65, format: "%.2f")
-                SliderRow(title: "Text Font Size", value: $controller.settings.textFontSize, range: 14...64, suffix: "pt")
+                SliderRow(title: "画笔 / 图形线宽", value: $controller.settings.strokeWidth, range: 1.5...24, suffix: "pt")
+                SliderRow(title: "荧光笔宽度", value: $controller.settings.highlighterWidth, range: 10...48, suffix: "pt")
+                SliderRow(title: "荧光笔不透明度", value: $controller.settings.highlighterOpacity, range: 0.15...0.75, format: "%.2f")
+                SliderRow(title: "填充图形不透明度（按住 Option）", value: $controller.settings.shapeFillOpacity, range: 0.1...0.65, format: "%.2f")
+                SliderRow(title: "文字字号", value: $controller.settings.textFontSize, range: 14...64, suffix: "pt")
             }
 
-            Section("Auto-Erase & Pass-Through") {
-                Toggle("Auto-Erase annotations after drawing", isOn: $controller.settings.autoEraseEnabled)
-                SliderRow(title: "Auto-Erase Delay", value: $controller.settings.autoEraseDelaySeconds, range: 1.0...12.0, suffix: "s", format: "%.1f")
-                Picker("Interactive Pass-Through Key", selection: $controller.settings.passThroughModifier) {
+            Section("自动擦除与交互穿透") {
+                Toggle("绘制后自动淡出擦除", isOn: $controller.settings.autoEraseEnabled)
+                SliderRow(title: "自动擦除延时", value: $controller.settings.autoEraseDelaySeconds, range: 1.0...12.0, suffix: "秒", format: "%.1f")
+                Picker("交互穿透触发键", selection: $controller.settings.passThroughModifier) {
                     ForEach(PassThroughModifier.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
@@ -217,27 +217,27 @@ private struct AnnotateSettingsTab: View {
     }
 }
 
-// MARK: - Tab 3: Cursor, Spotlight & Zoom
+// MARK: - 标签 3：光标与放大镜
 
 private struct CursorAndZoomSettingsTab: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
         Form {
-            Section("Cursor Highlight") {
-                Picker("Shape", selection: $controller.settings.cursorShape) {
+            Section("鼠标高亮光环") {
+                Picker("光环形状", selection: $controller.settings.cursorShape) {
                     ForEach(CursorHighlightShape.allCases) { shape in
                         Text(shape.displayName).tag(shape)
                     }
                 }
-                Picker("Trigger Mode", selection: $controller.settings.cursorTriggerMode) {
+                Picker("显示模式", selection: $controller.settings.cursorTriggerMode) {
                     ForEach(CursorTriggerMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
                 HStack {
                     ColorPicker(
-                        "Fill Color",
+                        "填充颜色",
                         selection: Binding(
                             get: { controller.settings.cursorColor.swiftUIColor },
                             set: { controller.settings.cursorColor = RGBAColor(nsColor: NSColor($0)) }
@@ -246,7 +246,7 @@ private struct CursorAndZoomSettingsTab: View {
                     )
                     Spacer()
                     ColorPicker(
-                        "Border Color",
+                        "描边颜色",
                         selection: Binding(
                             get: { controller.settings.cursorBorderColor.swiftUIColor },
                             set: { controller.settings.cursorBorderColor = RGBAColor(nsColor: NSColor($0)) }
@@ -254,47 +254,47 @@ private struct CursorAndZoomSettingsTab: View {
                         supportsOpacity: false
                     )
                 }
-                SliderRow(title: "Halo Size", value: $controller.settings.cursorSize, range: 24...160, suffix: "px")
-                SliderRow(title: "Fill Opacity", value: $controller.settings.cursorOpacity, range: 0.1...0.9, format: "%.2f")
-                SliderRow(title: "Border Width", value: $controller.settings.cursorBorderWidth, range: 0...8, suffix: "px", format: "%.1f")
-                Toggle("Click ripple pulse animation", isOn: $controller.settings.cursorClickAnimationEnabled)
+                SliderRow(title: "光环直径", value: $controller.settings.cursorSize, range: 24...160, suffix: "px")
+                SliderRow(title: "填充不透明度", value: $controller.settings.cursorOpacity, range: 0.1...0.9, format: "%.2f")
+                SliderRow(title: "描边宽度", value: $controller.settings.cursorBorderWidth, range: 0...8, suffix: "px", format: "%.1f")
+                Toggle("鼠标点击脉冲波纹动效", isOn: $controller.settings.cursorClickAnimationEnabled)
             }
 
-            Section("Spotlight") {
-                Picker("Cutout Shape", selection: $controller.settings.spotlightShape) {
+            Section("聚光灯 Spotlight") {
+                Picker("视窗形状", selection: $controller.settings.spotlightShape) {
                     ForEach(SpotlightShape.allCases) { shape in
                         Text(shape.displayName).tag(shape)
                     }
                 }
-                SliderRow(title: "Spotlight Radius", value: $controller.settings.spotlightRadius, range: 50...380, suffix: "px")
-                SliderRow(title: "Background Dim Opacity", value: $controller.settings.spotlightDimOpacity, range: 0.25...0.92, format: "%.2f")
-                SliderRow(title: "Edge Softness", value: $controller.settings.spotlightFeather, range: 0...48, suffix: "px")
+                SliderRow(title: "聚光灯半径", value: $controller.settings.spotlightRadius, range: 50...380, suffix: "px")
+                SliderRow(title: "周边压暗深度", value: $controller.settings.spotlightDimOpacity, range: 0.25...0.92, format: "%.2f")
+                SliderRow(title: "边缘羽化", value: $controller.settings.spotlightFeather, range: 0...48, suffix: "px")
             }
 
-            Section("Zoom Magnifier") {
-                Picker("Lens Shape", selection: $controller.settings.zoomShape) {
+            Section("屏幕放大镜 Zoom") {
+                Picker("镜头形状", selection: $controller.settings.zoomShape) {
                     ForEach(MagnifierShape.allCases) { shape in
                         Text(shape.displayName).tag(shape)
                     }
                 }
-                SliderRow(title: "Zoom Factor", value: $controller.settings.zoomLevel, range: 1.5...4.5, suffix: "x", format: "%.1f")
-                SliderRow(title: "Lens Size", value: $controller.settings.zoomLensSize, range: 140...480, suffix: "px")
-                Toggle("Show center crosshair", isOn: $controller.settings.zoomShowCrosshair)
+                SliderRow(title: "放大倍率", value: $controller.settings.zoomLevel, range: 1.5...4.5, suffix: "×", format: "%.1f")
+                SliderRow(title: "镜头尺寸", value: $controller.settings.zoomLensSize, range: 140...480, suffix: "px")
+                Toggle("显示中心十字准星", isOn: $controller.settings.zoomShowCrosshair)
             }
         }
         .formStyle(.grouped)
     }
 }
 
-// MARK: - Tab 4: Whiteboard
+// MARK: - 标签 4：白板
 
 private struct WhiteboardSettingsTab: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
         Form {
-            Section("Canvas Appearance") {
-                Picker("Theme", selection: $controller.settings.whiteboardTheme) {
+            Section("画布外观") {
+                Picker("白板主题", selection: $controller.settings.whiteboardTheme) {
                     ForEach(WhiteboardTheme.allCases) { theme in
                         Text(theme.displayName).tag(theme)
                     }
@@ -302,7 +302,7 @@ private struct WhiteboardSettingsTab: View {
 
                 if controller.settings.whiteboardTheme == .custom {
                     ColorPicker(
-                        "Custom Background Color",
+                        "自定义背景色",
                         selection: Binding(
                             get: { controller.settings.whiteboardCustomColor.swiftUIColor },
                             set: { controller.settings.whiteboardCustomColor = RGBAColor(nsColor: NSColor($0)) }
@@ -311,16 +311,16 @@ private struct WhiteboardSettingsTab: View {
                     )
                 }
 
-                Picker("Background Pattern", selection: $controller.settings.whiteboardPattern) {
+                Picker("背景底纹", selection: $controller.settings.whiteboardPattern) {
                     ForEach(WhiteboardPattern.allCases) { pattern in
                         Text(pattern.displayName).tag(pattern)
                     }
                 }
 
-                SliderRow(title: "Canvas Opacity", value: $controller.settings.whiteboardOpacity, range: 0.5...1.0, format: "%.2f")
+                SliderRow(title: "画布不透明度", value: $controller.settings.whiteboardOpacity, range: 0.5...1.0, format: "%.2f")
             }
 
-            Section("Preview") {
+            Section("实时预览") {
                 let bg = controller.settings.whiteboardTheme
                     .backgroundColor(customColor: controller.settings.whiteboardCustomColor)
                     .withAlpha(controller.settings.whiteboardOpacity)
@@ -333,7 +333,7 @@ private struct WhiteboardSettingsTab: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
                         )
-                    Text("Whiteboard Preview — \(controller.settings.whiteboardPattern.displayName)")
+                    Text("白板预览 — \(controller.settings.whiteboardTheme.displayName)（\(controller.settings.whiteboardPattern.displayName)）")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(controller.settings.whiteboardTheme.isDark ? Color.white : Color.black.opacity(0.7))
                 }
@@ -343,7 +343,7 @@ private struct WhiteboardSettingsTab: View {
     }
 }
 
-// MARK: - Tab 5: Shortcuts
+// MARK: - 标签 5：快捷键
 
 private struct ShortcutsSettingsTab: View {
     @ObservedObject var controller: AppController
@@ -351,7 +351,7 @@ private struct ShortcutsSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Global Shortcuts (Click to Record)") {
+            Section("全局快捷键（点击右侧按钮直接录制）") {
                 ForEach(GlobalHotKeyAction.allCases) { action in
                     HStack {
                         Text(action.displayName)
@@ -372,11 +372,11 @@ private struct ShortcutsSettingsTab: View {
 
             Section {
                 HStack {
-                    Text("In-annotation keys: F/H/L/A/R/C/T/E tools · 1–5 colors · 6 gradient · W whiteboard · / cheatsheet")
+                    Text("标注中快捷键：F/H/L/A/R/C/T/E 工具 · 1–5 颜色 · 6 渐变 · W 白板 · / 速查表")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Reset Defaults") {
+                    Button("恢复默认快捷键") {
                         controller.resetShortcutsToDefaults()
                     }
                 }
@@ -422,9 +422,9 @@ private struct ShortcutRecorderButton: View {
                 onStartRecording()
             }
         } label: {
-            Text(isRecording ? "Press keys…" : combo.displayString)
+            Text(isRecording ? "请按下组合键…" : combo.displayString)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .frame(minWidth: 94)
+                .frame(minWidth: 108)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(
@@ -471,7 +471,7 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
         override var acceptsFirstResponder: Bool { true }
 
         override func keyDown(with event: NSEvent) {
-            if event.keyCode == 53 { // Escape cancels recording
+            if event.keyCode == 53 { // Esc 取消录制
                 onCancel?()
                 return
             }

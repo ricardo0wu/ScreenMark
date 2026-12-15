@@ -96,9 +96,12 @@ public enum CanvasRenderer {
         selectionRect: Rect2D?,
         settings: AppSettings,
         now: TimeInterval,
-        hoveredItemID: UUID? = nil
+        hoveredItemID: UUID? = nil,
+        hoveredTextEditableID: UUID? = nil,
+        hiddenItemID: UUID? = nil
     ) {
         for item in items {
+            if item.id == hiddenItemID { continue }
             let alpha = item.effectiveAlpha(at: now)
             guard alpha > 0.005 else { continue }
             if item.id == hoveredItemID {
@@ -109,6 +112,19 @@ public enum CanvasRenderer {
                 ctx.addPath(path)
                 ctx.fillPath()
                 ctx.setStrokeColor(RGBAColor(hex: 0xFF3B30, alpha: 0.85).cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.addPath(path)
+                ctx.strokePath()
+                ctx.restoreGState()
+            } else if item.id == hoveredTextEditableID {
+                let box = GeometryEngine.boundingBox(of: item).expanded(by: 4)
+                ctx.saveGState()
+                ctx.setFillColor(RGBAColor(hex: 0x0A84FF, alpha: 0.10).cgColor)
+                let path = CGPath(roundedRect: box.cgRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                ctx.addPath(path)
+                ctx.fillPath()
+                ctx.setStrokeColor(RGBAColor(hex: 0x0A84FF, alpha: 0.80).cgColor)
                 ctx.setLineWidth(1.5)
                 ctx.setLineDash(phase: 0, lengths: [4, 3])
                 ctx.addPath(path)
@@ -547,8 +563,8 @@ public enum CanvasRenderer {
             ctx.setFillColor(RGBAColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.92).cgColor)
             ctx.fill(lensRect)
             renderText(
-                "Grant Screen Recording\nin System Settings",
-                at: Point2D(x: lensRect.minX + 24, y: lensRect.midY + 8),
+                "请在系统设置中\n开启录屏权限",
+                at: Point2D(x: lensRect.minX + 34, y: lensRect.midY + 8),
                 fontSize: 14,
                 color: .presentifyWhite,
                 in: ctx

@@ -8,9 +8,9 @@ public enum CursorHighlightShape: String, Codable, CaseIterable, Identifiable, S
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .circle: return "Circle"
-        case .squircle: return "Squircle"
-        case .rhombus: return "Rhombus"
+        case .circle: return "圆形"
+        case .squircle: return "超椭圆"
+        case .rhombus: return "菱形"
         }
     }
 }
@@ -23,9 +23,9 @@ public enum CursorTriggerMode: String, Codable, CaseIterable, Identifiable, Send
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .always: return "Always On"
-        case .whileMoving: return "While Moving"
-        case .onClick: return "Only on Click"
+        case .always: return "始终显示"
+        case .whileMoving: return "仅移动时显示"
+        case .onClick: return "仅点击时显示"
         }
     }
 }
@@ -38,9 +38,9 @@ public enum SpotlightShape: String, Codable, CaseIterable, Identifiable, Sendabl
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .circle: return "Circle"
-        case .squircle: return "Squircle"
-        case .rectangle: return "Rectangle"
+        case .circle: return "圆形"
+        case .squircle: return "超椭圆"
+        case .rectangle: return "矩形"
         }
     }
 }
@@ -52,8 +52,8 @@ public enum MagnifierShape: String, Codable, CaseIterable, Identifiable, Sendabl
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .circle: return "Circle"
-        case .roundedRectangle: return "Rounded Rectangle"
+        case .circle: return "圆形"
+        case .roundedRectangle: return "圆角矩形"
         }
     }
 }
@@ -67,10 +67,10 @@ public enum WhiteboardTheme: String, Codable, CaseIterable, Identifiable, Sendab
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .white: return "Clean White"
-        case .blackboard: return "Blackboard"
-        case .warmPaper: return "Warm Paper"
-        case .custom: return "Custom Color"
+        case .white: return "纯净白板"
+        case .blackboard: return "深色黑板"
+        case .warmPaper: return "暖色纸张"
+        case .custom: return "自定义颜色"
         }
     }
 
@@ -96,9 +96,9 @@ public enum WhiteboardPattern: String, Codable, CaseIterable, Identifiable, Send
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .none: return "Plain"
-        case .dots: return "Dot Matrix"
-        case .grid: return "Square Grid"
+        case .none: return "无底纹"
+        case .dots: return "点阵"
+        case .grid: return "方格"
         }
     }
 }
@@ -111,9 +111,9 @@ public enum PassThroughModifier: String, Codable, CaseIterable, Identifiable, Se
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .fnKey: return "Hold Fn Key"
-        case .capsLock: return "Caps Lock Toggle"
-        case .disabled: return "Toolbar / Shortcut Only"
+        case .fnKey: return "按住 Fn 键临时穿透"
+        case .capsLock: return "Caps Lock 键切换穿透"
+        case .disabled: return "仅通过工具条 / 快捷键切换"
         }
     }
 }

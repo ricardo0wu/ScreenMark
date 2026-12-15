@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 
 public enum GeometryEngine {
@@ -141,11 +142,29 @@ public enum GeometryEngine {
             return rect.expanded(by: pad)
 
         case .text(let origin, let content, let fontSize):
+            let font = CTFontCreateWithName("SFProDisplay-Semibold" as CFString, CGFloat(fontSize), nil)
             let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
-            let maxChars = max(1, lines.map(\.count).max() ?? 1)
-            let estWidth = Double(maxChars) * fontSize * 0.62 + 16.0
-            let estHeight = Double(max(1, lines.count)) * fontSize * 1.35 + 10.0
-            return Rect2D(x: origin.x - 4, y: origin.y - 4, width: estWidth, height: estHeight)
+            let lineHeight = fontSize * 1.28
+            var maxWidth = fontSize * 1.2
+            for lineSubstr in lines {
+                let lineStr = String(lineSubstr)
+                let attrs: [CFString: Any] = [kCTFontAttributeName: font]
+                let attrStr = CFAttributedStringCreate(nil, lineStr as CFString, attrs as CFDictionary)!
+                let ctLine = CTLineCreateWithAttributedString(attrStr)
+                let w = CTLineGetTypographicBounds(ctLine, nil, nil, nil)
+                maxWidth = max(maxWidth, w)
+            }
+            let totalLines = max(1, lines.count)
+            let descent = fontSize * 0.28
+            let ascent = fontSize * 0.98
+            let bottomY = origin.y - Double(totalLines - 1) * lineHeight - descent
+            let topY = origin.y + ascent
+            return Rect2D(
+                x: origin.x - 6,
+                y: bottomY - 4,
+                width: maxWidth + 16,
+                height: (topY - bottomY) + 8
+            )
         }
     }
 

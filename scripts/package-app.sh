@@ -36,7 +36,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
+    <string>zh_CN</string>
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
     <key>CFBundleIconFile</key>
@@ -62,7 +62,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>ScreenMark uses Screen Recording to power the live Zoom Magnifier lens and save composite screenshots of your screen annotations.</string>
+    <string>ScreenMark 需要录屏权限，用于实现实时屏幕放大镜以及保存带桌面的整屏标注截图。</string>
 </dict>
 </plist>
 EOF

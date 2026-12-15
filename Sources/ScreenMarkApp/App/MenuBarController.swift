@@ -45,7 +45,7 @@ public final class MenuBarController: NSObject {
         } else {
             button.title = "SM"
         }
-        button.toolTip = isActive ? "ScreenMark (Active)" : "ScreenMark"
+        button.toolTip = isActive ? "ScreenMark（运行中）" : "ScreenMark 屏幕标注"
     }
 
     public func rebuildMenu() {
@@ -55,19 +55,19 @@ public final class MenuBarController: NSObject {
         let state = controller.state
 
         addItem(
-            title: state.isAnnotating ? "Stop Annotating" : "Annotate Screen",
+            title: state.isAnnotating ? "结束屏幕标注" : "开始屏幕标注",
             hint: settings.shortcut(for: .toggleAnnotate).displayString,
             state: state.isAnnotating,
             action: #selector(toggleAnnotate)
         )
         addItem(
-            title: "Annotate Without Controls",
+            title: "纯净标注（隐藏控制条）",
             hint: settings.shortcut(for: .toggleAnnotateWithoutControls).displayString,
             state: state.isAnnotating && !state.showFloatingToolbar,
             action: #selector(toggleAnnotateClean)
         )
         addItem(
-            title: "Whiteboard",
+            title: "白板模式",
             hint: settings.shortcut(for: .toggleWhiteboard).displayString,
             state: state.isWhiteboardActive,
             action: #selector(toggleWhiteboard)
@@ -76,19 +76,19 @@ public final class MenuBarController: NSObject {
         menu.addItem(.separator())
 
         addItem(
-            title: "Highlight Cursor",
+            title: "鼠标高亮光环",
             hint: settings.shortcut(for: .toggleCursorHighlight).displayString,
             state: state.isCursorHighlightActive,
             action: #selector(toggleCursorHighlight)
         )
         addItem(
-            title: "Spotlight Cursor",
+            title: "聚光灯模式",
             hint: settings.shortcut(for: .toggleSpotlight).displayString,
             state: state.isSpotlightActive,
             action: #selector(toggleSpotlight)
         )
         addItem(
-            title: "Zoom Cursor (Magnifier)",
+            title: "屏幕放大镜",
             hint: settings.shortcut(for: .toggleZoom).displayString,
             state: state.isZoomActive,
             action: #selector(toggleZoom)
@@ -97,25 +97,25 @@ public final class MenuBarController: NSObject {
         menu.addItem(.separator())
 
         addItem(
-            title: "Interactive Pass-Through",
+            title: "交互穿透模式",
             hint: settings.shortcut(for: .toggleInteractivePassThrough).displayString,
             state: state.effectivePassThrough,
             action: #selector(togglePassThrough)
         )
         addItem(
-            title: "Auto-Erase Strokes",
+            title: "笔迹自动擦除",
             hint: "",
             state: settings.autoEraseEnabled,
             action: #selector(toggleAutoErase)
         )
         addItem(
-            title: "Clear Annotations",
+            title: "清空当前标注",
             hint: "⌫",
             state: false,
             action: #selector(clearAnnotations)
         )
         addItem(
-            title: "Save Annotated Screenshot…",
+            title: "保存当前标注截图…",
             hint: "",
             state: false,
             action: #selector(saveScreenshot)
@@ -123,14 +123,14 @@ public final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        addItem(title: "Keyboard Shortcuts Cheatsheet", hint: "/", state: state.isShortcutsCheatsheetVisible, action: #selector(toggleShortcuts))
-        let prefsItem = NSMenuItem(title: "Settings…", action: #selector(openPreferences), keyEquivalent: ",")
+        addItem(title: "快捷键速查表", hint: "/", state: state.isShortcutsCheatsheetVisible, action: #selector(toggleShortcuts))
+        let prefsItem = NSMenuItem(title: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ",")
         prefsItem.target = self
         menu.addItem(prefsItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit ScreenMark", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出 ScreenMark", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
     }

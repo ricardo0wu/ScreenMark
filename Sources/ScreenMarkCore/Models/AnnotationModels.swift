@@ -99,14 +99,14 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .freehand: return "Freehand"
-        case .highlighter: return "Highlighter"
-        case .line: return "Line"
-        case .arrow: return "Arrow"
-        case .rectangle: return "Rectangle"
-        case .circle: return "Circle"
-        case .text: return "Text"
-        case .eraser: return "Eraser"
+        case .freehand: return "自由画笔"
+        case .highlighter: return "荧光笔"
+        case .line: return "直线"
+        case .arrow: return "箭头"
+        case .rectangle: return "矩形"
+        case .circle: return "圆形"
+        case .text: return "文字"
+        case .eraser: return "橡皮擦"
         }
     }
 

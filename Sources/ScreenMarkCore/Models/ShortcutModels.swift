@@ -108,15 +108,15 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
 
     public var displayName: String {
         switch self {
-        case .toggleAnnotate: return "Annotate Screen"
-        case .toggleAnnotateWithoutControls: return "Annotate Without Controls"
-        case .toggleCursorHighlight: return "Highlight Cursor"
-        case .toggleSpotlight: return "Spotlight Cursor"
-        case .toggleZoom: return "Zoom Cursor"
-        case .toggleWhiteboard: return "Toggle Whiteboard"
-        case .toggleInteractivePassThrough: return "Interactive Pass-Through"
-        case .decreaseEffectSize: return "Decrease Cursor / Lens Size"
-        case .increaseEffectSize: return "Increase Cursor / Lens Size"
+        case .toggleAnnotate: return "屏幕标注"
+        case .toggleAnnotateWithoutControls: return "纯净标注（无控制条）"
+        case .toggleCursorHighlight: return "鼠标高亮"
+        case .toggleSpotlight: return "聚光灯"
+        case .toggleZoom: return "屏幕放大镜"
+        case .toggleWhiteboard: return "切换白板"
+        case .toggleInteractivePassThrough: return "交互穿透模式"
+        case .decreaseEffectSize: return "缩小光标 / 镜头尺寸"
+        case .increaseEffectSize: return "放大光标 / 镜头尺寸"
         }
     }
 

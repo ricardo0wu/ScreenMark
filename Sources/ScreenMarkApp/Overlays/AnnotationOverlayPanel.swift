@@ -8,6 +8,8 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     var currentSettings: AppSettings { get }
     var currentState: PresentationCoordinatorState { get }
     func commitAnnotation(_ item: AnnotationItem)
+    func updateAnnotation(id: UUID, newItem: AnnotationItem)
+    func removeAnnotation(id: UUID)
     func eraseAnnotation(at point: Point2D, displayID: UInt32)
     func deleteAnnotations(intersecting rect: Rect2D, displayID: UInt32)
     func nextStrokeStyle() -> StrokeColorStyle
@@ -68,9 +70,12 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var isCommandSelecting = false
     private var selectionRect: Rect2D?
     private var hoveredItemID: UUID?
+    private var hoveredTextEditableID: UUID?
     private var activeTextField: NSTextField?
     private var activeTextOrigin: Point2D?
     private var activeTextStyle: StrokeColorStyle = .solid(.presentifyRed)
+    private var activeTextFontSize: Double = 28.0
+    private var editingExistingItem: AnnotationItem?
     private var trackingAreaRef: NSTrackingArea?
 
     public init(frame frameRect: NSRect, displayID: UInt32) {
@@ -157,7 +162,9 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             selectionRect: selectionRect,
             settings: settings,
             now: now,
-            hoveredItemID: hoveredItemID
+            hoveredItemID: hoveredItemID,
+            hoveredTextEditableID: hoveredTextEditableID,
+            hiddenItemID: editingExistingItem?.id
         )
     }
 
@@ -168,9 +175,29 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     public func commitActiveTextIfNeeded() {
         guard let field = activeTextField, let origin = activeTextOrigin, let delegate else { return }
         let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let existing = editingExistingItem
+        let fontSize = activeTextFontSize
+        let style = activeTextStyle
+
         field.removeFromSuperview()
         activeTextField = nil
         activeTextOrigin = nil
+        editingExistingItem = nil
+
+        if let existing {
+            if trimmed.isEmpty {
+                delegate.removeAnnotation(id: existing.id)
+            } else {
+                var updated = existing
+                updated.geometry = .text(origin: origin, content: trimmed, fontSize: fontSize)
+                updated.style = style
+                updated.createdAt = Date().timeIntervalSinceReferenceDate
+                delegate.updateAnnotation(id: existing.id, newItem: updated)
+            }
+            window?.makeFirstResponder(self)
+            needsDisplay = true
+            return
+        }
 
         guard !trimmed.isEmpty else {
             needsDisplay = true
@@ -180,8 +207,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let settings = delegate.currentSettings
         let autoErase: TimeInterval? = settings.autoEraseEnabled ? settings.autoEraseDelaySeconds : nil
         let item = AnnotationItem(
-            geometry: .text(origin: origin, content: trimmed, fontSize: settings.textFontSize),
-            style: activeTextStyle,
+            geometry: .text(origin: origin, content: trimmed, fontSize: fontSize),
+            style: style,
             lineWidth: settings.strokeWidth,
             opacity: 1.0,
             autoEraseDuration: autoErase,
@@ -196,17 +223,41 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
     public override func mouseMoved(with event: NSEvent) {
         guard let delegate else { return }
-        applyToolCursor(modifierFlags: event.modifierFlags)
-        let shouldHighlightHover = delegate.currentState.activeTool == .eraser || event.modifierFlags.contains(.command)
-        if shouldHighlightHover {
-            let point = Point2D(convert(event.locationInWindow, from: nil))
+        let point = Point2D(convert(event.locationInWindow, from: nil))
+        let shouldHighlightDelete = delegate.currentState.activeTool == .eraser || event.modifierFlags.contains(.command)
+        let shouldHighlightText = !shouldHighlightDelete && delegate.currentState.activeTool == .text
+
+        var needsRedraw = false
+        if shouldHighlightDelete {
             let newHover = delegate.currentState.activeDocument.hitItemID(at: point, displayID: displayID)
             if newHover != hoveredItemID {
                 hoveredItemID = newHover
-                needsDisplay = true
+                needsRedraw = true
             }
-        } else if hoveredItemID != nil {
-            hoveredItemID = nil
+            if hoveredTextEditableID != nil {
+                hoveredTextEditableID = nil
+                needsRedraw = true
+            }
+        } else if shouldHighlightText {
+            if hoveredItemID != nil {
+                hoveredItemID = nil
+                needsRedraw = true
+            }
+            let newTextHover = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID)?.id
+            if newTextHover != hoveredTextEditableID {
+                hoveredTextEditableID = newTextHover
+                needsRedraw = true
+            }
+        } else {
+            if hoveredItemID != nil || hoveredTextEditableID != nil {
+                hoveredItemID = nil
+                hoveredTextEditableID = nil
+                needsRedraw = true
+            }
+        }
+
+        applyToolCursor(modifierFlags: event.modifierFlags)
+        if needsRedraw {
             needsDisplay = true
         }
     }
@@ -220,6 +271,11 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         if activeTextField != nil {
             commitActiveTextIfNeeded()
+            // If user clicked directly on another existing text annotation while in Text tool, open it immediately
+            if delegate.currentState.activeTool == .text,
+               let existingText = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID) {
+                beginEditingExistingText(existingText)
+            }
             return
         }
 
@@ -233,6 +289,15 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
 
         let tool = delegate.currentState.activeTool
+
+        // Double-clicking an existing text annotation with any non-eraser tool opens it for editing
+        if tool != .eraser,
+           event.clickCount >= 2,
+           let existingText = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID) {
+            beginEditingExistingText(existingText)
+            return
+        }
+
         switch tool {
         case .eraser:
             hoveredItemID = nil
@@ -241,7 +306,11 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return
 
         case .text:
-            beginInlineText(at: point)
+            if let existingText = delegate.currentState.activeDocument.hitTextItem(at: point, displayID: displayID) {
+                beginEditingExistingText(existingText)
+            } else {
+                beginInlineText(at: point)
+            }
             return
 
         case .freehand, .highlighter, .line, .arrow, .rectangle, .circle:
@@ -404,41 +473,74 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
+    private func beginEditingExistingText(_ item: AnnotationItem) {
+        guard case .text(let origin, let content, let fontSize) = item.geometry else { return }
+        editingExistingItem = item
+        hoveredTextEditableID = nil
+        openTextEditor(at: origin, initialText: content, fontSize: fontSize, style: item.style)
+    }
+
     private func beginInlineText(at point: Point2D) {
         guard let delegate else { return }
         let settings = delegate.currentSettings
-        activeTextStyle = delegate.nextStrokeStyle()
-        activeTextOrigin = point
+        editingExistingItem = nil
+        openTextEditor(
+            at: point,
+            initialText: "",
+            fontSize: settings.textFontSize,
+            style: delegate.nextStrokeStyle()
+        )
+    }
 
-        let fontSize = CGFloat(settings.textFontSize)
-        let fieldHeight = fontSize * 1.6
+    private func openTextEditor(at point: Point2D, initialText: String, fontSize: Double, style: StrokeColorStyle) {
+        activeTextStyle = style
+        activeTextOrigin = point
+        activeTextFontSize = fontSize
+
+        let cgFontSize = CGFloat(fontSize)
+        let fieldHeight = cgFontSize * 1.65
+        let clampedX = max(12.0, min(point.x - 6, Double(bounds.width) - 240.0))
+        let clampedY = max(12.0, min(point.y - Double(cgFontSize) * 0.32, Double(bounds.height) - Double(fieldHeight) - 12.0))
+        let fieldWidth = max(280.0, min(560.0, Double(bounds.width) - clampedX - 24.0))
+
         let fieldRect = CGRect(
-            x: point.x - 6,
-            y: point.y - fontSize * 0.35,
-            width: max(280, min(520, bounds.width - point.x - 24)),
-            height: fieldHeight
+            x: clampedX,
+            y: clampedY,
+            width: fieldWidth,
+            height: Double(fieldHeight)
         )
         let field = NSTextField(frame: fieldRect)
         field.isBordered = true
         field.isBezeled = false
         field.focusRingType = .none
         field.drawsBackground = true
-        field.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.55)
-        field.textColor = NSColor(cgColor: activeTextStyle.primaryColor.cgColor) ?? .systemRed
-        field.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
-        field.placeholderString = "Type annotation… (Return to place, Esc to cancel)"
+        field.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.62)
+        field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .systemRed
+        field.font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
+        field.placeholderString = "输入文字…（回车确认，Esc 取消）"
+        field.stringValue = initialText
         field.wantsLayer = true
         field.layer?.cornerRadius = 8
         field.layer?.borderWidth = 1.5
-        field.layer?.borderColor = activeTextStyle.primaryColor.cgColor
+        field.layer?.borderColor = style.primaryColor.cgColor
         field.delegate = self
 
         addSubview(field)
         activeTextField = field
+        needsDisplay = true
         window?.makeFirstResponder(field)
+
+        // Place caret at end when editing existing text so user can immediately continue typing or backspace
+        if !initialText.isEmpty, let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (initialText as NSString).length, length: 0)
+        }
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        // Respect active Chinese/CJK IME composition before treating Return or Esc as commit/cancel
+        if textView.hasMarkedText() {
+            return false
+        }
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
             commitActiveTextIfNeeded()
             return true
@@ -447,7 +549,9 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             activeTextField?.removeFromSuperview()
             activeTextField = nil
             activeTextOrigin = nil
+            editingExistingItem = nil
             window?.makeFirstResponder(self)
+            needsDisplay = true
             return true
         }
         return false

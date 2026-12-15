@@ -34,7 +34,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let dirURL = URL(fileURLWithPath: outputDir, isDirectory: true)
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
-        controller.statusBannerMessage = "Interactive Pass-Through ON (clicks go to apps)"
+        controller.statusBannerMessage = "已开启交互穿透（鼠标点击将穿透到底层应用）"
         controller.state.activeTool = .arrow
 
         snapshotSwiftUI(

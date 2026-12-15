@@ -109,7 +109,7 @@ struct FloatingToolbarView: View {
                                 .shadow(color: selected ? rgba.swiftUIColor.opacity(0.7) : .clear, radius: 3)
                         }
                         .buttonStyle(.plain)
-                        .help("Color \(idx + 1) (Key \(idx + 1))")
+                        .help("常用色 \(idx + 1)（按键 \(idx + 1)）")
                     }
 
                     Button {
@@ -130,20 +130,20 @@ struct FloatingToolbarView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .help("Random Gradient Color (Key 6)")
+                    .help("随机渐变色模式（按键 6）")
                 }
 
                 Divider().frame(height: 22)
 
                 // Stroke width compact adjuster
                 HStack(spacing: 2) {
-                    ToolIconButton(systemName: "minus", helpText: "Thinner Stroke ([)", isSelected: false) {
+                    ToolIconButton(systemName: "minus", helpText: "减小线条粗细（[）", isSelected: false) {
                         controller.adjustStrokeWidth(delta: -1)
                     }
                     Text("\(Int(controller.settings.strokeWidth))")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .frame(width: 20)
-                    ToolIconButton(systemName: "plus", helpText: "Thicker Stroke (])", isSelected: false) {
+                    ToolIconButton(systemName: "plus", helpText: "增大线条粗细（]）", isSelected: false) {
                         controller.adjustStrokeWidth(delta: 1)
                     }
                 }
@@ -153,7 +153,7 @@ struct FloatingToolbarView: View {
                 // Mode toggles
                 ToolIconButton(
                     systemName: "timer",
-                    helpText: "Auto-Erase (Hold ⌃ while drawing to invert)",
+                    helpText: "自动擦除（绘制时按住 Control 可临时反转）",
                     isSelected: controller.settings.autoEraseEnabled
                 ) {
                     controller.toggleAutoErase()
@@ -161,7 +161,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "cursorarrow.click.2",
-                    helpText: "Interactive Pass-Through (Hold Fn)",
+                    helpText: "交互穿透模式（按住 Fn 临时操作底层应用）",
                     isSelected: controller.state.effectivePassThrough
                 ) {
                     controller.toggleInteractivePassThrough()
@@ -169,7 +169,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "rectangle.on.rectangle.angled",
-                    helpText: "Whiteboard (W)",
+                    helpText: "切换白板（W）",
                     isSelected: controller.state.isWhiteboardActive
                 ) {
                     controller.toggleWhiteboard()
@@ -180,7 +180,7 @@ struct FloatingToolbarView: View {
                 // Actions: Undo, Redo, Clear, Screenshot, Cheatsheet, Settings, Close
                 ToolIconButton(
                     systemName: "arrow.uturn.backward",
-                    helpText: "Undo (⌘Z)",
+                    helpText: "撤销（⌘Z）",
                     isSelected: false,
                     disabled: !controller.state.activeDocument.canUndo
                 ) {
@@ -189,7 +189,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "arrow.uturn.forward",
-                    helpText: "Redo (⌘⇧Z)",
+                    helpText: "重做（⌘⇧Z）",
                     isSelected: false,
                     disabled: !controller.state.activeDocument.canRedo
                 ) {
@@ -198,7 +198,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "trash",
-                    helpText: "Clear All (⌫)",
+                    helpText: "清空全部标注（⌫）",
                     isSelected: false
                 ) {
                     controller.clearAnnotations()
@@ -206,7 +206,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "camera",
-                    helpText: "Save Screenshot PNG",
+                    helpText: "保存当前标注截图（PNG）",
                     isSelected: false
                 ) {
                     controller.saveScreenshot()
@@ -214,7 +214,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "questionmark.circle",
-                    helpText: "Keyboard Shortcuts (/)",
+                    helpText: "快捷键速查（/）",
                     isSelected: controller.state.isShortcutsCheatsheetVisible
                 ) {
                     controller.toggleShortcutsCheatsheet()
@@ -222,7 +222,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "gearshape",
-                    helpText: "Settings",
+                    helpText: "偏好设置（⌘,）",
                     isSelected: false
                 ) {
                     controller.openPreferences()
@@ -230,7 +230,7 @@ struct FloatingToolbarView: View {
 
                 ToolIconButton(
                     systemName: "xmark.circle.fill",
-                    helpText: "Exit Annotation (Esc)",
+                    helpText: "退出屏幕标注（Esc）",
                     isSelected: false
                 ) {
                     controller.exitAnnotationMode()

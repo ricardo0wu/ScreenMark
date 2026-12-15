@@ -164,6 +164,43 @@ struct ScreenMarkCoreTests {
         #expect(doc.items(forDisplay: 2).count == 1)
     }
 
+    @Test("Placed Chinese and English text annotations can be hit-tested, edited in-place, undone, and removed")
+    func placedTextHitTestEditAndUndo() {
+        var doc = AnnotationDocument()
+        let textItem = AnnotationItem(
+            geometry: .text(origin: Point2D(x: 100, y: 200), content: "你好世界测试文字", fontSize: 28),
+            style: .solid(.presentifyRed),
+            lineWidth: 5,
+            displayID: 1
+        )
+        doc.append(textItem)
+
+        // Clicking on the later half of CJK text (x = 280, y = 212) must hit accurately
+        let hit = doc.hitTextItem(at: Point2D(x: 280, y: 212), displayID: 1)
+        #expect(hit?.id == textItem.id)
+
+        // Updating text in-place preserves ID and supports undo
+        var edited = textItem
+        edited.geometry = .text(origin: Point2D(x: 100, y: 200), content: "修改后的新文字", fontSize: 28)
+        let didUpdate = doc.updateItem(id: textItem.id, newItem: edited)
+        #expect(didUpdate)
+        if case .text(_, let content, _) = doc.items[0].geometry {
+            #expect(content == "修改后的新文字")
+        } else {
+            Issue.record("Expected updated text geometry")
+        }
+
+        let didUndoEdit = doc.undo()
+        #expect(didUndoEdit)
+        if case .text(_, let content, _) = doc.items[0].geometry {
+            #expect(content == "你好世界测试文字")
+        }
+
+        let didRemove = doc.removeItem(id: textItem.id)
+        #expect(didRemove)
+        #expect(doc.isEmpty)
+    }
+
     @Test("Auto-erase fades alpha smoothly and prunes expired strokes")
     func autoEraseAlphaAndExpiration() {
         let t0: TimeInterval = 1000.0
