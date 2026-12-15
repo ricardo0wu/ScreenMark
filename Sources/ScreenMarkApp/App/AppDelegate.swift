@@ -38,12 +38,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let dirURL = URL(fileURLWithPath: outputDir, isDirectory: true)
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
-        controller.statusBannerMessage = "已开启交互穿透（鼠标点击将穿透到底层应用）"
+        controller.statusBannerMessage = nil
         controller.state.activeTool = .arrow
 
+        let previewTooltipState = HoverTooltipState(delaySeconds: 2.0)
+        previewTooltipState.activeHoverID = "act-shot-region"
+        previewTooltipState.visibleTooltip = "框选区域截图并复制到剪贴板（⌃⇧X）"
+
         snapshotSwiftUI(
-            FloatingToolbarView(controller: controller),
-            size: NSSize(width: 960, height: 100),
+            FloatingToolbarView(controller: controller, tooltipState: previewTooltipState),
+            size: NSSize(width: 960, height: 102),
             to: dirURL.appendingPathComponent("ui-floating-toolbar.png")
         )
         snapshotSwiftUI(
