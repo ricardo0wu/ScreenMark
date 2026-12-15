@@ -311,7 +311,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-shot-full",
                     systemName: "camera",
-                    helpText: "全屏截图并复制到剪贴板（⌃⇧S）",
+                    helpText: "全屏截图并复制到剪贴板（画屏按 S / 全局 \(controller.settings.shortcut(for: .captureFullScreen).displayString)）",
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {
@@ -321,7 +321,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-shot-region",
                     systemName: "crop",
-                    helpText: "框选区域截图并复制到剪贴板（⌃⇧X）",
+                    helpText: "框选区域截图并复制到剪贴板（画屏按 X / 全局 \(controller.settings.shortcut(for: .captureRegion).displayString)）",
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {

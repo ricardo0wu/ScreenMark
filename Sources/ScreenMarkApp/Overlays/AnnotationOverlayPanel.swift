@@ -23,6 +23,8 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     func redoAnnotation()
     func clearAnnotations()
     func adjustStrokeWidth(delta: Double)
+    func captureFullScreen()
+    func captureRegion()
     func exitAnnotationMode()
 }
 
@@ -679,7 +681,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return
         }
 
-        // Undo / Redo
+        // Undo / Redo / Cmd+S Screenshot
         if event.modifierFlags.contains(.command) {
             let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
             if key == "z" {
@@ -687,6 +689,14 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                     delegate.redoAnnotation()
                 } else {
                     delegate.undoAnnotation()
+                }
+                return
+            }
+            if key == "s" {
+                if event.modifierFlags.contains(.shift) {
+                    delegate.captureFullScreen()
+                } else {
+                    delegate.captureRegion()
                 }
                 return
             }
@@ -751,6 +761,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         case "t": delegate.selectTool(.text)
         case "e": delegate.selectTool(.eraser)
         case "w": delegate.toggleWhiteboard()
+        case "s": delegate.captureFullScreen()
+        case "x": delegate.captureRegion()
         case "1": delegate.selectFavoriteColor(index: 0)
         case "2": delegate.selectFavoriteColor(index: 1)
         case "3": delegate.selectFavoriteColor(index: 2)

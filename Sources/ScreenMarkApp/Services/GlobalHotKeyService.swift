@@ -8,6 +8,7 @@ public final class GlobalHotKeyService {
     private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
     private let signature: OSType = 0x534D4B31 // 'SMK1'
 
+    public private(set) var failedActions: Set<GlobalHotKeyAction> = []
     public var onAction: ((GlobalHotKeyAction) -> Void)?
 
     public init() {
@@ -23,12 +24,18 @@ public final class GlobalHotKeyService {
         }
     }
 
-    public func registerAll(from settings: AppSettings) {
+    @discardableResult
+    public func registerAll(from settings: AppSettings) -> Set<GlobalHotKeyAction> {
         unregisterAll()
+        var failed: Set<GlobalHotKeyAction> = []
         for action in GlobalHotKeyAction.allCases {
             let combo = settings.shortcut(for: action)
-            register(action: action, combo: combo)
+            if !register(action: action, combo: combo) {
+                failed.insert(action)
+            }
         }
+        failedActions = failed
+        return failed
     }
 
     public func unregisterAll() {

@@ -9,7 +9,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     @Published public var settings: AppSettings {
         didSet {
             settings.save()
-            hotKeyService.registerAll(from: settings)
+            hotKeyConflicts = hotKeyService.registerAll(from: settings)
             PermissionsService.shared.setLaunchAtLogin(settings.launchAtLogin)
             syncAllOverlays()
         }
@@ -23,6 +23,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     @Published public var statusBannerMessage: String?
+    @Published public var hotKeyConflicts: Set<GlobalHotKeyAction> = []
 
     public var onStateUpdated: (() -> Void)?
 
@@ -53,7 +54,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         self.shortcutsPanel = ShortcutsOverlayPanel(controller: self)
 
         bindServices()
-        hotKeyService.registerAll(from: settings)
+        hotKeyConflicts = hotKeyService.registerAll(from: settings)
     }
 
     deinit {
@@ -534,6 +535,14 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func adjustStrokeWidth(delta: Double) {
         settings.strokeWidth = min(max(settings.strokeWidth + delta, 1.5), 28.0)
+    }
+
+    public func captureFullScreen() {
+        captureFullScreenToClipboard()
+    }
+
+    public func captureRegion() {
+        beginRegionScreenshotToClipboard()
     }
 
     public func exitAnnotationMode() {

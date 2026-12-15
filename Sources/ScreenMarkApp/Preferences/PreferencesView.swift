@@ -355,6 +355,14 @@ private struct ShortcutsSettingsTab: View {
                 ForEach(GlobalHotKeyAction.allCases) { action in
                     HStack {
                         Text(action.displayName)
+                        if controller.hotKeyConflicts.contains(action) {
+                            Text("已被占用，请点击改键")
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.15), in: Capsule())
+                        }
                         Spacer()
                         ShortcutRecorderButton(
                             combo: controller.settings.shortcut(for: action),
@@ -372,7 +380,7 @@ private struct ShortcutsSettingsTab: View {
 
             Section {
                 HStack {
-                    Text("标注中快捷键：F/H/L/A/R/C/T/E 工具 · 1–5 颜色 · 6 渐变 · W 白板 · / 速查表")
+                    Text("画屏中单键：V 移动 · F/H/L/A/R/C/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
