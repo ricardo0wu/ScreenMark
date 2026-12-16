@@ -115,8 +115,8 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
             settings.spotlightRadius = min(max(settings.spotlightRadius + delta, 50.0), 420.0)
         } else if isCursorHighlightActive {
             settings.cursorSize = min(max(settings.cursorSize + delta * 0.5, 24.0), 180.0)
-        } else if isAnnotating {
-            settings.strokeWidth = min(max(settings.strokeWidth + (delta > 0 ? 1.0 : -1.0), 1.5), 28.0)
+        } else if isAnnotating || isWhiteboardActive {
+            settings.adjustStrokeAndTextSize(stepDelta: delta > 0 ? 1.0 : -1.0)
         }
     }
 

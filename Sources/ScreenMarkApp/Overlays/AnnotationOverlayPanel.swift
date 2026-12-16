@@ -751,16 +751,23 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
     }
 
-    /// Updates font size and color live on an open inline text input box,
-    /// OR on a currently selected placed text annotation!
-    public func applyLiveFontSizeAndColor(fontSize: Double, colorStyle: StrokeColorStyle) {
+    /// Updates size/thickness and/or color live on an open inline text input box,
+    /// OR on ANY currently selected placed annotation (freehand, highlighter, line, arrow, rectangle, circle, or text)!
+    public func applyLiveStyleUpdate(
+        settings: AppSettings,
+        colorStyle: StrokeColorStyle,
+        updateSize: Bool,
+        updateColor: Bool
+    ) {
         if let field = activeTextField,
            let container = activeTextContainer,
            let origin = activeTextOrigin {
-            activeTextFontSize = fontSize
-            activeTextStyle = colorStyle
+            let targetFontSize = updateSize ? settings.textFontSize : activeTextFontSize
+            let targetStyle = updateColor ? colorStyle : activeTextStyle
+            activeTextFontSize = targetFontSize
+            activeTextStyle = targetStyle
 
-            let cgFontSize = CGFloat(fontSize)
+            let cgFontSize = CGFloat(targetFontSize)
             let padX: CGFloat = 14
             let padY: CGFloat = 8
             let font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
@@ -777,7 +784,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             }
             container.frame = frame
 
-            let rgb = colorStyle.primaryColor
+            let rgb = targetStyle.primaryColor
             let luminance = 0.2126 * rgb.red + 0.7152 * rgb.green + 0.0722 * rgb.blue
             let useLightGlass = luminance < 0.26
             if let blur = activeTextBlurView {
@@ -806,13 +813,27 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return
         }
 
-        // If a placed text annotation is currently selected (via Select tool V), resize/recolor it live too!
+        // If any placed annotation is currently selected (via Select tool V), resize/recolor it live too!
         if let selID = selectedItemID,
            let delegate,
-           var existing = delegate.currentState.activeDocument.item(id: selID),
-           case .text(let origin, let content, _) = existing.geometry {
-            existing.geometry = .text(origin: origin, content: content, fontSize: fontSize)
-            existing.style = colorStyle
+           var existing = delegate.currentState.activeDocument.item(id: selID) {
+            if updateSize {
+                switch existing.geometry {
+                case .text(let origin, let content, _):
+                    existing.geometry = .text(origin: origin, content: content, fontSize: settings.textFontSize)
+                    existing.lineWidth = settings.strokeWidth
+                case .highlighter:
+                    existing.lineWidth = settings.highlighterWidth
+                case .line where existing.opacity < 0.99:
+                    // Straight-line highlighter stroke created while holding Shift
+                    existing.lineWidth = settings.highlighterWidth
+                case .freehand, .line, .arrow, .rectangle, .circle:
+                    existing.lineWidth = settings.strokeWidth
+                }
+            }
+            if updateColor {
+                existing.style = colorStyle
+            }
             delegate.updateAnnotation(id: selID, newItem: existing)
             needsDisplay = true
         }

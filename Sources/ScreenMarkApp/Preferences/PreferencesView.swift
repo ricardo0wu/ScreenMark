@@ -213,11 +213,11 @@ private struct AnnotateSettingsTab: View {
                         Text("\(tool.displayName)（\(tool.shortcutHint)）").tag(tool)
                     }
                 }
-                SliderRow(title: "画笔 / 图形线宽", value: $controller.settings.strokeWidth, range: 1.5...24, suffix: "pt")
-                SliderRow(title: "荧光笔宽度", value: $controller.settings.highlighterWidth, range: 10...48, suffix: "pt")
+                SliderRow(title: "画笔 / 图形线宽", value: $controller.settings.strokeWidth, range: 1.5...28, suffix: "pt")
+                SliderRow(title: "荧光笔宽度", value: $controller.settings.highlighterWidth, range: 8...64, suffix: "pt")
                 SliderRow(title: "荧光笔不透明度", value: $controller.settings.highlighterOpacity, range: 0.15...0.75, format: "%.2f")
                 SliderRow(title: "填充图形不透明度（按住 Option）", value: $controller.settings.shapeFillOpacity, range: 0.1...0.65, format: "%.2f")
-                SliderRow(title: "文字字号", value: $controller.settings.textFontSize, range: 14...64, suffix: "pt")
+                SliderRow(title: "文字字号", value: $controller.settings.textFontSize, range: 14...72, suffix: "pt")
             }
 
             Section("自动擦除与交互穿透") {

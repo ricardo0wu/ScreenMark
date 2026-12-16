@@ -44,7 +44,7 @@ public enum GeometryEngine {
         }
         let ux = dx / length
         let uy = dy / length
-        let headLength = min(max(lineWidth * 3.8, 16.0), length * 0.45)
+        let headLength = min(max(lineWidth * 3.8, 10.0), length * 0.45)
         let headWidth = headLength * 0.72
         let baseCenter = Point2D(x: end.x - ux * headLength, y: end.y - uy * headLength)
         let perpX = -uy

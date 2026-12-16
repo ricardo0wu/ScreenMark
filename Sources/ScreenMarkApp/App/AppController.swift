@@ -319,9 +319,13 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     public func adjustEffectSize(delta: Double) {
+        let affectsAnnotationSize = !state.anyCursorEffectActive && (state.isAnnotating || state.isWhiteboardActive)
         var updated = settings
         state.adjustEffectSize(delta: delta, settings: &updated)
         settings = updated
+        if affectsAnnotationSize {
+            overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: true, updateColor: false)
+        }
     }
 
     public func toggleAutoErase() {
@@ -649,12 +653,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         guard index >= 0 && index < settings.favoriteColors.count else { return }
         settings.useRandomGradient = false
         settings.selectedColorIndex = index
-        overlayManager.syncActiveTextEditors(settings: settings)
+        overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: false, updateColor: true)
     }
 
     public func toggleRandomGradient() {
         settings.useRandomGradient.toggle()
-        overlayManager.syncActiveTextEditors(settings: settings)
+        overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: false, updateColor: true)
     }
 
     public func toggleShortcutsCheatsheet() {
@@ -681,7 +685,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func adjustStrokeWidth(delta: Double) {
         settings.adjustStrokeAndTextSize(stepDelta: delta)
-        overlayManager.syncActiveTextEditors(settings: settings)
+        overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: true, updateColor: false)
     }
 
     public func captureFullScreen() {

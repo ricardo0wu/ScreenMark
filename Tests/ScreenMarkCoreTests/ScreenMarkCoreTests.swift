@@ -481,16 +481,36 @@ struct ScreenMarkCoreTests {
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
         #expect(decoded == settings)
 
-        // Adjusting stroke size keeps text font size synchronized and properly clamped
+        // Adjusting stroke size keeps pen/shapes, highlighter width, and text font size synchronized and clamped
         var linked = AppSettings()
         let baseStroke = linked.strokeWidth
+        let baseHighlighter = linked.highlighterWidth
         let baseFont = linked.textFontSize
         linked.adjustStrokeAndTextSize(stepDelta: 2)
         #expect(abs(linked.strokeWidth - (baseStroke + 2)) < 0.001)
+        #expect(abs(linked.highlighterWidth - (baseHighlighter + 6)) < 0.001)
         #expect(abs(linked.textFontSize - (baseFont + 6)) < 0.001)
         linked.adjustStrokeAndTextSize(stepDelta: -30)
         #expect(linked.strokeWidth >= 1.5)
+        #expect(linked.highlighterWidth >= 8.0)
         #expect(linked.textFontSize >= 14.0)
+
+        // Global effect-size shortcuts during annotation also scale stroke, highlighter, and text together
+        var coord = PresentationCoordinatorState()
+        coord.toggleAnnotation(showControls: true, settings: linked)
+        var syncedSettings = AppSettings()
+        let beforeStroke = syncedSettings.strokeWidth
+        let beforeHighlighter = syncedSettings.highlighterWidth
+        let beforeText = syncedSettings.textFontSize
+        coord.adjustEffectSize(delta: 16.0, settings: &syncedSettings)
+        #expect(syncedSettings.strokeWidth > beforeStroke)
+        #expect(syncedSettings.highlighterWidth > beforeHighlighter)
+        #expect(syncedSettings.textFontSize > beforeText)
+
+        // Thin arrows scale arrowhead smoothly below the old 16pt floor
+        let thinArrow = GeometryEngine.arrowGeometry(from: Point2D(x: 0, y: 0), to: Point2D(x: 100, y: 0), lineWidth: 2.0)
+        let normalArrow = GeometryEngine.arrowGeometry(from: Point2D(x: 0, y: 0), to: Point2D(x: 100, y: 0), lineWidth: 5.0)
+        #expect(abs(thinArrow.leftWing.y) < abs(normalArrow.leftWing.y))
     }
 
     // MARK: - Offscreen Visual Rendering Verification

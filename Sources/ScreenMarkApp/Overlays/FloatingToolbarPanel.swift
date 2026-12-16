@@ -196,29 +196,42 @@ struct FloatingToolbarView: View {
 
                 Divider().frame(height: 22)
 
-                // Stroke width & linked text size compact adjuster
+                // Stroke width, highlighter width & linked text size compact adjuster
                 let isTextMode = controller.state.activeTool == .text
+                let isHighlighterMode = controller.state.activeTool == .highlighter
+                let displayedSize: Int = isTextMode
+                    ? Int(controller.settings.textFontSize)
+                    : (isHighlighterMode ? Int(controller.settings.highlighterWidth) : Int(controller.settings.strokeWidth))
+                let minusHelp: String = isTextMode
+                    ? "减小文字字号与线条粗细（[ 或 ⌘-）"
+                    : (isHighlighterMode ? "减小荧光笔宽度与线条粗细（[）" : "减小线条粗细（同步荧光笔与字号 · [）")
+                let plusHelp: String = isTextMode
+                    ? "增大文字字号与线条粗细（] 或 ⌘+）"
+                    : (isHighlighterMode ? "增大荧光笔宽度与线条粗细（]）" : "增大线条粗细（同步荧光笔与字号 · ]）")
+                let valueTooltip: String = isTextMode
+                    ? "当前文字大小：\(Int(controller.settings.textFontSize)) pt（联动线条与荧光笔 · 按 [ / ] / ⌘± 调节）"
+                    : (isHighlighterMode
+                        ? "当前荧光笔宽度：\(Int(controller.settings.highlighterWidth)) pt（联动线条 \(Int(controller.settings.strokeWidth)) pt · 按 [ / ] 调节）"
+                        : "当前线条粗细：\(Int(controller.settings.strokeWidth)) pt（联动荧光笔 \(Int(controller.settings.highlighterWidth)) pt · 字号 \(Int(controller.settings.textFontSize)) pt · 按 [ / ]）")
                 HStack(spacing: 2) {
                     ToolIconButton(
                         hoverID: "stroke-minus",
                         systemName: "minus",
-                        helpText: isTextMode ? "减小文字字号与线条粗细（[ 或 ⌘-）" : "减小线条粗细与文字字号（[）",
+                        helpText: minusHelp,
                         isSelected: false,
                         tooltipState: tooltipState
                     ) {
                         controller.adjustStrokeWidth(delta: -1)
                     }
                     ZStack {
-                        Text(isTextMode ? "\(Int(controller.settings.textFontSize))" : "\(Int(controller.settings.strokeWidth))")
+                        Text("\(displayedSize)")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     }
                     .frame(width: 24, height: 28)
                     .overlay(
                         ToolbarInteractiveOverlay(
                             id: "stroke-value",
-                            tooltip: isTextMode
-                                ? "当前文字大小：\(Int(controller.settings.textFontSize)) pt（点 +/- 或按 [ / ] / ⌘± 实时调节）"
-                                : "当前线条粗细：\(Int(controller.settings.strokeWidth)) pt · 联动字号 \(Int(controller.settings.textFontSize)) pt（按键 [ / ] 调整）",
+                            tooltip: valueTooltip,
                             disabled: true,
                             tooltipState: tooltipState,
                             onPressChanged: { _ in },
@@ -228,7 +241,7 @@ struct FloatingToolbarView: View {
                     ToolIconButton(
                         hoverID: "stroke-plus",
                         systemName: "plus",
-                        helpText: isTextMode ? "增大文字字号与线条粗细（] 或 ⌘+）" : "增大线条粗细与文字字号（]）",
+                        helpText: plusHelp,
                         isSelected: false,
                         tooltipState: tooltipState
                     ) {
