@@ -62,24 +62,42 @@ public final class MenuBarController: NSObject {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
             let s = rect.width
-            let ringColor: NSColor = active ? NSColor.labelColor.withAlphaComponent(0.75) : NSColor.labelColor
-            let accent: NSColor = active ? NSColor(srgbRed: 0.12, green: 0.56, blue: 0.99, alpha: 1.0) : NSColor.labelColor
-            let pointerColor: NSColor = NSColor.labelColor
+            let primary: NSColor = NSColor.labelColor
+            let accent: NSColor = active ? NSColor(srgbRed: 0.78, green: 0.73, blue: 0.65, alpha: 1.0) : NSColor.labelColor
 
-            // Minimal spotlight ring
-            let ringRect = NSRect(x: 2.6, y: 2.6, width: s - 5.6, height: s - 5.6)
+            // Centered precision reticle ring
+            let ringDiameter = s - 6.0
+            let ringOrigin = (s - ringDiameter) / 2.0
+            let ringRect = NSRect(x: ringOrigin, y: ringOrigin, width: ringDiameter, height: ringDiameter)
             let ring = NSBezierPath(ovalIn: ringRect)
-            ring.lineWidth = active ? 1.6 : 1.4
-            ringColor.setStroke()
+            ring.lineWidth = active ? 1.55 : 1.4
+            primary.withAlphaComponent(active ? 0.82 : 1.0).setStroke()
             ring.stroke()
 
-            // Clean sweeping annotation curve
+            // Symmetric crosshair ticks
+            let ticks = NSBezierPath()
+            ticks.lineWidth = 1.2
+            ticks.lineCapStyle = .round
+            let cx = ringRect.midX
+            let cy = ringRect.midY
+            let r = ringRect.width / 2
+            ticks.move(to: NSPoint(x: cx, y: cy + r - 1.1))
+            ticks.line(to: NSPoint(x: cx, y: cy + r + 1.4))
+            ticks.move(to: NSPoint(x: cx, y: cy - r + 1.1))
+            ticks.line(to: NSPoint(x: cx, y: cy - r - 1.4))
+            ticks.move(to: NSPoint(x: cx - r + 1.1, y: cy))
+            ticks.line(to: NSPoint(x: cx - r - 1.4, y: cy))
+            ticks.move(to: NSPoint(x: cx + r - 1.1, y: cy))
+            ticks.line(to: NSPoint(x: cx + r + 1.4, y: cy))
+            ticks.stroke()
+
+            // Centered sweeping vector trail
             let trail = NSBezierPath()
-            trail.move(to: NSPoint(x: 3.4, y: 5.0))
+            trail.move(to: NSPoint(x: 3.8, y: 5.4))
             trail.curve(
-                to: NSPoint(x: 11.4, y: 10.6),
-                controlPoint1: NSPoint(x: 6.2, y: 11.2),
-                controlPoint2: NSPoint(x: 8.8, y: 6.6)
+                to: NSPoint(x: 11.8, y: 10.4),
+                controlPoint1: NSPoint(x: 6.6, y: 11.8),
+                controlPoint2: NSPoint(x: 9.2, y: 6.4)
             )
             trail.lineWidth = 2.0
             trail.lineCapStyle = .round
@@ -88,12 +106,12 @@ public final class MenuBarController: NSObject {
 
             // Crisp pointer head
             let pointer = NSBezierPath()
-            pointer.move(to: NSPoint(x: 16.4, y: 15.6))
-            pointer.line(to: NSPoint(x: 10.2, y: 11.8))
-            pointer.line(to: NSPoint(x: 12.6, y: 11.1))
-            pointer.line(to: NSPoint(x: 14.4, y: 8.6))
+            pointer.move(to: NSPoint(x: 15.2, y: 13.4))
+            pointer.line(to: NSPoint(x: 10.0, y: 10.6))
+            pointer.line(to: NSPoint(x: 12.2, y: 10.0))
+            pointer.line(to: NSPoint(x: 13.8, y: 7.8))
             pointer.close()
-            pointerColor.setFill()
+            primary.setFill()
             pointer.fill()
             return true
         }
