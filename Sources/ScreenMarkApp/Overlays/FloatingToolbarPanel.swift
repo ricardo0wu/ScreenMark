@@ -252,7 +252,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "mode-passthrough",
                     systemName: "cursorarrow.click.2",
-                    helpText: "交互穿透模式：保留标注并直接点击底层应用（按住 Fn）",
+                    helpText: "交互穿透模式：保留标注并直接操作底层页面（按 Esc 或按住 Fn）",
                     isSelected: controller.state.effectivePassThrough,
                     tooltipState: tooltipState
                 ) {
@@ -347,7 +347,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-exit",
                     systemName: "xmark.circle.fill",
-                    helpText: "退出屏幕标注模式（Esc）",
+                    helpText: "退出屏幕标注模式（⌃A）",
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {

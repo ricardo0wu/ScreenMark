@@ -182,26 +182,34 @@ public enum CanvasRenderer {
         let baseRect = GeometryEngine.selectionDeleteButtonRect(for: item)
         let badgeRect = isHovered ? baseRect.expanded(by: 1.5).cgRect : baseRect.cgRect
 
+        // Translucent frosted white glass circle (subtle macOS aesthetic, no jarring red)
         ctx.saveGState()
         ctx.setShadow(
             offset: CGSize(width: 0, height: -1.5),
-            blur: 4.0,
-            color: RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.42).cgColor
+            blur: 5.0,
+            color: RGBAColor(red: 0, green: 0, blue: 0, alpha: isHovered ? 0.28 : 0.20).cgColor
         )
-        let bg = isHovered ? RGBAColor(hex: 0xFF2D20) : RGBAColor(hex: 0xFF3B30)
-        ctx.setFillColor(bg.cgColor)
+        let fillAlpha = isHovered ? 0.88 : 0.66
+        ctx.setFillColor(RGBAColor(red: 1.0, green: 1.0, blue: 1.0, alpha: fillAlpha).cgColor)
         ctx.fillEllipse(in: badgeRect)
         ctx.restoreGState()
 
+        // Hairline rim for crisp separation on both light and dark backgrounds
         ctx.saveGState()
-        ctx.setStrokeColor(RGBAColor.presentifyWhite.withAlpha(0.95).cgColor)
-        ctx.setLineWidth(1.5)
+        ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: isHovered ? 0.24 : 0.16).cgColor)
+        ctx.setLineWidth(0.75)
         ctx.strokeEllipse(in: badgeRect)
 
-        // Crisp `×` glyph
-        let inset = badgeRect.width * 0.30
-        ctx.setStrokeColor(RGBAColor.presentifyWhite.cgColor)
-        ctx.setLineWidth(2.0)
+        // Subtle inner white specular highlight
+        ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.75).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokeEllipse(in: badgeRect.insetBy(dx: 0.9, dy: 0.9))
+
+        // Refined charcoal `×` glyph
+        let inset = badgeRect.width * 0.31
+        let glyphAlpha = isHovered ? 0.92 : 0.72
+        ctx.setStrokeColor(RGBAColor(red: 0.12, green: 0.12, blue: 0.14, alpha: glyphAlpha).cgColor)
+        ctx.setLineWidth(1.65)
         ctx.setLineCap(.round)
         ctx.move(to: CGPoint(x: badgeRect.minX + inset, y: badgeRect.minY + inset))
         ctx.addLine(to: CGPoint(x: badgeRect.maxX - inset, y: badgeRect.maxY - inset))

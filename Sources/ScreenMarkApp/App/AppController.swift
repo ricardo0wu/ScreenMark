@@ -249,6 +249,15 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         }
     }
 
+    public func enterInteractivePassThrough() {
+        guard state.isAnnotating || state.isWhiteboardActive else { return }
+        if !state.isInteractivePassThrough {
+            state.isInteractivePassThrough = true
+            restorePreviousAppFocus()
+            showBanner("已开启穿透模式（可直接操作底层页面 · 点工具条任意工具恢复绘制）")
+        }
+    }
+
     public func toggleInteractivePassThrough() {
         guard state.isAnnotating || state.isWhiteboardActive else { return }
         state.isInteractivePassThrough.toggle()
@@ -569,6 +578,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func selectTool(_ tool: DrawingTool) {
         state.activeTool = tool
+        // Clicking any tool while in Pass-Through automatically resumes active drawing seamlessly
+        if state.isInteractivePassThrough {
+            state.isInteractivePassThrough = false
+            capturePreviousAppFocus()
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     public func selectFavoriteColor(index: Int) {

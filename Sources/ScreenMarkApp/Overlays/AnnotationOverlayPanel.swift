@@ -25,6 +25,7 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     func adjustStrokeWidth(delta: Double)
     func captureFullScreen()
     func captureRegion()
+    func enterInteractivePassThrough()
     func exitAnnotationMode()
 }
 
@@ -865,14 +866,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            activeTextContainer?.removeFromSuperview()
-            activeTextContainer = nil
-            activeTextBlurView = nil
-            activeTextField = nil
-            activeTextOrigin = nil
-            editingExistingItem = nil
-            window?.makeFirstResponder(self)
-            needsDisplay = true
+            commitActiveTextIfNeeded()
+            delegate?.enterInteractivePassThrough()
             return true
         }
         return false
@@ -926,17 +921,17 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 }
                 return
             }
-        case 53: // Esc
-            if selectedItemID != nil {
-                selectedItemID = nil
-                needsDisplay = true
-                return
-            }
+        case 53: // Esc: close cheatsheet if open, otherwise immediately enter Interactive Pass-Through so user can adjust underlying windows
             if delegate.currentState.isShortcutsCheatsheetVisible {
                 delegate.toggleShortcutsCheatsheet()
-            } else {
-                delegate.exitAnnotationMode()
+                return
             }
+            if selectedItemID != nil {
+                selectedItemID = nil
+                isDeleteBadgeHovered = false
+                needsDisplay = true
+            }
+            delegate.enterInteractivePassThrough()
             return
         case 51, 117: // Backspace / Forward Delete
             if let selID = selectedItemID {
