@@ -575,10 +575,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         guard index >= 0 && index < settings.favoriteColors.count else { return }
         settings.useRandomGradient = false
         settings.selectedColorIndex = index
+        overlayManager.syncActiveTextEditors(settings: settings)
     }
 
     public func toggleRandomGradient() {
         settings.useRandomGradient.toggle()
+        overlayManager.syncActiveTextEditors(settings: settings)
     }
 
     public func toggleShortcutsCheatsheet() {
@@ -604,7 +606,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     public func adjustStrokeWidth(delta: Double) {
-        settings.strokeWidth = min(max(settings.strokeWidth + delta, 1.5), 28.0)
+        settings.adjustStrokeAndTextSize(stepDelta: delta)
+        overlayManager.syncActiveTextEditors(settings: settings)
     }
 
     public func captureFullScreen() {

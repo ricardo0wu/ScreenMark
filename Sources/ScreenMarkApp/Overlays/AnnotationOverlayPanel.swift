@@ -83,6 +83,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var dragStartedFromTextTool: Bool = false
     private var isSpaceHeld: Bool = false
     private var activeTextContainer: NSView?
+    private var activeTextBlurView: NSVisualEffectView?
     private var activeTextField: NSTextField?
     private var activeTextOrigin: Point2D?
     private var activeTextStyle: StrokeColorStyle = .solid(.presentifyRed)
@@ -224,6 +225,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         activeTextContainer?.removeFromSuperview()
         activeTextContainer = nil
+        activeTextBlurView = nil
         activeTextField = nil
         activeTextOrigin = nil
         editingExistingItem = nil
@@ -655,6 +657,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private func openTextEditor(at point: Point2D, initialText: String, fontSize: Double, style: StrokeColorStyle) {
         activeTextContainer?.removeFromSuperview()
         activeTextContainer = nil
+        activeTextBlurView = nil
         activeTextField = nil
 
         activeTextStyle = style
@@ -734,6 +737,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         addSubview(shadowWrapper)
 
         activeTextContainer = shadowWrapper
+        activeTextBlurView = blurView
         activeTextField = field
         needsDisplay = true
         window?.makeFirstResponder(field)
@@ -744,6 +748,88 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 editor.selectedRange = NSRange(location: (initialText as NSString).length, length: 0)
             }
         }
+    }
+
+    /// Updates font size and color live on an open inline text input box,
+    /// OR on a currently selected placed text annotation!
+    public func applyLiveFontSizeAndColor(fontSize: Double, colorStyle: StrokeColorStyle) {
+        if let field = activeTextField,
+           let container = activeTextContainer,
+           let origin = activeTextOrigin {
+            activeTextFontSize = fontSize
+            activeTextStyle = colorStyle
+
+            let cgFontSize = CGFloat(fontSize)
+            let padX: CGFloat = 14
+            let padY: CGFloat = 8
+            let font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
+            let newWidth = computeTextContainerWidth(for: field.stringValue, font: font, padX: padX, originX: origin.x)
+            let newHeight = ceil(cgFontSize * 1.38) + padY * 2
+
+            var frame = container.frame
+            frame.size = NSSize(width: newWidth, height: newHeight)
+            if frame.maxX > bounds.width - 12 {
+                frame.origin.x = max(12, bounds.width - 12 - newWidth)
+            }
+            if frame.maxY > bounds.height - 12 {
+                frame.origin.y = max(12, bounds.height - 12 - newHeight)
+            }
+            container.frame = frame
+
+            let rgb = colorStyle.primaryColor
+            let luminance = 0.2126 * rgb.red + 0.7152 * rgb.green + 0.0722 * rgb.blue
+            let useLightGlass = luminance < 0.26
+            if let blur = activeTextBlurView {
+                blur.material = useLightGlass ? .popover : .hudWindow
+                blur.appearance = NSAppearance(named: useLightGlass ? .aqua : .darkAqua)
+                blur.layer?.borderColor = (useLightGlass
+                    ? NSColor.black.withAlphaComponent(0.14)
+                    : NSColor.white.withAlphaComponent(0.28)).cgColor
+            }
+
+            field.font = font
+            field.textColor = NSColor(cgColor: rgb.cgColor) ?? .labelColor
+            field.placeholderAttributedString = NSAttributedString(
+                string: "输入文字…",
+                attributes: [
+                    .font: font,
+                    .foregroundColor: useLightGlass
+                        ? NSColor.black.withAlphaComponent(0.32)
+                        : NSColor.white.withAlphaComponent(0.42)
+                ]
+            )
+            if let editor = field.currentEditor() as? NSTextView {
+                editor.insertionPointColor = NSColor(cgColor: rgb.cgColor) ?? .controlAccentColor
+            }
+            needsDisplay = true
+            return
+        }
+
+        // If a placed text annotation is currently selected (via Select tool V), resize/recolor it live too!
+        if let selID = selectedItemID,
+           let delegate,
+           var existing = delegate.currentState.activeDocument.item(id: selID),
+           case .text(let origin, let content, _) = existing.geometry {
+            existing.geometry = .text(origin: origin, content: content, fontSize: fontSize)
+            existing.style = colorStyle
+            delegate.updateAnnotation(id: selID, newItem: existing)
+            needsDisplay = true
+        }
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if activeTextField != nil, event.modifierFlags.contains(.command), let delegate {
+            let chars = event.charactersIgnoringModifiers ?? ""
+            if chars == "=" || chars == "+" {
+                delegate.adjustStrokeWidth(delta: 1.0)
+                return true
+            }
+            if chars == "-" {
+                delegate.adjustStrokeWidth(delta: -1.0)
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     private func computeTextContainerWidth(for text: String, font: NSFont, padX: CGFloat, originX: Double) -> CGFloat {
@@ -781,6 +867,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             activeTextContainer?.removeFromSuperview()
             activeTextContainer = nil
+            activeTextBlurView = nil
             activeTextField = nil
             activeTextOrigin = nil
             editingExistingItem = nil

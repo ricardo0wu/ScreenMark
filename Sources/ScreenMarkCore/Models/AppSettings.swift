@@ -280,6 +280,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
         shortcuts[action] ?? action.defaultCombo
     }
 
+    /// Adjusts stroke width and linked text font size together so toolbar `-`/`+` and `[`/`]`
+    /// control both line thickness and text size consistently.
+    public mutating func adjustStrokeAndTextSize(stepDelta: Double) {
+        let dir: Double = stepDelta >= 0 ? 1.0 : -1.0
+        let steps = max(1.0, abs(stepDelta))
+        strokeWidth = min(max(strokeWidth + dir * steps, 1.5), 28.0)
+        textFontSize = min(max(textFontSize + dir * steps * 3.0, 14.0), 72.0)
+    }
+
     public static let userDefaultsKey = "com.screenmark.app.settings.v1"
 
     public static func load(from defaults: UserDefaults = .standard) -> AppSettings {

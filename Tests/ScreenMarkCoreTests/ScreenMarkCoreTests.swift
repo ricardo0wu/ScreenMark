@@ -437,6 +437,17 @@ struct ScreenMarkCoreTests {
         let encoded = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
         #expect(decoded == settings)
+
+        // Adjusting stroke size keeps text font size synchronized and properly clamped
+        var linked = AppSettings()
+        let baseStroke = linked.strokeWidth
+        let baseFont = linked.textFontSize
+        linked.adjustStrokeAndTextSize(stepDelta: 2)
+        #expect(abs(linked.strokeWidth - (baseStroke + 2)) < 0.001)
+        #expect(abs(linked.textFontSize - (baseFont + 6)) < 0.001)
+        linked.adjustStrokeAndTextSize(stepDelta: -30)
+        #expect(linked.strokeWidth >= 1.5)
+        #expect(linked.textFontSize >= 14.0)
     }
 
     // MARK: - Offscreen Visual Rendering Verification

@@ -196,26 +196,29 @@ struct FloatingToolbarView: View {
 
                 Divider().frame(height: 22)
 
-                // Stroke width compact adjuster
+                // Stroke width & linked text size compact adjuster
+                let isTextMode = controller.state.activeTool == .text
                 HStack(spacing: 2) {
                     ToolIconButton(
                         hoverID: "stroke-minus",
                         systemName: "minus",
-                        helpText: "减小线条粗细（[）",
+                        helpText: isTextMode ? "减小文字字号与线条粗细（[ 或 ⌘-）" : "减小线条粗细与文字字号（[）",
                         isSelected: false,
                         tooltipState: tooltipState
                     ) {
                         controller.adjustStrokeWidth(delta: -1)
                     }
                     ZStack {
-                        Text("\(Int(controller.settings.strokeWidth))")
+                        Text(isTextMode ? "\(Int(controller.settings.textFontSize))" : "\(Int(controller.settings.strokeWidth))")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     }
-                    .frame(width: 22, height: 28)
+                    .frame(width: 24, height: 28)
                     .overlay(
                         ToolbarInteractiveOverlay(
                             id: "stroke-value",
-                            tooltip: "当前画笔粗细：\(Int(controller.settings.strokeWidth)) pt（按键 [ / ] 调整）",
+                            tooltip: isTextMode
+                                ? "当前文字大小：\(Int(controller.settings.textFontSize)) pt（点 +/- 或按 [ / ] / ⌘± 实时调节）"
+                                : "当前线条粗细：\(Int(controller.settings.strokeWidth)) pt · 联动字号 \(Int(controller.settings.textFontSize)) pt（按键 [ / ] 调整）",
                             disabled: true,
                             tooltipState: tooltipState,
                             onPressChanged: { _ in },
@@ -225,7 +228,7 @@ struct FloatingToolbarView: View {
                     ToolIconButton(
                         hoverID: "stroke-plus",
                         systemName: "plus",
-                        helpText: "增大线条粗细（]）",
+                        helpText: isTextMode ? "增大文字字号与线条粗细（] 或 ⌘+）" : "增大线条粗细与文字字号（]）",
                         isSelected: false,
                         tooltipState: tooltipState
                     ) {

@@ -92,6 +92,18 @@ public final class OverlayWindowManager {
         }
     }
 
+    public func syncActiveTextEditors(settings: AppSettings) {
+        let style: StrokeColorStyle = settings.useRandomGradient
+            ? .gradient(GradientPalette.presets[0])
+            : .solid(settings.activeSolidColor)
+        for panel in annotationPanels.values where panel.isVisible {
+            panel.canvasView.applyLiveFontSizeAndColor(
+                fontSize: settings.textFontSize,
+                colorStyle: style
+            )
+        }
+    }
+
     public func commitAllActiveTextFields() {
         for panel in annotationPanels.values {
             panel.canvasView.commitActiveTextIfNeeded()
