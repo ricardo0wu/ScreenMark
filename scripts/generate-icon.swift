@@ -26,7 +26,33 @@ func color(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1.0) -> CGCo
     CGColor(srgbRed: r, green: g, blue: b, alpha: a)
 }
 
-func renderSciFiIcon(size: Int) -> CGImage? {
+/// Builds a sleek, slightly rounded symmetric pointer polygon oriented along `angle`
+/// with its notch cleanly centered at `notchPoint`.
+func makeSymmetricPointerPath(tip: CGPoint, angle: CGFloat, length: CGFloat, halfWidth: CGFloat, notchDepth: CGFloat) -> CGPath {
+    let ux = cos(angle)
+    let uy = sin(angle)
+    let px = -uy
+    let py = ux
+
+    let baseCenter = CGPoint(x: tip.x - ux * length, y: tip.y - uy * length)
+    let leftWing = CGPoint(x: baseCenter.x + px * halfWidth, y: baseCenter.y + py * halfWidth)
+    let rightWing = CGPoint(x: baseCenter.x - px * halfWidth, y: baseCenter.y - py * halfWidth)
+    let notch = CGPoint(x: baseCenter.x + ux * notchDepth, y: baseCenter.y + uy * notchDepth)
+
+    let path = CGMutablePath()
+    path.move(to: tip)
+    path.addLine(to: leftWing)
+    path.addLine(to: notch)
+    path.addLine(to: rightWing)
+    path.closeSubpath()
+    return path
+}
+
+/// Minimalist 3-color macOS App Icon:
+/// 1. Deep Graphite Slate (#161920 -> #232833)
+/// 2. Apple Azure Blue (#1D8FFF -> #38A8FF)
+/// 3. Crisp Pure White (#FFFFFF)
+func renderMinimalIcon(size: Int) -> CGImage? {
     let s = CGFloat(size)
     guard let ctx = CGContext(
         data: nil,
@@ -40,253 +66,159 @@ func renderSciFiIcon(size: Int) -> CGImage? {
 
     let cs = CGColorSpaceCreateDeviceRGB()
 
-    // Apple macOS HIG icon canvas: ~80.5% squircle centered with soft drop shadow
+    // Apple macOS HIG squircle canvas (~80.5% centered with soft ambient shadow)
     let margin = s * 0.097
     let cardRect = CGRect(x: margin, y: margin, width: s - 2 * margin, height: s - 2 * margin)
     let corner = cardRect.width * 0.225
     let cardPath = CGPath(roundedRect: cardRect, cornerWidth: corner, cornerHeight: corner, transform: nil)
 
-    // 1. Soft outer ambient shadow beneath squircle
+    // 1. Soft macOS elevation drop shadow
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.042, color: color(0, 0, 0, 0.50))
-    ctx.setFillColor(color(0.03, 0.05, 0.11, 1.0))
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.016), blur: s * 0.036, color: color(0, 0, 0, 0.36))
+    ctx.setFillColor(color(0.094, 0.110, 0.141, 1.0))
     ctx.addPath(cardPath)
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Clip all interior artwork inside squircle
+    // Clip interior artwork to squircle
     ctx.saveGState()
     ctx.addPath(cardPath)
     ctx.clip()
 
-    // 2. Deep obsidian-space gradient background
+    // 2. Calm deep graphite-slate surface (Color 1)
     let bgColors = [
-        color(0.025, 0.045, 0.105, 1.0),
-        color(0.045, 0.095, 0.215, 1.0),
-        color(0.030, 0.055, 0.135, 1.0)
+        color(0.155, 0.180, 0.224, 1.0), // Top graphite
+        color(0.086, 0.102, 0.133, 1.0)  // Bottom charcoal
     ] as CFArray
-    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors, locations: [0.0, 0.55, 1.0]) {
+    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors, locations: [0.0, 1.0]) {
         ctx.drawLinearGradient(
             bgGrad,
-            start: CGPoint(x: cardRect.minX, y: cardRect.maxY),
-            end: CGPoint(x: cardRect.maxX, y: cardRect.minY),
+            start: CGPoint(x: cardRect.midX, y: cardRect.maxY),
+            end: CGPoint(x: cardRect.midX, y: cardRect.minY),
             options: []
         )
     }
 
-    // 3. Ambient cyan & violet radial energy glows
-    if let cyanGlow = CGGradient(
+    // Subtle monochrome top-center studio lighting on the graphite surface (same neutral hue)
+    if let lightGrad = CGGradient(
         colorsSpace: cs,
-        colors: [color(0.0, 0.85, 1.0, 0.34), color(0.0, 0.55, 1.0, 0.08), color(0.0, 0.0, 0.0, 0.0)] as CFArray,
-        locations: [0.0, 0.48, 1.0]
+        colors: [color(1.0, 1.0, 1.0, 0.065), color(1.0, 1.0, 1.0, 0.0)] as CFArray,
+        locations: [0.0, 1.0]
     ) {
         ctx.drawRadialGradient(
-            cyanGlow,
-            startCenter: CGPoint(x: s * 0.38, y: s * 0.56),
+            lightGrad,
+            startCenter: CGPoint(x: s * 0.50, y: s * 0.62),
             startRadius: 0,
-            endCenter: CGPoint(x: s * 0.38, y: s * 0.56),
+            endCenter: CGPoint(x: s * 0.50, y: s * 0.62),
             endRadius: s * 0.44,
             options: []
         )
     }
-    if let violetGlow = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0.68, 0.22, 1.0, 0.30), color(1.0, 0.18, 0.58, 0.10), color(0.0, 0.0, 0.0, 0.0)] as CFArray,
-        locations: [0.0, 0.50, 1.0]
-    ) {
-        ctx.drawRadialGradient(
-            violetGlow,
-            startCenter: CGPoint(x: s * 0.68, y: s * 0.36),
-            startRadius: 0,
-            endCenter: CGPoint(x: s * 0.68, y: s * 0.36),
-            endRadius: s * 0.38,
-            options: []
-        )
-    }
 
-    // 4. Subtle sci-fi micro-grid (visible cleanly at >= 64px)
-    if size >= 64 {
-        ctx.saveGState()
-        let step = cardRect.width / 10.0
-        ctx.setStrokeColor(color(0.35, 0.78, 1.0, 0.065))
-        ctx.setLineWidth(max(0.75, s * 0.0018))
-        for i in 1..<10 {
-            let x = cardRect.minX + CGFloat(i) * step
-            let y = cardRect.minY + CGFloat(i) * step
-            ctx.move(to: CGPoint(x: x, y: cardRect.minY))
-            ctx.addLine(to: CGPoint(x: x, y: cardRect.maxY))
-            ctx.move(to: CGPoint(x: cardRect.minX, y: y))
-            ctx.addLine(to: CGPoint(x: cardRect.maxX, y: y))
-        }
-        ctx.strokePath()
-        ctx.restoreGState()
-    }
-
-    // 5. Holographic HUD Targeting Reticle / Spotlight Rings
-    let reticleCenter = CGPoint(x: s * 0.45, y: s * 0.51)
-    let outerR = s * 0.265
-    let innerR = s * 0.195
-
-    // Outer dashed orbital ring
+    // 3. Minimal centered spotlight / annotation ring (subtle translucent white)
+    let ringCenter = CGPoint(x: s * 0.485, y: s * 0.500)
+    let ringRadius = s * 0.255
+    let ringRect = CGRect(
+        x: ringCenter.x - ringRadius,
+        y: ringCenter.y - ringRadius,
+        width: ringRadius * 2,
+        height: ringRadius * 2
+    )
     ctx.saveGState()
-    ctx.setStrokeColor(color(0.18, 0.88, 1.0, 0.42))
-    ctx.setLineWidth(max(1.0, s * 0.008))
-    ctx.setLineDash(phase: 0, lengths: [s * 0.032, s * 0.022])
-    ctx.strokeEllipse(in: CGRect(x: reticleCenter.x - outerR, y: reticleCenter.y - outerR, width: outerR * 2, height: outerR * 2))
+    ctx.setFillColor(color(1.0, 1.0, 1.0, 0.032))
+    ctx.fillEllipse(in: ringRect)
+    ctx.setStrokeColor(color(1.0, 1.0, 1.0, 0.20))
+    ctx.setLineWidth(max(1.2, s * 0.017))
+    ctx.strokeEllipse(in: ringRect)
     ctx.restoreGState()
 
-    // Glowing cyan precision ring with bloom
-    ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: s * 0.030, color: color(0.0, 0.92, 1.0, 0.85))
-    ctx.setStrokeColor(color(0.24, 0.94, 1.0, 0.92))
-    ctx.setLineWidth(max(1.4, s * 0.015))
-    ctx.strokeEllipse(in: CGRect(x: reticleCenter.x - innerR, y: reticleCenter.y - innerR, width: innerR * 2, height: innerR * 2))
-    ctx.restoreGState()
-
-    // 4 Precision Crosshair Ticks around reticle
-    ctx.saveGState()
-    ctx.setStrokeColor(color(0.55, 0.96, 1.0, 0.85))
-    ctx.setLineWidth(max(1.0, s * 0.010))
-    ctx.setLineCap(.round)
-    let tickIn = innerR - s * 0.020
-    let tickOut = outerR + s * 0.022
-    for angle in [0.0, Double.pi / 2.0, Double.pi, 3.0 * Double.pi / 2.0] {
-        let ux = CGFloat(cos(angle))
-        let uy = CGFloat(sin(angle))
-        ctx.move(to: CGPoint(x: reticleCenter.x + ux * tickIn, y: reticleCenter.y + uy * tickIn))
-        ctx.addLine(to: CGPoint(x: reticleCenter.x + ux * tickOut, y: reticleCenter.y + uy * tickOut))
-    }
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // 6. Luminous Neon Vector Laser Trail (Sweeping S-Curve feeding cleanly into pointer tail)
-    let curve = CGMutablePath()
-    curve.move(to: CGPoint(x: s * 0.21, y: s * 0.30))
-    curve.addCurve(
-        to: CGPoint(x: s * 0.655, y: s * 0.565),
-        control1: CGPoint(x: s * 0.35, y: s * 0.72),
-        control2: CGPoint(x: s * 0.52, y: s * 0.30)
+    // 4. Clean sweeping Azure Blue annotation curve (Color 2) flowing directly into pointer notch
+    let tipPoint = CGPoint(x: s * 0.745, y: s * 0.715)
+    let angle: CGFloat = 0.72 // ~41 degrees up-right
+    let pointerLen = s * 0.225
+    let pointerHalfW = s * 0.108
+    let notchDepth = s * 0.056
+    let notchPoint = CGPoint(
+        x: tipPoint.x - cos(angle) * (pointerLen - notchDepth),
+        y: tipPoint.y - sin(angle) * (pointerLen - notchDepth)
     )
 
-    // Wide neon bloom halo behind trail
+    // Smooth S-curve whose end tangent matches the pointer's exact axis angle
+    let curveStart = CGPoint(x: s * 0.255, y: s * 0.315)
+    let endTangentDist = s * 0.135
+    let cp2 = CGPoint(
+        x: notchPoint.x - cos(angle) * endTangentDist,
+        y: notchPoint.y - sin(angle) * endTangentDist
+    )
+    let cp1 = CGPoint(x: s * 0.360, y: s * 0.640)
+
+    let curve = CGMutablePath()
+    curve.move(to: curveStart)
+    curve.addCurve(to: notchPoint, control1: cp1, control2: cp2)
+
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: s * 0.045, color: color(0.0, 0.88, 1.0, 0.90))
-    let bloomPath = curve.copy(
-        strokingWithWidth: max(2.2, s * 0.084),
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.010), blur: s * 0.024, color: color(0.0, 0.0, 0.0, 0.34))
+    let strokeShape = curve.copy(
+        strokingWithWidth: max(2.2, s * 0.068),
         lineCap: .round,
         lineJoin: .round,
         miterLimit: 4
     )
-    ctx.addPath(bloomPath)
+    ctx.addPath(strokeShape)
     ctx.clip()
-    let trailColors = [
-        color(0.00, 0.96, 1.00, 1.0), // Electric Cyan
-        color(0.32, 0.52, 1.00, 1.0), // Hyper Blue
-        color(0.84, 0.22, 0.96, 1.0), // Neon Violet
-        color(1.00, 0.34, 0.48, 1.0)  // Laser Coral
+    let blueColors = [
+        color(0.24, 0.67, 1.00, 1.0), // Sky Azure
+        color(0.06, 0.50, 0.98, 1.0)  // Apple Cobalt Blue
     ] as CFArray
-    if let trailGrad = CGGradient(colorsSpace: cs, colors: trailColors, locations: [0.0, 0.36, 0.72, 1.0]) {
+    if let blueGrad = CGGradient(colorsSpace: cs, colors: blueColors, locations: [0.0, 1.0]) {
         ctx.drawLinearGradient(
-            trailGrad,
-            start: CGPoint(x: s * 0.20, y: s * 0.30),
-            end: CGPoint(x: s * 0.74, y: s * 0.68),
+            blueGrad,
+            start: CGPoint(x: s * 0.25, y: s * 0.60),
+            end: CGPoint(x: s * 0.68, y: s * 0.36),
             options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
         )
     }
     ctx.restoreGState()
 
-    // White-hot crisp inner laser filament
-    ctx.saveGState()
-    ctx.setStrokeColor(color(0.95, 0.99, 1.0, 0.82))
-    ctx.setLineWidth(max(1.0, s * 0.022))
-    ctx.setLineCap(.round)
-    ctx.addPath(curve)
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // 7. Sleek Futuristic Glass-Metallic Pointer / Laser Stylus Head
-    let tipPoint = CGPoint(x: s * 0.745, y: s * 0.695)
-    let pointer = CGMutablePath()
-    pointer.move(to: tipPoint)
-    pointer.addLine(to: CGPoint(x: s * 0.575, y: s * 0.565))
-    pointer.addLine(to: CGPoint(x: s * 0.662, y: s * 0.548))
-    pointer.addLine(to: CGPoint(x: s * 0.715, y: s * 0.455))
-    pointer.closeSubpath()
+    // 5. Crisp Pure White symmetric pointer head (Color 3) with smooth rounded corners
+    // Use a transparency layer so fill + rounded-join stroke render as one solid white shape with a single clean outer shadow.
+    let pointer = makeSymmetricPointerPath(
+        tip: tipPoint,
+        angle: angle,
+        length: pointerLen,
+        halfWidth: pointerHalfW,
+        notchDepth: notchDepth
+    )
 
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.012), blur: s * 0.028, color: color(0.0, 0.0, 0.0, 0.65))
-    ctx.addPath(pointer)
-    ctx.clip()
-    let metalColors = [
-        color(1.00, 1.00, 1.00, 1.0),
-        color(0.76, 0.92, 1.00, 1.0),
-        color(0.42, 0.64, 0.94, 1.0)
-    ] as CFArray
-    if let metalGrad = CGGradient(colorsSpace: cs, colors: metalColors, locations: [0.0, 0.52, 1.0]) {
-        ctx.drawLinearGradient(
-            metalGrad,
-            start: tipPoint,
-            end: CGPoint(x: s * 0.62, y: s * 0.46),
-            options: []
-        )
-    }
-    ctx.restoreGState()
-
-    // Crisp neon edge on pointer
-    ctx.saveGState()
-    ctx.setStrokeColor(color(1.0, 1.0, 1.0, 0.95))
-    ctx.setLineWidth(max(0.8, s * 0.008))
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.014), blur: s * 0.028, color: color(0.0, 0.0, 0.0, 0.45))
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    ctx.setFillColor(color(0.99, 0.995, 1.0, 1.0))
+    ctx.setStrokeColor(color(0.99, 0.995, 1.0, 1.0))
+    ctx.setLineWidth(max(1.0, s * 0.020))
     ctx.setLineJoin(.round)
     ctx.addPath(pointer)
+    ctx.drawPath(using: .fillStroke)
+    ctx.endTransparencyLayer()
+    ctx.restoreGState()
+
+    // Subtle hairline inner border for macOS Big Sur/Sequoia polish
+    ctx.saveGState()
+    let insetRect = cardRect.insetBy(dx: max(0.5, s * 0.005), dy: max(0.5, s * 0.005))
+    let insetPath = CGPath(roundedRect: insetRect, cornerWidth: corner - s * 0.005, cornerHeight: corner - s * 0.005, transform: nil)
+    ctx.setStrokeColor(color(1.0, 1.0, 1.0, 0.13))
+    ctx.setLineWidth(max(0.75, s * 0.009))
+    ctx.addPath(insetPath)
     ctx.strokePath()
     ctx.restoreGState()
 
-    // Electric cyan star-spark at laser tip
-    ctx.saveGState()
-    if let sparkGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(1.0, 1.0, 1.0, 1.0), color(0.15, 0.95, 1.0, 0.85), color(0.15, 0.95, 1.0, 0.0)] as CFArray,
-        locations: [0.0, 0.35, 1.0]
-    ) {
-        ctx.drawRadialGradient(
-            sparkGrad,
-            startCenter: tipPoint,
-            startRadius: 0,
-            endCenter: tipPoint,
-            endRadius: s * 0.085,
-            options: []
-        )
-    }
-    ctx.restoreGState()
-
-    // 8. Top glass sheen & crisp futuristic bezel border
-    if let sheenGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(1.0, 1.0, 1.0, 0.22), color(1.0, 1.0, 1.0, 0.0)] as CFArray,
-        locations: [0.0, 1.0]
-    ) {
-        ctx.drawLinearGradient(
-            sheenGrad,
-            start: CGPoint(x: cardRect.midX, y: cardRect.maxY),
-            end: CGPoint(x: cardRect.midX, y: cardRect.midY + cardRect.height * 0.12),
-            options: []
-        )
-    }
     ctx.restoreGState() // End squircle clip
-
-    // Specular outer rim around squircle
-    ctx.saveGState()
-    ctx.setStrokeColor(color(0.45, 0.88, 1.0, 0.42))
-    ctx.setLineWidth(max(1.0, s * 0.012))
-    ctx.addPath(cardPath)
-    ctx.strokePath()
-    ctx.restoreGState()
 
     return ctx.makeImage()
 }
 
 for (filename, size) in specs {
-    guard let img = renderSciFiIcon(size: size) else {
+    guard let img = renderMinimalIcon(size: size) else {
         fatalError("Failed to render \(filename)")
     }
     let url = URL(fileURLWithPath: outputDir).appendingPathComponent(filename)
@@ -305,4 +237,4 @@ for (filename, size) in specs {
         }
     }
 }
-print("Generated sci-fi tech iconset in \(outputDir)")
+print("Generated minimalist 3-color iconset in \(outputDir)")
