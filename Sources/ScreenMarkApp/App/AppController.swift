@@ -40,6 +40,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private var toastPanel: NSPanel?
     private var preferencesWindow: NSWindow?
     private var previousFrontmostApp: NSRunningApplication?
+    private var isRegionCaptureActive: Bool = false
+    private var lastEscapeToggleTime: TimeInterval = 0
+    private nonisolated(unsafe) var preferencesWindowObservers: [NSObjectProtocol] = []
     private nonisolated(unsafe) var animationTimer: Timer?
     private nonisolated(unsafe) var bannerClearTask: Task<Void, Never>?
 
@@ -67,11 +70,18 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     deinit {
         animationTimer?.invalidate()
         bannerClearTask?.cancel()
+        for observer in preferencesWindowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     private func bindServices() {
         hotKeyService.onAction = { [weak self] action in
             self?.handleGlobalAction(action)
+        }
+
+        hotKeyService.onDynamicEscapePressed = { [weak self] in
+            self?.handleDynamicEscapePressed()
         }
 
         mouseTracker.onMouseTick = { [weak self] loc, now in
@@ -209,8 +219,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             restorePreviousAppFocus()
         } else {
             capturePreviousAppFocus()
-            state.toggleAnnotation(showControls: showControls, settings: settings)
             NSApp.activate(ignoringOtherApps: true)
+            state.toggleAnnotation(showControls: showControls, settings: settings)
+            overlayManager.focusActiveAnnotationPanel()
         }
     }
 
@@ -252,22 +263,48 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     public func enterInteractivePassThrough() {
         guard state.isAnnotating || state.isWhiteboardActive else { return }
         if !state.isInteractivePassThrough {
-            state.isInteractivePassThrough = true
-            restorePreviousAppFocus()
-            showBanner("已开启穿透模式（可直接操作底层页面 · 点工具条任意工具恢复绘制）")
+            lastEscapeToggleTime = ProcessInfo.processInfo.systemUptime
+            toggleInteractivePassThrough()
         }
     }
 
     public func toggleInteractivePassThrough() {
         guard state.isAnnotating || state.isWhiteboardActive else { return }
-        state.isInteractivePassThrough.toggle()
-        if state.effectivePassThrough {
-            restorePreviousAppFocus()
-        } else {
+        let enteringPassThrough = !state.isInteractivePassThrough
+        if !enteringPassThrough {
             capturePreviousAppFocus()
             NSApp.activate(ignoringOtherApps: true)
         }
-        showBanner(state.isInteractivePassThrough ? "已开启交互穿透（鼠标点击将穿透到底层应用）" : "已恢复屏幕标注绘制")
+        state.isInteractivePassThrough = enteringPassThrough
+        if state.effectivePassThrough {
+            restorePreviousAppFocus()
+        } else {
+            overlayManager.focusActiveAnnotationPanel()
+        }
+        showBanner(
+            state.isInteractivePassThrough
+                ? "已开启穿透模式（可直接操作底层页面 · 再按 Esc 恢复绘制）"
+                : "已恢复屏幕标注绘制（按 Esc 可切换穿透模式）"
+        )
+    }
+
+    private func handleDynamicEscapePressed() {
+        guard state.isAnnotating || state.isWhiteboardActive else { return }
+        if state.isShortcutsCheatsheetVisible {
+            state.isShortcutsCheatsheetVisible = false
+            return
+        }
+        guard state.isInteractivePassThrough else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastEscapeToggleTime >= 0.08 else { return }
+        lastEscapeToggleTime = now
+        toggleInteractivePassThrough()
+    }
+
+    private func syncDynamicEscapeHotKey() {
+        let prefsIsKey = (preferencesWindow?.isVisible == true) && (preferencesWindow?.isKeyWindow == true)
+        let shouldEnable = state.shouldInterceptGlobalEscapeForPassThrough && !isRegionCaptureActive && !prefsIsKey
+        hotKeyService.setDynamicEscapeHotKeyEnabled(shouldEnable)
     }
 
     private func capturePreviousAppFocus() {
@@ -357,9 +394,13 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
         floatingToolbar?.setVisible(false, on: nil)
         shortcutsPanel?.setVisible(false, on: nil)
+        isRegionCaptureActive = true
+        syncDynamicEscapeHotKey()
 
         regionCaptureController.begin { [weak self] capturedScreen, selectionRect in
             guard let self else { return }
+            self.isRegionCaptureActive = false
+            self.syncDynamicEscapeHotKey()
             let shouldSave = self.settings.autoSaveSessionScreenshots
             let snapshotDoc = self.state.activeDocument
             let snapshotWhiteboard = self.state.isWhiteboardActive
@@ -421,6 +462,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             }
         } onCancelled: { [weak self] in
             guard let self else { return }
+            self.isRegionCaptureActive = false
+            self.syncDynamicEscapeHotKey()
             if wasToolbarVisible {
                 self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: self.mouseTracker.currentGlobalLocation))
             }
@@ -456,9 +499,24 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             window.center()
             window.isReleasedWhenClosed = false
             preferencesWindow = window
+            let center = NotificationCenter.default
+            let names: [Notification.Name] = [
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.didResignKeyNotification,
+                NSWindow.willCloseNotification
+            ]
+            for name in names {
+                let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.syncDynamicEscapeHotKey()
+                    }
+                }
+                preferencesWindowObservers.append(token)
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         preferencesWindow?.makeKeyAndOrderFront(nil)
+        syncDynamicEscapeHotKey()
     }
 
     public func resetShortcutsToDefaults() {
@@ -580,9 +638,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         state.activeTool = tool
         // Clicking any tool while in Pass-Through automatically resumes active drawing seamlessly
         if state.isInteractivePassThrough {
-            state.isInteractivePassThrough = false
             capturePreviousAppFocus()
             NSApp.activate(ignoringOtherApps: true)
+            state.isInteractivePassThrough = false
+            overlayManager.focusActiveAnnotationPanel()
         }
     }
 
@@ -648,6 +707,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private func syncAllOverlays() {
         updateMouseTrackingFrequency()
         syncAutoEraseTimer()
+        syncDynamicEscapeHotKey()
         overlayManager.updateAnnotationVisibility(state: state)
 
         let showToolbar = (state.isAnnotating || state.isWhiteboardActive) && state.showFloatingToolbar

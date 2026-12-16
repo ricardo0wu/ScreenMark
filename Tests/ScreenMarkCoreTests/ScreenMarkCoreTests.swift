@@ -420,6 +420,49 @@ struct ScreenMarkCoreTests {
         #expect(settings.zoomLensSize > oldLens)
     }
 
+    @Test("Global Esc interception is only active during toggled pass-through in an annotation or whiteboard session")
+    func globalEscapePassThroughStateTransitions() {
+        let settings = AppSettings()
+        var state = PresentationCoordinatorState()
+
+        // Idle: never intercept Esc globally
+        #expect(!state.shouldInterceptGlobalEscapeForPassThrough)
+
+        // Start annotating (non-pass-through / drawing mode): local canvas handles Esc, no global intercept
+        state.toggleAnnotation(showControls: true, settings: settings)
+        #expect(state.shouldCaptureMouseForAnnotation)
+        #expect(!state.shouldInterceptGlobalEscapeForPassThrough)
+
+        // Temporary Fn hold does not arm the global Esc toggle
+        state.isTemporaryPassThroughHeld = true
+        #expect(state.effectivePassThrough)
+        #expect(!state.shouldInterceptGlobalEscapeForPassThrough)
+        state.isTemporaryPassThroughHeld = false
+
+        // Toggle into pass-through mode: arm global Esc so pressing Esc again returns to drawing
+        state.isInteractivePassThrough = true
+        #expect(!state.shouldCaptureMouseForAnnotation)
+        #expect(state.shouldInterceptGlobalEscapeForPassThrough)
+
+        // Toggle back to non-pass-through drawing mode: disarm global Esc
+        state.isInteractivePassThrough = false
+        #expect(state.shouldCaptureMouseForAnnotation)
+        #expect(!state.shouldInterceptGlobalEscapeForPassThrough)
+
+        // Whiteboard + pass-through also arms global Esc
+        state.toggleWhiteboard(settings: settings)
+        #expect(!state.shouldInterceptGlobalEscapeForPassThrough)
+        state.isInteractivePassThrough = true
+        #expect(state.shouldInterceptGlobalEscapeForPassThrough)
+
+        // Exiting annotation clears pass-through and disarms global Esc
+        state.toggleAnnotation(showControls: false, settings: settings)
+        #expect(!state.isAnnotating)
+        #expect(!state.isWhiteboardActive)
+        #expect(!state.isInteractivePassThrough)
+        #expect(!state.shouldInterceptGlobalEscapeForPassThrough)
+    }
+
     @Test("Settings serialize cleanly and match Presentify default shortcuts")
     func settingsCodableAndShortcutDisplay() throws {
         var settings = AppSettings()

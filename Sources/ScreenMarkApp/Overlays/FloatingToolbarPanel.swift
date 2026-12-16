@@ -252,7 +252,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "mode-passthrough",
                     systemName: "cursorarrow.click.2",
-                    helpText: "交互穿透模式：保留标注并直接操作底层页面（按 Esc 或按住 Fn）",
+                    helpText: "交互穿透模式：保留标注并直接操作底层页面（按 Esc 切换穿透/绘制，或按住 Fn 临时穿透）",
                     isSelected: controller.state.effectivePassThrough,
                     tooltipState: tooltipState
                 ) {

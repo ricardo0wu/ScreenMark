@@ -56,6 +56,12 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
         (isAnnotating || isWhiteboardActive) && !effectivePassThrough
     }
 
+    /// True while an annotation or whiteboard session is in toggled Interactive Pass-Through,
+    /// allowing a dynamic global `Esc` hotkey to switch back to active drawing mode while another app is focused.
+    public var shouldInterceptGlobalEscapeForPassThrough: Bool {
+        (isAnnotating || isWhiteboardActive) && isInteractivePassThrough
+    }
+
     public var anyCursorEffectActive: Bool {
         isCursorHighlightActive || isSpotlightActive || isZoomActive
     }

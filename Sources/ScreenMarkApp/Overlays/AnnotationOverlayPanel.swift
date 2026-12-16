@@ -921,7 +921,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 }
                 return
             }
-        case 53: // Esc: close cheatsheet if open, otherwise immediately enter Interactive Pass-Through so user can adjust underlying windows
+        case 53: // Esc: close cheatsheet if open, otherwise toggle into Interactive Pass-Through (pressing Esc again returns to drawing)
+            if event.isARepeat { return }
             if delegate.currentState.isShortcutsCheatsheetVisible {
                 delegate.toggleShortcutsCheatsheet()
                 return

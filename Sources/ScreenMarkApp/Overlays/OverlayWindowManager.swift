@@ -77,11 +77,15 @@ public final class OverlayWindowManager {
         }
 
         if shouldCapture {
-            let activeScreen = screenContaining(globalPoint: Point2D(NSEvent.mouseLocation))
-            if let id = activeScreen?.displayID, let panel = annotationPanels[id] {
-                panel.makeKey()
-                panel.makeFirstResponder(panel.canvasView)
-            }
+            focusActiveAnnotationPanel()
+        }
+    }
+
+    public func focusActiveAnnotationPanel() {
+        let activeScreen = screenContaining(globalPoint: Point2D(NSEvent.mouseLocation))
+        if let id = activeScreen?.displayID, let panel = annotationPanels[id] {
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(panel.canvasView)
         }
     }
 

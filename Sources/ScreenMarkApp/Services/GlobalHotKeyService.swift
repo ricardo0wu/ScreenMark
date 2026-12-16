@@ -5,11 +5,18 @@ import ScreenMarkCore
 @MainActor
 public final class GlobalHotKeyService {
     private nonisolated(unsafe) var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
+    private nonisolated(unsafe) var dynamicEscapeHotKeyRef: EventHotKeyRef?
     private nonisolated(unsafe) var eventHandlerRef: EventHandlerRef?
     private let signature: OSType = 0x534D4B31 // 'SMK1'
+    private let dynamicEscapeHotKeyID: UInt32 = 9001
 
     public private(set) var failedActions: Set<GlobalHotKeyAction> = []
     public var onAction: ((GlobalHotKeyAction) -> Void)?
+    public var onDynamicEscapePressed: (() -> Void)?
+
+    public var isDynamicEscapeHotKeyRegistered: Bool {
+        dynamicEscapeHotKeyRef != nil
+    }
 
     public init() {
         installEventHandler()
@@ -18,6 +25,9 @@ public final class GlobalHotKeyService {
     deinit {
         for ref in hotKeyRefs.values {
             UnregisterEventHotKey(ref)
+        }
+        if let escRef = dynamicEscapeHotKeyRef {
+            UnregisterEventHotKey(escRef)
         }
         if let handler = eventHandlerRef {
             RemoveEventHandler(handler)
@@ -43,6 +53,31 @@ public final class GlobalHotKeyService {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeAll()
+    }
+
+    /// Dynamically registers or unregisters a global unmodified `Esc` hotkey.
+    /// Kept independent of `registerAll(from:)` so settings updates never drop it while in pass-through mode.
+    public func setDynamicEscapeHotKeyEnabled(_ enabled: Bool) {
+        if enabled {
+            guard dynamicEscapeHotKeyRef == nil else { return }
+            var hotKeyRef: EventHotKeyRef?
+            let hotKeyID = EventHotKeyID(signature: signature, id: dynamicEscapeHotKeyID)
+            let status = RegisterEventHotKey(
+                UInt32(kVK_Escape),
+                0,
+                hotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &hotKeyRef
+            )
+            if status == noErr, let ref = hotKeyRef {
+                dynamicEscapeHotKeyRef = ref
+            }
+        } else {
+            guard let ref = dynamicEscapeHotKeyRef else { return }
+            UnregisterEventHotKey(ref)
+            dynamicEscapeHotKeyRef = nil
+        }
     }
 
     @discardableResult
@@ -102,6 +137,10 @@ public final class GlobalHotKeyService {
     }
 
     private func handleHotKey(id: UInt32) {
+        if id == dynamicEscapeHotKeyID {
+            onDynamicEscapePressed?()
+            return
+        }
         guard let action = GlobalHotKeyAction.allCases.first(where: { $0.numericID == id }) else {
             return
         }
