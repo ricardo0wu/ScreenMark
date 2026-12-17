@@ -75,20 +75,51 @@ public struct KeyCombo: Codable, Equatable, Hashable, Sendable {
         case 27: return "-"
         case 28: return "8"
         case 29: return "0"
+        case 30: return "]"
         case 31: return "O"
         case 32: return "U"
+        case 33: return "["
         case 34: return "I"
         case 35: return "P"
+        case 36: return "↩"
         case 37: return "L"
         case 38: return "J"
+        case 39: return "'"
         case 40: return "K"
+        case 41: return ";"
+        case 42: return "\\"
+        case 43: return ","
         case 44: return "/"
         case 45: return "N"
         case 46: return "M"
+        case 47: return "."
+        case 48: return "⇥"
         case 49: return "Space"
+        case 50: return "`"
         case 51: return "⌫"
         case 53: return "Esc"
+        case 96: return "F5"
+        case 97: return "F6"
+        case 98: return "F7"
+        case 99: return "F3"
+        case 100: return "F8"
+        case 101: return "F9"
+        case 103: return "F11"
+        case 109: return "F10"
+        case 111: return "F12"
+        case 118: return "F4"
+        case 120: return "F2"
+        case 122: return "F1"
         default: return "Key(\(keyCode))"
+        }
+    }
+
+    public static func isFunctionKeyCode(_ keyCode: UInt32) -> Bool {
+        switch keyCode {
+        case 96, 97, 98, 99, 100, 101, 103, 109, 111, 118, 120, 122:
+            return true
+        default:
+            return false
         }
     }
 }

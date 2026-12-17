@@ -505,8 +505,9 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
             if event.modifierFlags.contains(.option)  { mods.insert(.option) }
             if event.modifierFlags.contains(.shift)   { mods.insert(.shift) }
             if event.modifierFlags.contains(.command) { mods.insert(.command) }
-            guard !mods.isEmpty else { return }
-            onRecorded?(KeyCombo(keyCode: UInt32(event.keyCode), modifiers: mods))
+            let code = UInt32(event.keyCode)
+            guard !mods.isEmpty || KeyCombo.isFunctionKeyCode(code) else { return }
+            onRecorded?(KeyCombo(keyCode: code, modifiers: mods))
         }
     }
 }

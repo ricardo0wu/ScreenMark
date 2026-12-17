@@ -348,7 +348,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) {
         overlayManager.commitAllActiveTextFields()
-        guard let screen = overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation) else { return }
+        let liveMouse = Point2D(NSEvent.mouseLocation)
+        guard let screen = overlayManager.screenContaining(globalPoint: liveMouse) else { return }
 
         let shouldSave = saveToDisk || settings.autoSaveSessionScreenshots
         let wasToolbarVisible = (state.isAnnotating || state.isWhiteboardActive) && state.showFloatingToolbar
@@ -388,6 +389,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     public func beginRegionScreenshotToClipboard() {
+        if isRegionCaptureActive {
+            regionCaptureController.cancel(notify: true)
+            return
+        }
         overlayManager.commitAllActiveTextFields()
         let wasAnnotating = state.isAnnotating || state.isWhiteboardActive
         let wasToolbarVisible = wasAnnotating && state.showFloatingToolbar
@@ -546,7 +551,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     private func showStandaloneToast(_ message: String) {
-        let screen = overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation) ?? NSScreen.main
+        let screen = overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)) ?? NSScreen.main
         let view = HStack(spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
                 .foregroundStyle(Color(nsColor: .systemCyan))

@@ -41,8 +41,16 @@ public final class RegionCaptureController {
         }
 
         if let target = keyPanel ?? panels.first {
-            target.makeKey()
+            target.makeKeyAndOrderFront(nil)
             target.makeFirstResponder(target.selectionView)
+            // Re-assert activation & crosshair on next runloop tick so global triggers from other apps
+            // immediately deliver Esc/Space keyboard events and show the crosshair cursor.
+            DispatchQueue.main.async { [weak target] in
+                guard let target, target.isVisible else { return }
+                target.makeKeyAndOrderFront(nil)
+                target.makeFirstResponder(target.selectionView)
+                NSCursor.crosshair.set()
+            }
         }
     }
 

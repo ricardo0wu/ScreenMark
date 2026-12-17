@@ -476,6 +476,10 @@ struct ScreenMarkCoreTests {
         #expect(settings.shortcut(for: .toggleCursorHighlight).displayString == "⌃S")
         #expect(settings.shortcut(for: .toggleSpotlight).displayString == "⌃L")
         #expect(settings.shortcut(for: .toggleZoom).displayString == "⌃Z")
+        #expect(KeyCombo(keyCode: 122, modifiers: [.command]).displayString == "⌘F1")
+        #expect(KeyCombo(keyCode: 122, modifiers: [.shift, .command]).displayString == "⇧⌘F1")
+        #expect(KeyCombo.isFunctionKeyCode(122))
+        #expect(!KeyCombo.isFunctionKeyCode(0))
 
         let encoded = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
