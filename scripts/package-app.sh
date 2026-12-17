@@ -7,6 +7,35 @@ BUNDLE_ID="com.screenmark.app"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
 ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
+INSTALL_TO_APPS=false
+
+for arg in "$@"; do
+  case "$arg" in
+    --install) INSTALL_TO_APPS=true ;;
+  esac
+done
+
+# Resolve persistent signing identity so macOS TCC permissions (Screen Recording / Accessibility)
+# survive rebuilds instead of breaking on every ad-hoc cdhash change.
+resolve_signing_identity() {
+  if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+    echo "$CODESIGN_IDENTITY"
+    return
+  fi
+  if security find-identity -p codesigning 2>/dev/null | grep -q '"ScreenMark Local Dev"'; then
+    echo "ScreenMark Local Dev"
+    return
+  fi
+  local valid_apple_id
+  valid_apple_id="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application:[^"]*\|Apple Development:[^"]*\)".*/\1/p' | head -n 1 || true)"
+  if [[ -n "$valid_apple_id" ]]; then
+    echo "$valid_apple_id"
+    return
+  fi
+  echo "-"
+}
+
+SIGN_IDENTITY="$(resolve_signing_identity)"
 
 cd "$ROOT_DIR"
 
@@ -69,12 +98,22 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "[4/5] Applying ad-hoc codesign..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+echo "[4/5] Applying codesign (identity: ${SIGN_IDENTITY})..."
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
 echo "[5/5] Verifying bundle signature & refreshing macOS icon cache..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+codesign -d -r- "$APP_BUNDLE" 2>&1 || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_BUNDLE" >/dev/null 2>&1 || true
 touch "$APP_BUNDLE"
+
+if [[ "$INSTALL_TO_APPS" == "true" ]]; then
+  echo "Installing to /Applications/${APP_NAME}.app..."
+  rm -rf "/Applications/${APP_NAME}.app"
+  ditto "$APP_BUNDLE" "/Applications/${APP_NAME}.app"
+  codesign --verify --deep --strict "/Applications/${APP_NAME}.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/${APP_NAME}.app" >/dev/null 2>&1 || true
+  touch "/Applications/${APP_NAME}.app"
+fi
 
 echo "Built and verified: $APP_BUNDLE"
