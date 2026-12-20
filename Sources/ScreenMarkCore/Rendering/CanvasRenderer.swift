@@ -1,6 +1,89 @@
 import CoreGraphics
 import CoreText
 import Foundation
+import os
+
+/// Caches pixelated mosaic CGImages by quantized point block size for a given source snapshot
+/// so `draw(_:)` never regenerates full-screen offscreen contexts per frame.
+public final class MosaicPixelCache: @unchecked Sendable {
+    private struct State: @unchecked Sendable {
+        var sourceImage: CGImage?
+        var imagesByBlockKey: [Int: CGImage] = [:]
+        var accessOrder: [Int] = []
+        var generationCount: Int = 0
+    }
+
+    private let lock = OSAllocatedUnfairLock<State>(initialState: State())
+    private let maxEntries: Int
+
+    public init(maxEntries: Int = 8) {
+        self.maxEntries = max(1, maxEntries)
+    }
+
+    public func setSource(_ image: CGImage?) {
+        lock.withLock { state in
+            if state.sourceImage === image { return }
+            state.sourceImage = image
+            state.imagesByBlockKey.removeAll()
+            state.accessOrder.removeAll()
+        }
+    }
+
+    public var hasSource: Bool {
+        lock.withLock { $0.sourceImage != nil }
+    }
+
+    /// Number of offscreen pixelation passes performed by this cache (useful for performance tests).
+    public var generationCount: Int {
+        lock.withLock { $0.generationCount }
+    }
+
+    public func prewarm(pixelSize: Double, canvasWidth: CGFloat) {
+        _ = pixelatedImage(forPixelSize: pixelSize, canvasWidth: canvasWidth)
+    }
+
+    public func pixelatedImage(forPixelSize pixelSize: Double, canvasWidth: CGFloat) -> CGImage? {
+        guard canvasWidth > 0 else { return nil }
+        let cellPt = max(6.0, CGFloat(pixelSize))
+        let cacheKey = max(4, Int(round(cellPt)))
+
+        let lookup: (cached: CGImage?, source: CGImage?) = lock.withLock { state in
+            if let existing = state.imagesByBlockKey[cacheKey] {
+                if let idx = state.accessOrder.firstIndex(of: cacheKey) {
+                    state.accessOrder.remove(at: idx)
+                    state.accessOrder.append(cacheKey)
+                }
+                return (existing, nil)
+            }
+            return (nil, state.sourceImage)
+        }
+
+        if let cached = lookup.cached {
+            return cached
+        }
+        guard let source = lookup.source else { return nil }
+
+        let backingScale = max(1.0, CGFloat(source.width) / canvasWidth)
+        guard let generated = CanvasRenderer.makePixelatedImage(from: source, blockSizePx: cellPt * backingScale) else {
+            return nil
+        }
+
+        return lock.withLock { state in
+            guard state.sourceImage === source else { return generated }
+            if let existing = state.imagesByBlockKey[cacheKey] {
+                return existing
+            }
+            state.imagesByBlockKey[cacheKey] = generated
+            state.accessOrder.append(cacheKey)
+            state.generationCount += 1
+            while state.accessOrder.count > maxEntries {
+                let evicted = state.accessOrder.removeFirst()
+                state.imagesByBlockKey.removeValue(forKey: evicted)
+            }
+            return generated
+        }
+    }
+}
 
 public struct CursorEffectsRenderInput: Sendable {
     public var cursorPointInView: Point2D?
@@ -103,6 +186,7 @@ public enum CanvasRenderer {
         hiddenItemID: UUID? = nil,
         mosaicSourceImage: CGImage? = nil,
         precomputedMosaicImages: [Int: CGImage] = [:],
+        mosaicCache: MosaicPixelCache? = nil,
         canvasBounds: CGRect = .zero
     ) {
         for item in items {
@@ -161,6 +245,7 @@ public enum CanvasRenderer {
                 settings: settings,
                 mosaicSourceImage: mosaicSourceImage,
                 precomputedMosaicImages: precomputedMosaicImages,
+                mosaicCache: mosaicCache,
                 canvasBounds: canvasBounds,
                 in: ctx
             )
@@ -177,6 +262,7 @@ public enum CanvasRenderer {
                 settings: settings,
                 mosaicSourceImage: mosaicSourceImage,
                 precomputedMosaicImages: precomputedMosaicImages,
+                mosaicCache: mosaicCache,
                 canvasBounds: canvasBounds,
                 in: ctx
             )
@@ -264,6 +350,7 @@ public enum CanvasRenderer {
         pixelSize: Double,
         mosaicSourceImage: CGImage?,
         precomputedMosaicImages: [Int: CGImage],
+        mosaicCache: MosaicPixelCache?,
         canvasBounds: CGRect,
         in ctx: CGContext
     ) {
@@ -275,6 +362,10 @@ public enum CanvasRenderer {
         let cacheKey = max(4, Int(round(cellPt)))
         let pixelated: CGImage? = {
             if let cached = precomputedMosaicImages[cacheKey] {
+                return cached
+            }
+            if let mosaicCache,
+               let cached = mosaicCache.pixelatedImage(forPixelSize: Double(cellPt), canvasWidth: canvasBounds.width) {
                 return cached
             }
             if let source = mosaicSourceImage, canvasBounds.width > 0 {
@@ -325,6 +416,7 @@ public enum CanvasRenderer {
         settings: AppSettings,
         mosaicSourceImage: CGImage? = nil,
         precomputedMosaicImages: [Int: CGImage] = [:],
+        mosaicCache: MosaicPixelCache? = nil,
         canvasBounds: CGRect = .zero,
         in ctx: CGContext
     ) {
@@ -415,6 +507,7 @@ public enum CanvasRenderer {
                 pixelSize: pixelSize,
                 mosaicSourceImage: mosaicSourceImage,
                 precomputedMosaicImages: precomputedMosaicImages,
+                mosaicCache: mosaicCache,
                 canvasBounds: canvasBounds,
                 in: ctx
             )
@@ -430,6 +523,7 @@ public enum CanvasRenderer {
                 pixelSize: pixelSize,
                 mosaicSourceImage: mosaicSourceImage,
                 precomputedMosaicImages: precomputedMosaicImages,
+                mosaicCache: mosaicCache,
                 canvasBounds: canvasBounds,
                 in: ctx
             )
@@ -494,7 +588,7 @@ public enum CanvasRenderer {
             color: RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.45).cgColor
         )
 
-        let font = CTFontCreateWithName("SFProDisplay-Semibold" as CFString, CGFloat(fontSize), nil)
+        let font = GeometryEngine.systemSemiboldFont(ofSize: CGFloat(fontSize))
         let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
         let lineHeight = fontSize * 1.28
 
@@ -946,7 +1040,7 @@ public enum CanvasRenderer {
 
             // Centered top instruction pill
             let hint = L10n.string("canvas.region_capture_hint")
-            let hintFont = CTFontCreateWithName("SFProDisplay-Semibold" as CFString, 13, nil)
+            let hintFont = GeometryEngine.systemSemiboldFont(ofSize: 13)
             let hintAttrs: [CFString: Any] = [kCTFontAttributeName: hintFont]
             let hintAttr = CFAttributedStringCreate(nil, hint as CFString, hintAttrs as CFDictionary)!
             let hintLine = CTLineCreateWithAttributedString(hintAttr)

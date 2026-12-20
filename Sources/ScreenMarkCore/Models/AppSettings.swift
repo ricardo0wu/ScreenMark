@@ -288,6 +288,19 @@ public struct AppSettings: Codable, Equatable, Sendable {
         shortcuts[action] ?? action.defaultCombo
     }
 
+    /// Returns another global action that already uses `combo`, if any.
+    public func conflictingAction(
+        for combo: KeyCombo,
+        excluding action: GlobalHotKeyAction
+    ) -> GlobalHotKeyAction? {
+        for candidate in GlobalHotKeyAction.allCases where candidate != action {
+            if shortcut(for: candidate) == combo {
+                return candidate
+            }
+        }
+        return nil
+    }
+
     /// Adjusts stroke width, highlighter width, and linked text font size together so toolbar `-`/`+`,
     /// `[`/`]`, and `⌃-`/`⌃=` control thickness consistently across every drawing tool.
     public mutating func adjustStrokeAndTextSize(stepDelta: Double) {

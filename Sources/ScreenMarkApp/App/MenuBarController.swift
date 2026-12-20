@@ -4,7 +4,7 @@ import Foundation
 import ScreenMarkCore
 
 @MainActor
-public final class MenuBarController: NSObject {
+public final class MenuBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
     private let controller: AppController
     private let menu = NSMenu()
@@ -15,39 +15,32 @@ public final class MenuBarController: NSObject {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
 
+        menu.delegate = self
         updateStatusIcon()
-        rebuildMenu()
         statusItem.menu = menu
 
         controller.$state
+            .map { $0.isAnnotating || $0.anyCursorEffectActive }
+            .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateStatusIcon()
-                self?.rebuildMenu()
             }
             .store(in: &cancellables)
 
         controller.$settings
+            .map(\.language)
+            .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.updateStatusIcon()
-                self?.rebuildMenu()
             }
             .store(in: &cancellables)
+    }
 
-        controller.$pinnedScreenshotCount
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.rebuildMenu()
-            }
-            .store(in: &cancellables)
-
-        controller.$closedPinnedScreenshotCount
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.rebuildMenu()
-            }
-            .store(in: &cancellables)
+    public func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        rebuildMenu()
     }
 
     public func updateStatusIcon() {

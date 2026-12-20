@@ -1,14 +1,22 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import QuartzCore
 import ScreenMarkCore
 
 private struct ClosedPinnedEntry {
-    let cgImage: CGImage
     let pngData: Data
     let frame: NSRect
     let alphaValue: CGFloat
+
+    func decodeCGImage() -> CGImage? {
+        guard !pngData.isEmpty,
+              let source = CGImageSourceCreateWithData(pngData as CFData, nil) else {
+            return nil
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
 }
 
 @MainActor
@@ -50,15 +58,19 @@ public final class PinnedScreenshotManager {
 
     @discardableResult
     public func restoreLastClosed(onStatusMessage: @escaping @MainActor (String) -> Void) -> Bool {
-        guard let entry = closedHistory.popLast() else { return false }
-        pin(
-            cgImage: entry.cgImage,
-            pngData: entry.pngData,
-            atScreenRect: entry.frame,
-            alphaValue: entry.alphaValue,
-            onStatusMessage: onStatusMessage
-        )
-        return true
+        while let entry = closedHistory.popLast() {
+            guard let cgImage = entry.decodeCGImage() else { continue }
+            pin(
+                cgImage: cgImage,
+                pngData: entry.pngData,
+                atScreenRect: entry.frame,
+                alphaValue: entry.alphaValue,
+                onStatusMessage: onStatusMessage
+            )
+            return true
+        }
+        notifyChanged()
+        return false
     }
 
     public func refreshLocalization() {
@@ -71,12 +83,14 @@ public final class PinnedScreenshotManager {
         let copy = panels
         panels.removeAll()
         for panel in copy {
-            closedHistory.append(ClosedPinnedEntry(
-                cgImage: panel.pinnedView.cgImage,
-                pngData: panel.pinnedView.pngData,
-                frame: panel.frame,
-                alphaValue: panel.alphaValue
-            ))
+            panel.pinnedView.cancelPendingTasks()
+            if !panel.pinnedView.pngData.isEmpty {
+                closedHistory.append(ClosedPinnedEntry(
+                    pngData: panel.pinnedView.pngData,
+                    frame: panel.frame,
+                    alphaValue: panel.alphaValue
+                ))
+            }
             panel.orderOut(nil)
         }
         trimHistory()
@@ -84,13 +98,15 @@ public final class PinnedScreenshotManager {
     }
 
     private func recordAndRemove(_ panel: PinnedScreenshotPanel) {
-        closedHistory.append(ClosedPinnedEntry(
-            cgImage: panel.pinnedView.cgImage,
-            pngData: panel.pinnedView.pngData,
-            frame: panel.frame,
-            alphaValue: panel.alphaValue
-        ))
-        trimHistory()
+        panel.pinnedView.cancelPendingTasks()
+        if !panel.pinnedView.pngData.isEmpty {
+            closedHistory.append(ClosedPinnedEntry(
+                pngData: panel.pinnedView.pngData,
+                frame: panel.frame,
+                alphaValue: panel.alphaValue
+            ))
+            trimHistory()
+        }
         panels.removeAll { $0 === panel }
         notifyChanged()
 
@@ -408,9 +424,9 @@ public final class PinnedScreenshotContentView: NSView {
     private var saveButton: NSButton?
     private var closeButton: NSButton?
     private let scaleLabel = NSTextField(labelWithString: "")
-    private var scaleFadeTask: Task<Void, Never>?
-    private var copyResetTask: Task<Void, Never>?
-    private var liftTask: Task<Void, Never>?
+    private nonisolated(unsafe) var scaleFadeTask: Task<Void, Never>?
+    private nonisolated(unsafe) var copyResetTask: Task<Void, Never>?
+    private nonisolated(unsafe) var liftTask: Task<Void, Never>?
 
     public init(
         frame: NSRect,
@@ -432,6 +448,28 @@ public final class PinnedScreenshotContentView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) not supported")
+    }
+
+    deinit {
+        scaleFadeTask?.cancel()
+        copyResetTask?.cancel()
+        liftTask?.cancel()
+    }
+
+    public func cancelPendingTasks() {
+        scaleFadeTask?.cancel()
+        scaleFadeTask = nil
+        copyResetTask?.cancel()
+        copyResetTask = nil
+        liftTask?.cancel()
+        liftTask = nil
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            cancelPendingTasks()
+        }
     }
 
     public override var acceptsFirstResponder: Bool { true }
@@ -666,15 +704,7 @@ public final class PinnedScreenshotContentView: NSView {
     // MARK: - Actions
 
     @objc private func copyToClipboard() {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        let item = NSPasteboardItem()
-        item.setData(pngData, forType: .png)
-        let bitmap = NSBitmapImageRep(cgImage: cgImage)
-        if let tiff = bitmap.tiffRepresentation {
-            item.setData(tiff, forType: .tiff)
-        }
-        pasteboard.writeObjects([item])
+        ScreenshotService.shared.writeToClipboard(pngData: pngData, cgImage: cgImage)
         flashCopyCheckmark()
         onStatusMessage(L10n.string("pin.status.copied"))
     }

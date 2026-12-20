@@ -8,16 +8,70 @@ BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
 ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
 INSTALL_TO_APPS=false
+FORCE_AD_HOC=false
+APP_VERSION=""
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
 
-for arg in "$@"; do
-  case "$arg" in
-    --install) INSTALL_TO_APPS=true ;;
+if [[ -f "$ROOT_DIR/VERSION" ]]; then
+  APP_VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
+fi
+if [[ -z "$APP_VERSION" ]]; then
+  APP_VERSION="1.0.0"
+fi
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --install)
+      INSTALL_TO_APPS=true
+      shift
+      ;;
+    --ad-hoc)
+      FORCE_AD_HOC=true
+      shift
+      ;;
+    --version)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --version requires a value" >&2
+        exit 1
+      fi
+      APP_VERSION="$2"
+      shift 2
+      ;;
+    --version=*)
+      APP_VERSION="${1#*=}"
+      shift
+      ;;
+    --build)
+      if [[ $# -lt 2 ]]; then
+        echo "Error: --build requires a value" >&2
+        exit 1
+      fi
+      BUILD_NUMBER="$2"
+      shift 2
+      ;;
+    --build=*)
+      BUILD_NUMBER="${1#*=}"
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--install] [--ad-hoc] [--version <ver>] [--build <num>]"
+      exit 0
+      ;;
+    *)
+      echo "Error: Unknown argument: $1" >&2
+      echo "Usage: $0 [--install] [--ad-hoc] [--version <ver>] [--build <num>]" >&2
+      exit 1
+      ;;
   esac
 done
 
 # Resolve persistent signing identity so macOS TCC permissions (Screen Recording / Accessibility)
 # survive rebuilds instead of breaking on every ad-hoc cdhash change.
 resolve_signing_identity() {
+  if [[ "$FORCE_AD_HOC" == "true" ]]; then
+    echo "-"
+    return
+  fi
   if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
     echo "$CODESIGN_IDENTITY"
     return
@@ -110,9 +164,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

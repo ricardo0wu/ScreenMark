@@ -17,8 +17,15 @@ public final class RegionCaptureController {
     private var isActive = false
     private var onAction: ((RegionCaptureAction) -> Void)?
     private var onCancelled: (() -> Void)?
+    private nonisolated(unsafe) var screenParametersObserver: NSObjectProtocol?
 
     public init() {}
+
+    deinit {
+        if let observer = screenParametersObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     public func begin(
         snapshots: [CGDirectDisplayID: CGImage],
@@ -30,6 +37,17 @@ public final class RegionCaptureController {
         self.onAction = onAction
         self.onCancelled = onCancelled
         self.isActive = true
+
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isActive else { return }
+                self.cancel(notify: true)
+            }
+        }
 
         NSApp.activate(ignoringOtherApps: true)
         NSCursor.crosshair.set()
@@ -73,6 +91,7 @@ public final class RegionCaptureController {
     }
 
     public func cancel(notify: Bool = true) {
+        removeScreenParametersObserver()
         guard isActive || !panels.isEmpty else { return }
         isActive = false
         for panel in panels {
@@ -89,6 +108,13 @@ public final class RegionCaptureController {
         }
     }
 
+    private func removeScreenParametersObserver() {
+        if let observer = screenParametersObserver {
+            NotificationCenter.default.removeObserver(observer)
+            screenParametersObserver = nil
+        }
+    }
+
     private func clearSelectionOnOtherScreens(except displayID: CGDirectDisplayID) {
         for panel in panels where panel.displayID != displayID {
             panel.selectionView.resetSelection()
@@ -96,6 +122,7 @@ public final class RegionCaptureController {
     }
 
     private func complete(action: RegionCaptureAction) {
+        removeScreenParametersObserver()
         guard isActive else { return }
         isActive = false
         for panel in panels {
@@ -517,7 +544,7 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
 
     private var document = AnnotationDocument()
     private var draftItem: AnnotationItem?
-    private var pixelatedCache: [Int: CGImage] = [:]
+    private let mosaicCache = MosaicPixelCache()
 
     private let toolbarModel: RegionToolbarModel
     private var toolbarHostingView: NSHostingView<RegionCaptureToolbarView>!
@@ -549,10 +576,8 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
 
         // Precompute default medium mosaic image once for instant 60fps painting
-        let backingScale = max(1.0, CGFloat(snapshot.width) / max(1.0, frame.width))
-        if let pre = CanvasRenderer.makePixelatedImage(from: snapshot, blockSizePx: 12.0 * backingScale) {
-            pixelatedCache[12] = pre
-        }
+        mosaicCache.setSource(snapshot)
+        mosaicCache.prewarm(pixelSize: 12.0, canvasWidth: max(1.0, frame.width))
 
         let toolbarView = RegionCaptureToolbarView(
             model: toolbarModel,
@@ -607,12 +632,7 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
     }
 
     private func ensurePixelatedCache(pixelSize: Double) {
-        let key = max(4, Int(round(pixelSize)))
-        guard pixelatedCache[key] == nil else { return }
-        let backingScale = max(1.0, CGFloat(snapshot.width) / max(1.0, bounds.width))
-        if let img = CanvasRenderer.makePixelatedImage(from: snapshot, blockSizePx: CGFloat(key) * backingScale) {
-            pixelatedCache[key] = img
-        }
+        mosaicCache.prewarm(pixelSize: pixelSize, canvasWidth: max(1.0, bounds.width))
     }
 
     private func undoRegionAnnotation() {
@@ -777,7 +797,7 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
                 settings: settings,
                 now: Date().timeIntervalSinceReferenceDate,
                 mosaicSourceImage: snapshot,
-                precomputedMosaicImages: pixelatedCache,
+                mosaicCache: mosaicCache,
                 canvasBounds: bounds
             )
             ctx.restoreGState()
@@ -804,9 +824,11 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
             return
         }
 
-        // If an inline text field is open and user clicked outside it, commit it first
+        // If an inline text field is open and user clicked outside it, commit it and return immediately
         if let container = activeTextContainer, !container.frame.contains(pt.cgPoint) {
             commitActiveTextIfNeeded()
+            window?.makeFirstResponder(self)
+            return
         }
 
         window?.makeFirstResponder(self)

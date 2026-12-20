@@ -380,9 +380,30 @@ private struct WhiteboardSettingsTab: View {
 private struct ShortcutsSettingsTab: View {
     @ObservedObject var controller: AppController
     @State private var recordingAction: GlobalHotKeyAction?
+    @State private var conflictMessage: String?
 
     var body: some View {
         Form {
+            if let conflictMessage {
+                Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(conflictMessage)
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Button {
+                            self.conflictMessage = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
             Section(L10n.string("prefs.shortcuts.section_global")) {
                 ForEach(GlobalHotKeyAction.allCases) { action in
                     HStack {
@@ -399,10 +420,23 @@ private struct ShortcutsSettingsTab: View {
                         ShortcutRecorderButton(
                             combo: controller.settings.shortcut(for: action),
                             isRecording: recordingAction == action,
-                            onStartRecording: { recordingAction = action },
+                            onStartRecording: {
+                                conflictMessage = nil
+                                recordingAction = action
+                            },
                             onRecorded: { newCombo in
-                                controller.settings.shortcuts[action] = newCombo
-                                recordingAction = nil
+                                if let conflicting = controller.settings.conflictingAction(for: newCombo, excluding: action) {
+                                    conflictMessage = L10n.format(
+                                        "prefs.shortcuts.duplicate_conflict",
+                                        newCombo.displayString,
+                                        conflicting.displayName
+                                    )
+                                    recordingAction = nil
+                                } else {
+                                    conflictMessage = nil
+                                    controller.settings.shortcuts[action] = newCombo
+                                    recordingAction = nil
+                                }
                             },
                             onCancel: { recordingAction = nil }
                         )
@@ -417,12 +451,27 @@ private struct ShortcutsSettingsTab: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button(L10n.string("prefs.shortcuts.reset_defaults")) {
+                        conflictMessage = nil
+                        recordingAction = nil
                         controller.resetShortcutsToDefaults()
                     }
                 }
             }
         }
         .formStyle(.grouped)
+        .onChange(of: recordingAction) { oldValue, newValue in
+            if oldValue == nil && newValue != nil {
+                controller.suspendGlobalHotKeys()
+            } else if oldValue != nil && newValue == nil {
+                controller.resumeGlobalHotKeys()
+            }
+        }
+        .onDisappear {
+            if recordingAction != nil {
+                recordingAction = nil
+                controller.resumeGlobalHotKeys()
+            }
+        }
     }
 }
 
@@ -491,12 +540,14 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> KeyCaptureNSView {
         let v = KeyCaptureNSView()
+        v.isRecordingActive = isActive
         v.onRecorded = onRecorded
         v.onCancel = onCancel
         return v
     }
 
     func updateNSView(_ nsView: KeyCaptureNSView, context: Context) {
+        nsView.isRecordingActive = isActive
         nsView.onRecorded = onRecorded
         nsView.onCancel = onCancel
         if isActive {
@@ -505,13 +556,26 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
     }
 
     final class KeyCaptureNSView: NSView {
+        var isRecordingActive: Bool = false
         var onRecorded: ((KeyCombo) -> Void)?
         var onCancel: (() -> Void)?
 
         override var acceptsFirstResponder: Bool { true }
 
+        override func resignFirstResponder() -> Bool {
+            if isRecordingActive {
+                isRecordingActive = false
+                DispatchQueue.main.async { [weak self] in
+                    self?.onCancel?()
+                }
+            }
+            return super.resignFirstResponder()
+        }
+
         override func keyDown(with event: NSEvent) {
+            guard isRecordingActive else { return }
             if event.keyCode == 53 { // Esc 取消录制
+                isRecordingActive = false
                 onCancel?()
                 return
             }
@@ -522,6 +586,7 @@ private struct ShortcutKeyCaptureRepresentable: NSViewRepresentable {
             if event.modifierFlags.contains(.command) { mods.insert(.command) }
             let code = UInt32(event.keyCode)
             guard !mods.isEmpty || KeyCombo.isFunctionKeyCode(code) else { return }
+            isRecordingActive = false
             onRecorded?(KeyCombo(keyCode: code, modifiers: mods))
         }
     }

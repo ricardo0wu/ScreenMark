@@ -91,17 +91,15 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var activeTextFontSize: Double = 28.0
     private var editingExistingItem: AnnotationItem?
     private var trackingAreaRef: NSTrackingArea?
+    private nonisolated(unsafe) var resignKeyObserver: NSObjectProtocol?
     private var liveMosaicSourceImage: CGImage?
-    private var liveMosaicCache: [Int: CGImage] = [:]
+    private let liveMosaicCache = MosaicPixelCache()
 
     public func setLiveMosaicSourceImage(_ image: CGImage?) {
         liveMosaicSourceImage = image
-        liveMosaicCache.removeAll()
-        if let image {
-            let backingScale = max(1.0, CGFloat(image.width) / max(1.0, bounds.width))
-            if let pre = CanvasRenderer.makePixelatedImage(from: image, blockSizePx: 12.0 * backingScale) {
-                liveMosaicCache[12] = pre
-            }
+        liveMosaicCache.setSource(image)
+        if image != nil, bounds.width > 0 {
+            liveMosaicCache.prewarm(pixelSize: 12.0, canvasWidth: bounds.width)
         }
         needsDisplay = true
     }
@@ -116,8 +114,69 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         super.init(coder: coder)
     }
 
+    deinit {
+        if let observer = resignKeyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
     public override var acceptsFirstResponder: Bool { true }
     public override var isOpaque: Bool { false }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let observer = resignKeyObserver {
+            NotificationCenter.default.removeObserver(observer)
+            resignKeyObserver = nil
+        }
+        if let win = window {
+            resignKeyObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: win,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.resetTransientInteractionState()
+                }
+            }
+        }
+    }
+
+    public override func resignFirstResponder() -> Bool {
+        resetTransientInteractionState()
+        return super.resignFirstResponder()
+    }
+
+    /// Resets held-modifier, drag, marquee, and draft state whenever focus or key status is lost
+    /// so keys like Space can never become stuck after app switching or system alerts.
+    public func resetTransientInteractionState() {
+        let hadTransientState =
+            isSpaceHeld ||
+            draftItem != nil ||
+            dragStartPoint != nil ||
+            !dragCurrentPoints.isEmpty ||
+            isCommandSelecting ||
+            selectionRect != nil ||
+            draggingOriginalItem != nil ||
+            draggingHasMoved
+
+        isSpaceHeld = false
+        draftItem = nil
+        dragStartPoint = nil
+        dragCurrentPoints.removeAll()
+        isCommandSelecting = false
+        selectionRect = nil
+        draggingOriginalItem = nil
+        draggingStartPoint = nil
+        draggingDelta = Point2D(x: 0, y: 0)
+        draggingHasMoved = false
+        dragStartedFromTextTool = false
+
+        if hadTransientState {
+            applyToolCursor()
+            needsDisplay = true
+        }
+    }
 
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -225,7 +284,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             isDeleteBadgeHovered: isDeleteBadgeHovered,
             hiddenItemID: hiddenID,
             mosaicSourceImage: state.isWhiteboardActive ? nil : liveMosaicSourceImage,
-            precomputedMosaicImages: state.isWhiteboardActive ? [:] : liveMosaicCache,
+            mosaicCache: state.isWhiteboardActive ? nil : liveMosaicCache,
             canvasBounds: bounds
         )
     }
@@ -651,12 +710,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
         case .mosaic:
             let pixelSize = max(8.0, min(22.0, round(settings.strokeWidth * 2.2)))
-            let key = Int(pixelSize)
-            if liveMosaicCache[key] == nil, let src = liveMosaicSourceImage, bounds.width > 0 {
-                let backingScale = max(1.0, CGFloat(src.width) / bounds.width)
-                if let pre = CanvasRenderer.makePixelatedImage(from: src, blockSizePx: CGFloat(key) * backingScale) {
-                    liveMosaicCache[key] = pre
-                }
+            if bounds.width > 0 {
+                liveMosaicCache.prewarm(pixelSize: pixelSize, canvasWidth: bounds.width)
             }
             if option {
                 let rect = shift ? GeometryEngine.constrainedSquareRect(from: start, to: current) : Rect2D(from: start, to: current)

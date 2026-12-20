@@ -34,6 +34,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    public func applicationWillTerminate(_ notification: Notification) {
+        controller?.flushSettingsSave()
+    }
+
     private func runSelfCheckUI(controller: AppController, outputDir: String) {
         let dirURL = URL(fileURLWithPath: outputDir, isDirectory: true)
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)

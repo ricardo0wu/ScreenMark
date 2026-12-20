@@ -311,6 +311,7 @@
 
 "prefs.shortcuts.section_global" = "全局快捷键（点击右侧按钮直接录制）";
 "prefs.shortcuts.conflict_badge" = "已被占用，请点击改键";
+"prefs.shortcuts.duplicate_conflict" = "%@ 已被「%@」占用，请换用其他组合键。";
 "prefs.shortcuts.inline_hint" = "画屏中单键：V 移动 · F/H/L/A/R/C/M/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板";
 "prefs.shortcuts.reset_defaults" = "恢复默认快捷键";
 "prefs.shortcuts.press_keys" = "请按下组合键…";

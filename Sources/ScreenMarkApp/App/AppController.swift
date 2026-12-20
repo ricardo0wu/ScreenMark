@@ -9,17 +9,8 @@ import UniformTypeIdentifiers
 public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     @Published public var settings: AppSettings {
         didSet {
-            if L10n.language != settings.language {
-                L10n.language = settings.language
-                preferencesWindow?.title = L10n.string("preferences.window.title")
-                ocrResultController.refreshLocalization()
-                pinnedScreenshotManager.refreshLocalization()
-                overlayManager.refreshAnnotationCanvases()
-            }
-            settings.save()
-            hotKeyConflicts = hotKeyService.registerAll(from: settings)
-            PermissionsService.shared.setLaunchAtLogin(settings.launchAtLogin)
-            syncAllOverlays()
+            guard oldValue != settings else { return }
+            handleSettingsChanged(from: oldValue, to: settings)
         }
     }
 
@@ -54,6 +45,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private nonisolated(unsafe) var preferencesWindowObservers: [NSObjectProtocol] = []
     private nonisolated(unsafe) var animationTimer: Timer?
     private nonisolated(unsafe) var bannerClearTask: Task<Void, Never>?
+    private nonisolated(unsafe) var settingsSaveTask: Task<Void, Never>?
+    private var hasUnsavedSettingsChanges: Bool = false
 
     public var currentSettings: AppSettings { settings }
     public var currentState: PresentationCoordinatorState { state }
@@ -76,14 +69,113 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             self?.closedPinnedScreenshotCount = closedCount
         }
         hotKeyConflicts = hotKeyService.registerAll(from: settings)
+        updateMouseTrackingAndMonitors()
     }
 
     deinit {
         animationTimer?.invalidate()
         bannerClearTask?.cancel()
+        settingsSaveTask?.cancel()
         for observer in preferencesWindowObservers {
             NotificationCenter.default.removeObserver(observer)
         }
+    }
+
+    public func flushSettingsSave() {
+        settingsSaveTask?.cancel()
+        settingsSaveTask = nil
+        if hasUnsavedSettingsChanges {
+            hasUnsavedSettingsChanges = false
+            settings.save()
+        }
+    }
+
+    private func scheduleSettingsSave() {
+        hasUnsavedSettingsChanges = true
+        settingsSaveTask?.cancel()
+        settingsSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.flushSettingsSave()
+        }
+    }
+
+    private func handleSettingsChanged(from old: AppSettings, to new: AppSettings) {
+        scheduleSettingsSave()
+
+        if old.language != new.language {
+            L10n.language = new.language
+            preferencesWindow?.title = L10n.string("preferences.window.title")
+            ocrResultController.refreshLocalization()
+            pinnedScreenshotManager.refreshLocalization()
+            overlayManager.refreshAnnotationCanvases()
+        }
+
+        if old.shortcuts != new.shortcuts {
+            hotKeyConflicts = hotKeyService.registerAll(from: new)
+        }
+
+        if old.launchAtLogin != new.launchAtLogin {
+            PermissionsService.shared.setLaunchAtLogin(new.launchAtLogin)
+        }
+
+        let monitorsChanged =
+            old.passThroughModifier != new.passThroughModifier ||
+            old.cursorClickAnimationEnabled != new.cursorClickAnimationEnabled ||
+            old.cursorTriggerMode != new.cursorTriggerMode
+        if monitorsChanged {
+            if new.passThroughModifier == .disabled && state.isTemporaryPassThroughHeld {
+                state.isTemporaryPassThroughHeld = false
+            }
+            updateMouseTrackingAndMonitors()
+        }
+
+        let annotationAppearanceChanged =
+            old.whiteboardTheme != new.whiteboardTheme ||
+            old.whiteboardCustomColor != new.whiteboardCustomColor ||
+            old.whiteboardOpacity != new.whiteboardOpacity ||
+            old.whiteboardPattern != new.whiteboardPattern ||
+            old.shapeFillOpacity != new.shapeFillOpacity ||
+            old.highlighterOpacity != new.highlighterOpacity ||
+            old.autoEraseEnabled != new.autoEraseEnabled ||
+            old.autoEraseDelaySeconds != new.autoEraseDelaySeconds
+        if annotationAppearanceChanged && (state.isAnnotating || state.isWhiteboardActive || !state.screenDocument.isEmpty) {
+            overlayManager.refreshAnnotationCanvases()
+        }
+
+        let cursorAppearanceChanged =
+            old.cursorShape != new.cursorShape ||
+            old.cursorColor != new.cursorColor ||
+            old.cursorBorderColor != new.cursorBorderColor ||
+            old.cursorSize != new.cursorSize ||
+            old.cursorOpacity != new.cursorOpacity ||
+            old.cursorBorderWidth != new.cursorBorderWidth ||
+            old.cursorTriggerMode != new.cursorTriggerMode ||
+            old.cursorClickAnimationEnabled != new.cursorClickAnimationEnabled ||
+            old.cursorIdleFadeDelay != new.cursorIdleFadeDelay ||
+            old.spotlightShape != new.spotlightShape ||
+            old.spotlightRadius != new.spotlightRadius ||
+            old.spotlightDimOpacity != new.spotlightDimOpacity ||
+            old.spotlightFeather != new.spotlightFeather ||
+            old.zoomLevel != new.zoomLevel ||
+            old.zoomLensSize != new.zoomLensSize ||
+            old.zoomShape != new.zoomShape ||
+            old.zoomShowCrosshair != new.zoomShowCrosshair
+        if cursorAppearanceChanged && state.anyCursorEffectActive {
+            pushCursorEffectsFrame(
+                globalCursor: mouseTracker.currentGlobalLocation,
+                now: Date().timeIntervalSinceReferenceDate,
+                forceRedraw: true
+            )
+        }
+    }
+
+    public func suspendGlobalHotKeys() {
+        hotKeyService.suspend()
+    }
+
+    public func resumeGlobalHotKeys() {
+        hotKeyConflicts = hotKeyService.resume()
     }
 
     private func bindServices() {
@@ -175,7 +267,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         pushCursorEffectsFrame(globalCursor: globalCursor, now: now)
     }
 
-    private func pushCursorEffectsFrame(globalCursor: Point2D, now: TimeInterval) {
+    private func pushCursorEffectsFrame(globalCursor: Point2D, now: TimeInterval, forceRedraw: Bool = false) {
         let alpha = mouseTracker.cursorHighlightAlpha(settings: settings, now: now)
         overlayManager.updateCursorEffects(
             state: state,
@@ -184,7 +276,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             highlightAlpha: alpha,
             ripples: mouseTracker.activeRipples,
             magnifierImage: magnifierCapture.latestImage,
-            now: now
+            now: now,
+            forceRedraw: forceRedraw
         )
     }
 
@@ -239,12 +332,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func toggleCursorHighlight() {
         state.isCursorHighlightActive.toggle()
-        updateMouseTrackingFrequency()
+        updateMouseTrackingAndMonitors()
     }
 
     public func toggleSpotlight() {
         state.isSpotlightActive.toggle()
-        updateMouseTrackingFrequency()
+        updateMouseTrackingAndMonitors()
     }
 
     public func toggleZoom() {
@@ -257,7 +350,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if !turningOn {
             magnifierCapture.reset()
         }
-        updateMouseTrackingFrequency()
+        updateMouseTrackingAndMonitors()
     }
 
     public func toggleWhiteboard() {
@@ -327,7 +420,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     private func restorePreviousAppFocus() {
-        previousFrontmostApp?.activate(options: [])
+        guard let app = previousFrontmostApp, !app.isTerminated else { return }
+        app.activate()
     }
 
     public func adjustEffectSize(delta: Double) {
@@ -336,7 +430,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         state.adjustEffectSize(delta: delta, settings: &updated)
         settings = updated
         if affectsAnnotationSize {
-            overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: true, updateColor: false)
+            overlayManager.syncActiveEditorsAndSelection(
+                settings: settings,
+                colorStyle: .solid(settings.activeSolidColor),
+                updateSize: true,
+                updateColor: false
+            )
         }
     }
 
@@ -359,6 +458,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if let n = shortcutsPanel?.windowNumber { nums.insert(n) }
         if let n = toastPanel?.windowNumber { nums.insert(n) }
         if let n = preferencesWindow?.windowNumber { nums.insert(n) }
+        if let n = ocrResultController.windowNumber { nums.insert(n) }
         return nums
     }
 
@@ -434,34 +534,32 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             }
             guard let self, self.isRegionCaptureActive else { return }
 
-            var snapshots: [CGDirectDisplayID: CGImage] = [:]
+            let snapshots: [CGDirectDisplayID: CGImage]
             var firstError: Error?
-            for screen in screens {
-                do {
-                    let img = try await ScreenshotService.shared.captureDisplaySnapshot(
-                        for: screen,
-                        document: snapshotDoc,
-                        isWhiteboard: snapshotWhiteboard,
-                        settings: snapshotSettings,
-                        excludedWindowNumbers: excludedNums
-                    )
-                    snapshots[screen.displayID] = img
-                } catch {
-                    if firstError == nil { firstError = error }
-                }
+            do {
+                snapshots = try await ScreenshotService.shared.captureDisplaySnapshots(
+                    for: screens,
+                    document: snapshotDoc,
+                    isWhiteboard: snapshotWhiteboard,
+                    settings: snapshotSettings,
+                    excludedWindowNumbers: excludedNums
+                )
+            } catch {
+                snapshots = [:]
+                firstError = error
             }
 
             guard self.isRegionCaptureActive else { return }
             guard !snapshots.isEmpty else {
                 self.isRegionCaptureActive = false
                 self.syncDynamicEscapeHotKey()
-                if wasToolbarVisible {
-                    self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
-                }
-                if wasShortcutsVisible {
-                    self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
-                }
-                if !wasAnnotating { self.restorePreviousAppFocus() }
+                let currentScreen = self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation))
+                self.restoreOverlaysAfterRegionCapture(
+                    wasAnnotating: wasAnnotating,
+                    wasToolbarVisible: wasToolbarVisible,
+                    wasShortcutsVisible: wasShortcutsVisible,
+                    screen: currentScreen
+                )
                 let msg = firstError?.localizedDescription ?? L10n.string("banner.region_capture_unavailable")
                 self.showBanner(L10n.format("banner.region_capture_failed", msg))
                 return
@@ -485,21 +583,36 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 guard let self else { return }
                 self.isRegionCaptureActive = false
                 self.syncDynamicEscapeHotKey()
-                if wasToolbarVisible {
-                    self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
-                }
-                if wasShortcutsVisible {
-                    self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
-                }
-                if !wasAnnotating {
-                    self.restorePreviousAppFocus()
-                } else if self.state.shouldCaptureMouseForAnnotation {
-                    NSApp.activate(ignoringOtherApps: true)
-                    self.overlayManager.focusActiveAnnotationPanel()
-                } else {
-                    self.restorePreviousAppFocus()
-                }
+                let currentScreen = self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation))
+                self.restoreOverlaysAfterRegionCapture(
+                    wasAnnotating: wasAnnotating,
+                    wasToolbarVisible: wasToolbarVisible,
+                    wasShortcutsVisible: wasShortcutsVisible,
+                    screen: currentScreen
+                )
             }
+        }
+    }
+
+    private func restoreOverlaysAfterRegionCapture(
+        wasAnnotating: Bool,
+        wasToolbarVisible: Bool,
+        wasShortcutsVisible: Bool,
+        screen: NSScreen?
+    ) {
+        if wasToolbarVisible {
+            floatingToolbar?.setVisible(true, on: screen)
+        }
+        if wasShortcutsVisible {
+            shortcutsPanel?.setVisible(true, on: screen)
+        }
+        if !wasAnnotating {
+            restorePreviousAppFocus()
+        } else if state.shouldCaptureMouseForAnnotation {
+            NSApp.activate(ignoringOtherApps: true)
+            overlayManager.focusActiveAnnotationPanel()
+        } else {
+            restorePreviousAppFocus()
         }
     }
 
@@ -551,74 +664,88 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     ) {
         switch action {
         case .copy(let screen, let rect, let snapshot, let items):
-            do {
-                let info = try ScreenshotService.shared.composeFromSnapshot(
-                    snapshotImage: snapshot,
-                    screenSize: screen.frame.size,
-                    scale: screen.backingScaleFactor,
-                    cropRectInView: rect,
-                    items: items,
-                    settings: settings,
-                    copyToClipboard: true,
-                    saveToDisk: settings.autoSaveSessionScreenshots
-                )
-                finishAnnotationAfterCaptureIfNeeded(
-                    wasAnnotating: wasAnnotating,
-                    wasToolbarVisible: wasToolbarVisible,
-                    wasShortcutsVisible: wasShortcutsVisible,
-                    snapshotWhiteboard: snapshotWhiteboard,
-                    screen: screen,
-                    restoreFocusWhenDone: true
-                )
-                let key = info.savedURL != nil ? "banner.region_copied_and_saved" : "banner.region_copied"
-                showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
-            } catch {
-                if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
-                if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
-                if !wasAnnotating { restorePreviousAppFocus() }
-                showBanner(L10n.format("banner.region_capture_failed", error.localizedDescription))
+            let currentSettings = settings
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let info = try await ScreenshotService.shared.composeFromSnapshot(
+                        snapshotImage: snapshot,
+                        screenSize: screen.frame.size,
+                        scale: screen.backingScaleFactor,
+                        cropRectInView: rect,
+                        items: items,
+                        settings: currentSettings,
+                        copyToClipboard: true,
+                        saveToDisk: currentSettings.autoSaveSessionScreenshots
+                    )
+                    self.finishAnnotationAfterCaptureIfNeeded(
+                        wasAnnotating: wasAnnotating,
+                        wasToolbarVisible: wasToolbarVisible,
+                        wasShortcutsVisible: wasShortcutsVisible,
+                        snapshotWhiteboard: snapshotWhiteboard,
+                        screen: screen,
+                        restoreFocusWhenDone: true
+                    )
+                    let key = info.savedURL != nil ? "banner.region_copied_and_saved" : "banner.region_copied"
+                    self.showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
+                } catch {
+                    self.restoreOverlaysAfterRegionCapture(
+                        wasAnnotating: wasAnnotating,
+                        wasToolbarVisible: wasToolbarVisible,
+                        wasShortcutsVisible: wasShortcutsVisible,
+                        screen: screen
+                    )
+                    self.showBanner(L10n.format("banner.region_capture_failed", error.localizedDescription))
+                }
             }
 
         case .pin(let screen, let rect, let snapshot, let items):
-            do {
-                let info = try ScreenshotService.shared.composeFromSnapshot(
-                    snapshotImage: snapshot,
-                    screenSize: screen.frame.size,
-                    scale: screen.backingScaleFactor,
-                    cropRectInView: rect,
-                    items: items,
-                    settings: settings,
-                    copyToClipboard: true,
-                    saveToDisk: settings.autoSaveSessionScreenshots
-                )
-                finishAnnotationAfterCaptureIfNeeded(
-                    wasAnnotating: wasAnnotating,
-                    wasToolbarVisible: wasToolbarVisible,
-                    wasShortcutsVisible: wasShortcutsVisible,
-                    snapshotWhiteboard: snapshotWhiteboard,
-                    screen: screen,
-                    restoreFocusWhenDone: true
-                )
-                let pinScreenRect = NSRect(
-                    x: screen.frame.origin.x + rect.minX,
-                    y: screen.frame.origin.y + rect.minY,
-                    width: rect.width,
-                    height: rect.height
-                )
-                pinnedScreenshotManager.pin(
-                    cgImage: info.cgImage,
-                    pngData: info.pngData,
-                    atScreenRect: pinScreenRect
-                ) { [weak self] msg in
-                    self?.showBanner(msg)
+            let currentSettings = settings
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let info = try await ScreenshotService.shared.composeFromSnapshot(
+                        snapshotImage: snapshot,
+                        screenSize: screen.frame.size,
+                        scale: screen.backingScaleFactor,
+                        cropRectInView: rect,
+                        items: items,
+                        settings: currentSettings,
+                        copyToClipboard: true,
+                        saveToDisk: currentSettings.autoSaveSessionScreenshots
+                    )
+                    self.finishAnnotationAfterCaptureIfNeeded(
+                        wasAnnotating: wasAnnotating,
+                        wasToolbarVisible: wasToolbarVisible,
+                        wasShortcutsVisible: wasShortcutsVisible,
+                        snapshotWhiteboard: snapshotWhiteboard,
+                        screen: screen,
+                        restoreFocusWhenDone: true
+                    )
+                    let pinScreenRect = NSRect(
+                        x: screen.frame.origin.x + rect.minX,
+                        y: screen.frame.origin.y + rect.minY,
+                        width: rect.width,
+                        height: rect.height
+                    )
+                    self.pinnedScreenshotManager.pin(
+                        cgImage: info.cgImage,
+                        pngData: info.pngData,
+                        atScreenRect: pinScreenRect
+                    ) { [weak self] msg in
+                        self?.showBanner(msg)
+                    }
+                    let key = info.savedURL != nil ? "banner.region_pinned_and_saved" : "banner.region_pinned"
+                    self.showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
+                } catch {
+                    self.restoreOverlaysAfterRegionCapture(
+                        wasAnnotating: wasAnnotating,
+                        wasToolbarVisible: wasToolbarVisible,
+                        wasShortcutsVisible: wasShortcutsVisible,
+                        screen: screen
+                    )
+                    self.showBanner(L10n.format("banner.region_pin_failed", error.localizedDescription))
                 }
-                let key = info.savedURL != nil ? "banner.region_pinned_and_saved" : "banner.region_pinned"
-                showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
-            } catch {
-                if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
-                if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
-                if !wasAnnotating { restorePreviousAppFocus() }
-                showBanner(L10n.format("banner.region_pin_failed", error.localizedDescription))
             }
 
         case .save(let screen, let rect, let snapshot, let items):
@@ -631,34 +758,47 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             panel.directoryURL = URL(fileURLWithPath: dirPath, isDirectory: true)
             NSApp.activate(ignoringOtherApps: true)
             if panel.runModal() == .OK, let url = panel.url {
-                do {
-                    let info = try ScreenshotService.shared.composeFromSnapshot(
-                        snapshotImage: snapshot,
-                        screenSize: screen.frame.size,
-                        scale: screen.backingScaleFactor,
-                        cropRectInView: rect,
-                        items: items,
-                        settings: settings,
-                        copyToClipboard: true,
-                        saveToDisk: false,
-                        explicitSaveURL: url
-                    )
-                    finishAnnotationAfterCaptureIfNeeded(
-                        wasAnnotating: wasAnnotating,
-                        wasToolbarVisible: wasToolbarVisible,
-                        wasShortcutsVisible: wasShortcutsVisible,
-                        snapshotWhiteboard: snapshotWhiteboard,
-                        screen: screen,
-                        restoreFocusWhenDone: true
-                    )
-                    showBanner(L10n.format("banner.png_saved_and_copied", info.pixelWidth, info.pixelHeight))
-                } catch {
-                    showBanner(L10n.format("banner.png_save_failed", error.localizedDescription))
+                let currentSettings = settings
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    do {
+                        let info = try await ScreenshotService.shared.composeFromSnapshot(
+                            snapshotImage: snapshot,
+                            screenSize: screen.frame.size,
+                            scale: screen.backingScaleFactor,
+                            cropRectInView: rect,
+                            items: items,
+                            settings: currentSettings,
+                            copyToClipboard: true,
+                            saveToDisk: false,
+                            explicitSaveURL: url
+                        )
+                        self.finishAnnotationAfterCaptureIfNeeded(
+                            wasAnnotating: wasAnnotating,
+                            wasToolbarVisible: wasToolbarVisible,
+                            wasShortcutsVisible: wasShortcutsVisible,
+                            snapshotWhiteboard: snapshotWhiteboard,
+                            screen: screen,
+                            restoreFocusWhenDone: true
+                        )
+                        self.showBanner(L10n.format("banner.png_saved_and_copied", info.pixelWidth, info.pixelHeight))
+                    } catch {
+                        self.restoreOverlaysAfterRegionCapture(
+                            wasAnnotating: wasAnnotating,
+                            wasToolbarVisible: wasToolbarVisible,
+                            wasShortcutsVisible: wasShortcutsVisible,
+                            screen: screen
+                        )
+                        self.showBanner(L10n.format("banner.png_save_failed", error.localizedDescription))
+                    }
                 }
             } else {
-                if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
-                if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
-                if !wasAnnotating { restorePreviousAppFocus() }
+                restoreOverlaysAfterRegionCapture(
+                    wasAnnotating: wasAnnotating,
+                    wasToolbarVisible: wasToolbarVisible,
+                    wasShortcutsVisible: wasShortcutsVisible,
+                    screen: screen
+                )
             }
 
         case .ocr(let screen, let rect, let snapshot):
@@ -879,16 +1019,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         let screens = NSScreen.screens
         Task { @MainActor [weak self] in
             guard let self else { return }
-            var snapshots: [CGDirectDisplayID: CGImage] = [:]
-            for screen in screens {
-                if let img = try? await ScreenshotService.shared.captureDisplaySnapshot(
-                    for: screen,
-                    excludedWindowNumbers: excludedNums
-                ) {
-                    snapshots[screen.displayID] = img
-                }
-            }
-            if !snapshots.isEmpty {
+            if let snapshots = try? await ScreenshotService.shared.captureDisplaySnapshots(
+                for: screens,
+                excludedWindowNumbers: excludedNums
+            ), !snapshots.isEmpty {
                 self.overlayManager.setLiveMosaicSnapshots(snapshots)
             }
         }
@@ -898,12 +1032,22 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         guard index >= 0 && index < settings.favoriteColors.count else { return }
         settings.useRandomGradient = false
         settings.selectedColorIndex = index
-        overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: false, updateColor: true)
+        overlayManager.syncActiveEditorsAndSelection(
+            settings: settings,
+            colorStyle: nextStrokeStyle(),
+            updateSize: false,
+            updateColor: true
+        )
     }
 
     public func toggleRandomGradient() {
         settings.useRandomGradient.toggle()
-        overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: false, updateColor: true)
+        overlayManager.syncActiveEditorsAndSelection(
+            settings: settings,
+            colorStyle: nextStrokeStyle(),
+            updateSize: false,
+            updateColor: true
+        )
     }
 
     public func toggleShortcutsCheatsheet() {
@@ -930,7 +1074,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func adjustStrokeWidth(delta: Double) {
         settings.adjustStrokeAndTextSize(stepDelta: delta)
-        overlayManager.syncActiveEditorsAndSelection(settings: settings, updateSize: true, updateColor: false)
+        overlayManager.syncActiveEditorsAndSelection(
+            settings: settings,
+            colorStyle: .solid(settings.activeSolidColor),
+            updateSize: true,
+            updateColor: false
+        )
     }
 
     public func captureFullScreen() {
@@ -949,12 +1098,19 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     // MARK: - Synchronization
 
-    private func updateMouseTrackingFrequency() {
+    private func updateMouseTrackingAndMonitors() {
         mouseTracker.setHighFrequencyTracking(state.anyCursorEffectActive)
+        let needsClickMonitor = state.anyCursorEffectActive && (
+            settings.cursorClickAnimationEnabled ||
+            (state.isCursorHighlightActive && settings.cursorTriggerMode == .onClick)
+        )
+        mouseTracker.setClickMonitoringEnabled(needsClickMonitor)
+        let needsModifierMonitor = (state.isAnnotating || state.isWhiteboardActive) && settings.passThroughModifier != .disabled
+        mouseTracker.setModifierMonitoringEnabled(needsModifierMonitor)
     }
 
     private func syncAllOverlays() {
-        updateMouseTrackingFrequency()
+        updateMouseTrackingAndMonitors()
         syncAutoEraseTimer()
         syncDynamicEscapeHotKey()
         overlayManager.updateAnnotationVisibility(state: state)
@@ -964,6 +1120,6 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         shortcutsPanel?.setVisible(state.isShortcutsCheatsheetVisible, on: overlayManager.screenContaining(globalPoint: mouseTracker.currentGlobalLocation))
 
         let now = Date().timeIntervalSinceReferenceDate
-        pushCursorEffectsFrame(globalCursor: mouseTracker.currentGlobalLocation, now: now)
+        pushCursorEffectsFrame(globalCursor: mouseTracker.currentGlobalLocation, now: now, forceRedraw: true)
     }
 }

@@ -98,12 +98,13 @@ public final class OverlayWindowManager {
 
     public func syncActiveEditorsAndSelection(
         settings: AppSettings,
+        colorStyle: StrokeColorStyle? = nil,
         updateSize: Bool,
         updateColor: Bool
     ) {
-        let style: StrokeColorStyle = settings.useRandomGradient
-            ? .gradient(GradientPalette.presets[0])
-            : .solid(settings.activeSolidColor)
+        let style: StrokeColorStyle = colorStyle ?? (settings.useRandomGradient
+            ? .gradient(GradientPalette.random())
+            : .solid(settings.activeSolidColor))
         for panel in annotationPanels.values where panel.isVisible {
             panel.canvasView.applyLiveStyleUpdate(
                 settings: settings,
@@ -139,31 +140,27 @@ public final class OverlayWindowManager {
         highlightAlpha: Double,
         ripples: [ClickRipple],
         magnifierImage: CGImage?,
-        now: TimeInterval
+        now: TimeInterval,
+        forceRedraw: Bool = false
     ) {
         let anyActive = state.anyCursorEffectActive
         for (id, panel) in cursorPanels {
             guard let screen = NSScreen.screens.first(where: { $0.displayID == id }) else {
+                panel.effectsView.resetRenderCache()
                 panel.orderOut(nil)
                 continue
             }
             if !anyActive {
+                panel.effectsView.resetRenderCache()
                 panel.orderOut(nil)
                 continue
-            }
-
-            if !panel.isVisible {
-                panel.setFrame(screen.frame, display: false)
-                panel.orderFrontRegardless()
             }
 
             let cursorInScreen: Point2D? = screen.frame.contains(globalCursor.cgPoint)
                 ? Point2D(x: globalCursor.x - Double(screen.frame.origin.x), y: globalCursor.y - Double(screen.frame.origin.y))
                 : nil
 
-            panel.effectsView.settings = settings
-            panel.effectsView.magnifierImage = cursorInScreen != nil ? magnifierImage : nil
-            panel.effectsView.renderInput = CursorEffectsRenderInput(
+            let input = CursorEffectsRenderInput(
                 cursorPointInView: cursorInScreen,
                 isCursorHighlightActive: state.isCursorHighlightActive,
                 cursorHighlightAlphaMultiplier: highlightAlpha,
@@ -173,7 +170,30 @@ public final class OverlayWindowManager {
                 screenOriginInGlobal: Point2D(screen.frame.origin),
                 now: now
             )
-            panel.effectsView.refresh()
+
+            let screenHasLocalRipples = settings.cursorClickAnimationEnabled
+                && (state.isCursorHighlightActive || state.isSpotlightActive)
+                && ripples.contains { ripple in
+                    !ripple.isExpired(at: now) && screen.frame.insetBy(dx: -120, dy: -120).contains(ripple.screenLocation.cgPoint)
+                }
+
+            // Skip ordering front or redrawing inactive secondary displays
+            let needsDisplayWork = state.isSpotlightActive || cursorInScreen != nil || screenHasLocalRipples
+            if !needsDisplayWork && !panel.isVisible {
+                continue
+            }
+
+            if !panel.isVisible {
+                panel.setFrame(screen.frame, display: false)
+                panel.orderFrontRegardless()
+            }
+
+            panel.effectsView.updateIfNeeded(
+                input: input,
+                settings: settings,
+                magnifierImage: cursorInScreen != nil ? magnifierImage : nil,
+                forceRedraw: forceRedraw
+            )
         }
     }
 }

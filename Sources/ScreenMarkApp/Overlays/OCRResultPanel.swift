@@ -9,6 +9,11 @@ public final class OCRResultPanelController {
 
     public init() {}
 
+    public var windowNumber: Int? {
+        guard let panel, panel.isVisible else { return nil }
+        return panel.windowNumber
+    }
+
     public func show(result: OCRRecognitionResult, nearScreenRect anchorRect: NSRect?, on screen: NSScreen?) {
         // Immediately copy full text to clipboard
         let pasteboard = NSPasteboard.general

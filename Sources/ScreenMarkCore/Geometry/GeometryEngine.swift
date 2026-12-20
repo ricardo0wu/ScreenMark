@@ -3,6 +3,69 @@ import CoreText
 import Foundation
 
 public enum GeometryEngine {
+    /// Creates a CoreText system UI semibold font matching `NSFont.systemFont(ofSize:weight:.semibold)`
+    /// so inline text editing and committed CoreText canvas rendering share identical metrics and glyph fallback.
+    public static func systemSemiboldFont(ofSize size: CGFloat) -> CTFont {
+        let baseFont = CTFontCreateUIFontForLanguage(.system, size, nil)
+            ?? CTFontCreateWithName("HelveticaNeue-Medium" as CFString, size, nil)
+        let traits: [CFString: Any] = [
+            kCTFontWeightTrait: CGFloat(0.3) // NSFont.Weight.semibold.rawValue
+        ]
+        let attributes: [CFString: Any] = [
+            kCTFontTraitsAttribute: traits
+        ]
+        let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(baseFont),
+            attributes as CFDictionary
+        )
+        return CTFontCreateWithFontDescriptor(descriptor, size, nil)
+    }
+
+    /// Clamps a window rect into the best matching visible screen frame (largest intersection,
+    /// or nearest center when the previous monitor was disconnected), ensuring the panel never goes offscreen.
+    public static func clampRect(
+        _ rect: Rect2D,
+        intoVisibleFrames visibleFrames: [Rect2D],
+        margin: Double = 8.0
+    ) -> Rect2D {
+        guard !visibleFrames.isEmpty else { return rect }
+
+        let targetFrame: Rect2D = {
+            var bestOverlapFrame: Rect2D?
+            var bestOverlapArea: Double = 0
+            for frame in visibleFrames {
+                let ix = max(rect.minX, frame.minX)
+                let iy = max(rect.minY, frame.minY)
+                let ax = min(rect.maxX, frame.maxX)
+                let ay = min(rect.maxY, frame.maxY)
+                if ax > ix && ay > iy {
+                    let area = (ax - ix) * (ay - iy)
+                    if area > bestOverlapArea {
+                        bestOverlapArea = area
+                        bestOverlapFrame = frame
+                    }
+                }
+            }
+            if let overlap = bestOverlapFrame {
+                return overlap
+            }
+            let rectCenter = Point2D(x: rect.midX, y: rect.midY)
+            return visibleFrames.min { lhs, rhs in
+                rectCenter.distance(to: Point2D(x: lhs.midX, y: lhs.midY))
+                    < rectCenter.distance(to: Point2D(x: rhs.midX, y: rhs.midY))
+            } ?? visibleFrames[0]
+        }()
+
+        let minX = targetFrame.minX + margin
+        let maxX = max(minX, targetFrame.maxX - rect.width - margin)
+        let minY = targetFrame.minY + margin
+        let maxY = max(minY, targetFrame.maxY - rect.height - margin)
+
+        let clampedX = min(max(rect.x, minX), maxX)
+        let clampedY = min(max(rect.y, minY), maxY)
+        return Rect2D(x: clampedX, y: clampedY, width: rect.width, height: rect.height)
+    }
+
     /// Snaps an endpoint relative to start to the nearest 45-degree increment (0, 45, 90, 135, 180, ...).
     public static func snapLine(from start: Point2D, to end: Point2D) -> Point2D {
         let dx = end.x - start.x
@@ -163,7 +226,7 @@ public enum GeometryEngine {
             return rect.expanded(by: pad)
 
         case .text(let origin, let content, let fontSize):
-            let font = CTFontCreateWithName("SFProDisplay-Semibold" as CFString, CGFloat(fontSize), nil)
+            let font = systemSemiboldFont(ofSize: CGFloat(fontSize))
             let lines = content.split(separator: "\n", omittingEmptySubsequences: false)
             let lineHeight = fontSize * 1.28
             var maxWidth = fontSize * 1.2

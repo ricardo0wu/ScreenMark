@@ -46,17 +46,25 @@ public final class PermissionsService {
         }
     }
 
-    /// Uses Apple's official `tccutil` CLI to clear stale Screen Recording records left over from earlier builds,
-    /// then opens System Settings so the user can cleanly re-enable ScreenMark once.
+    /// Uses Apple's official `tccutil` CLI asynchronously (non-blocking) to clear stale Screen Recording records
+    /// left over from earlier builds, then opens System Settings so the user can cleanly re-enable ScreenMark once.
     public func resetStaleScreenRecordingEntryAndOpenSettings() {
         let bundleID = Bundle.main.bundleIdentifier ?? "com.screenmark.app"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
         process.arguments = ["reset", "ScreenCapture", bundleID]
-        try? process.run()
-        process.waitUntilExit()
-        _ = requestScreenRecordingPermission()
-        openScreenRecordingSettings()
+        process.terminationHandler = { _ in
+            Task { @MainActor in
+                _ = PermissionsService.shared.requestScreenRecordingPermission()
+                PermissionsService.shared.openScreenRecordingSettings()
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            _ = requestScreenRecordingPermission()
+            openScreenRecordingSettings()
+        }
     }
 
     /// Relaunches the current `.app` bundle cleanly so newly granted macOS TCC permissions take effect.

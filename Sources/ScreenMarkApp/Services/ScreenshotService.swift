@@ -1,8 +1,10 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 @preconcurrency import ScreenCaptureKit
 import ScreenMarkCore
+import UniformTypeIdentifiers
 
 public struct ScreenshotResult: @unchecked Sendable {
     public let cgImage: CGImage
@@ -33,13 +35,74 @@ public enum ScreenshotError: LocalizedError {
     }
 }
 
+private struct SendableCGImage: @unchecked Sendable {
+    let image: CGImage
+}
+
+private struct SendableShareableContent: @unchecked Sendable {
+    let content: SCShareableContent
+}
+
+/// Lazily encodes uncompressed TIFF only if a pasting application explicitly requests `.tiff`.
+/// PNG data is written eagerly on the same `NSPasteboardItem` so standard pasting is instant and survives app exit.
+private final class LazyTIFFPasteboardProvider: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
+    private let cgImage: CGImage
+
+    init(cgImage: CGImage) {
+        self.cgImage = cgImage
+        super.init()
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard type == .tiff else { return }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            data as CFMutableData,
+            UTType.tiff.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return
+        }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        if CGImageDestinationFinalize(dest) {
+            item.setData(data as Data, forType: .tiff)
+        }
+    }
+}
+
+private struct DisplayCaptureDescriptor: Sendable {
+    let displayID: CGDirectDisplayID
+    let size: CGSize
+    let scale: CGFloat
+    let items: [AnnotationItem]
+}
+
 @MainActor
 public final class ScreenshotService {
     public static let shared = ScreenshotService()
+    private var activePasteboardProvider: LazyTIFFPasteboardProvider?
+
     private init() {}
 
+    /// Writes PNG eagerly and registers a lazy `NSPasteboardItemDataProvider` for TIFF so copying large
+    /// Retina screenshots never synchronously allocates/encodes huge uncompressed TIFF buffers unless requested.
+    public func writeToClipboard(pngData: Data, cgImage: CGImage, playSound: Bool = false) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        let pbItem = NSPasteboardItem()
+        pbItem.setData(pngData, forType: .png)
+        let provider = LazyTIFFPasteboardProvider(cgImage: cgImage)
+        activePasteboardProvider = provider
+        pbItem.setDataProvider(provider, forTypes: [.tiff])
+        pasteboard.writeObjects([pbItem])
+        if playSound {
+            playShutterSound()
+        }
+    }
+
     /// Full-screen or region screenshot: composites underlying desktop (including any existing pinned screenshots!)
-    /// + live annotations, copies PNG+TIFF directly to macOS Clipboard, and optionally saves PNG to disk.
+    /// + live annotations, encodes PNG & writes to disk off `@MainActor`, copies to macOS Clipboard lazily.
     public func capture(
         screen: NSScreen,
         cropRectInView: Rect2D?,
@@ -55,12 +118,14 @@ public final class ScreenshotService {
         let scale = screen.backingScaleFactor
         let items = document.items(forDisplay: screen.displayID)
         let now = Date().timeIntervalSinceReferenceDate
+        let screenshotDir = settings.screenshotDirectoryPath
 
         Task { @MainActor in
-            var backgroundImage: CGImage? = nil
+            var backgroundImage: SendableCGImage? = nil
             if !isWhiteboard {
                 do {
-                    backgroundImage = try await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
+                    let captured = try await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
+                    backgroundImage = SendableCGImage(image: captured)
                 } catch {
                     let nsErr = error as NSError
                     // ScreenCaptureKit error -3801 (user declined TCC) or permission denial
@@ -77,77 +142,73 @@ public final class ScreenshotService {
                 }
             }
 
-            guard var fullImage = renderCompositeImage(
-                size: screenSize,
-                scale: scale,
-                backgroundImage: backgroundImage,
-                isWhiteboard: isWhiteboard,
-                items: items,
-                settings: settings,
-                now: now
-            ) else {
-                completion?(.failure(ScreenshotError.encodeFailed))
-                return
-            }
-
-            if let cropRect = cropRectInView {
-                let pixelRect = GeometryEngine.pixelCropRect(
-                    forAppKitRect: cropRect,
-                    inScreenSize: screenSize,
-                    scale: Double(scale)
-                )
-                guard pixelRect.width >= 2, pixelRect.height >= 2,
-                      let cropped = fullImage.cropping(to: pixelRect) else {
-                    completion?(.failure(ScreenshotError.cropOutOfBounds))
-                    return
+            let encodeTask = Task.detached(priority: .userInitiated) { () -> Result<(SendableCGImage, Data, URL?), Error> in
+                guard var fullImage = Self.renderCompositeImage(
+                    size: screenSize,
+                    scale: scale,
+                    backgroundImage: backgroundImage?.image,
+                    isWhiteboard: isWhiteboard,
+                    items: items,
+                    settings: settings,
+                    now: now
+                ) else {
+                    return .failure(ScreenshotError.encodeFailed)
                 }
-                fullImage = cropped
-            }
 
-            let bitmap = NSBitmapImageRep(cgImage: fullImage)
-            guard let pngData = bitmap.representation(using: .png, properties: [:]) else {
-                completion?(.failure(ScreenshotError.encodeFailed))
-                return
-            }
-
-            if copyToClipboard {
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                let pbItem = NSPasteboardItem()
-                pbItem.setData(pngData, forType: .png)
-                if let tiffData = bitmap.tiffRepresentation {
-                    pbItem.setData(tiffData, forType: .tiff)
+                if let cropRect = cropRectInView {
+                    let pixelRect = GeometryEngine.pixelCropRect(
+                        forAppKitRect: cropRect,
+                        inScreenSize: screenSize,
+                        scale: Double(scale)
+                    )
+                    guard pixelRect.width >= 2, pixelRect.height >= 2,
+                          let cropped = fullImage.cropping(to: pixelRect) else {
+                        return .failure(ScreenshotError.cropOutOfBounds)
+                    }
+                    fullImage = cropped
                 }
-                pasteboard.writeObjects([pbItem])
-                playShutterSound()
-            }
 
-            var savedURL: URL? = nil
-            if saveToDisk {
-                do {
-                    let dirPath = (settings.screenshotDirectoryPath as NSString).expandingTildeInPath
-                    let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
-                    try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
-                    let formatter = DateFormatter()
-                    formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-                    let kind = isWhiteboard ? "Whiteboard" : (cropRectInView == nil ? "FullScreen" : "Region")
-                    let fileURL = dirURL.appendingPathComponent("ScreenMark_\(kind)_\(formatter.string(from: Date())).png")
-                    try pngData.write(to: fileURL)
-                    savedURL = fileURL
-                } catch {
-                    completion?(.failure(error))
-                    return
+                guard let pngData = Self.encodePNG(from: fullImage) else {
+                    return .failure(ScreenshotError.encodeFailed)
                 }
+
+                var savedURL: URL? = nil
+                if saveToDisk {
+                    do {
+                        let dirPath = (screenshotDir as NSString).expandingTildeInPath
+                        let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+                        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                        let formatter = DateFormatter()
+                        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+                        let kind = isWhiteboard ? "Whiteboard" : (cropRectInView == nil ? "FullScreen" : "Region")
+                        let fileURL = dirURL.appendingPathComponent("ScreenMark_\(kind)_\(formatter.string(from: Date())).png")
+                        try pngData.write(to: fileURL)
+                        savedURL = fileURL
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+
+                return .success((SendableCGImage(image: fullImage), pngData, savedURL))
             }
 
-            completion?(.success(ScreenshotResult(
-                cgImage: fullImage,
-                pngData: pngData,
-                pixelWidth: fullImage.width,
-                pixelHeight: fullImage.height,
-                copiedToClipboard: copyToClipboard,
-                savedURL: savedURL
-            )))
+            switch await encodeTask.value {
+            case .success(let (wrappedImage, pngData, savedURL)):
+                let finalImage = wrappedImage.image
+                if copyToClipboard {
+                    writeToClipboard(pngData: pngData, cgImage: finalImage, playSound: true)
+                }
+                completion?(.success(ScreenshotResult(
+                    cgImage: finalImage,
+                    pngData: pngData,
+                    pixelWidth: finalImage.width,
+                    pixelHeight: finalImage.height,
+                    copiedToClipboard: copyToClipboard,
+                    savedURL: savedURL
+                )))
+            case .failure(let error):
+                completion?(.failure(error))
+            }
         }
     }
 
@@ -163,8 +224,25 @@ public final class ScreenshotService {
 
     private func captureDisplayBackground(for screen: NSScreen, excludedWindowNumbers: Set<Int>) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let displayID = screen.displayID
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+        let descriptor = DisplayCaptureDescriptor(
+            displayID: screen.displayID,
+            size: screen.frame.size,
+            scale: screen.backingScaleFactor,
+            items: []
+        )
+        return try await Self.captureDisplayBackground(
+            descriptor: descriptor,
+            content: content,
+            excludedWindowNumbers: excludedWindowNumbers
+        )
+    }
+
+    private nonisolated static func captureDisplayBackground(
+        descriptor: DisplayCaptureDescriptor,
+        content: SCShareableContent,
+        excludedWindowNumbers: Set<Int>
+    ) async throws -> CGImage {
+        guard let display = content.displays.first(where: { $0.displayID == descriptor.displayID }) ?? content.displays.first else {
             throw ScreenshotError.captureFailed(L10n.string("error.screenshot.no_display"))
         }
         let filter: SCContentFilter
@@ -178,13 +256,30 @@ public final class ScreenshotService {
             filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
         }
         let config = SCStreamConfiguration()
-        config.width = Int(round(screen.frame.width * screen.backingScaleFactor))
-        config.height = Int(round(screen.frame.height * screen.backingScaleFactor))
+        config.width = Int(round(descriptor.size.width * descriptor.scale))
+        config.height = Int(round(descriptor.size.height * descriptor.scale))
         config.showsCursor = false
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    private func renderCompositeImage(
+    private nonisolated static func encodePNG(from cgImage: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            data as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            return nil
+        }
+        return data as Data
+    }
+
+    private nonisolated static func renderCompositeImage(
         size: CGSize,
         scale: CGFloat,
         backgroundImage: CGImage?,
@@ -218,6 +313,12 @@ public final class ScreenshotService {
             ctx.clear(bounds)
         }
 
+        let mosaicCache: MosaicPixelCache? = backgroundImage.map { bg in
+            let cache = MosaicPixelCache()
+            cache.setSource(bg)
+            return cache
+        }
+
         CanvasRenderer.renderAnnotations(
             in: ctx,
             items: items,
@@ -226,27 +327,40 @@ public final class ScreenshotService {
             settings: settings,
             now: now,
             mosaicSourceImage: backgroundImage,
+            mosaicCache: mosaicCache,
             canvasBounds: bounds
         )
 
         return ctx.makeImage()
     }
 
-    /// Captures a frozen display snapshot (compositing any live desktop annotations if provided)
-    /// for interactive region capture (live pixel mosaic + instant OCR/copy/pin/save) and live desktop mosaic.
-    public func captureDisplaySnapshot(
-        for screen: NSScreen,
+    /// Captures frozen display snapshots across all provided screens concurrently, fetching `SCShareableContent`
+    /// only once so multi-display region capture and live mosaic initialization stay fast and synchronized.
+    public func captureDisplaySnapshots(
+        for screens: [NSScreen],
         document: AnnotationDocument? = nil,
         isWhiteboard: Bool = false,
         settings: AppSettings? = nil,
         excludedWindowNumbers: Set<Int> = []
-    ) async throws -> CGImage {
-        let screenSize = screen.frame.size
-        let scale = screen.backingScaleFactor
-        var bg: CGImage? = nil
+    ) async throws -> [CGDirectDisplayID: CGImage] {
+        guard !screens.isEmpty else { return [:] }
+
+        let descriptors = screens.map { screen in
+            DisplayCaptureDescriptor(
+                displayID: screen.displayID,
+                size: screen.frame.size,
+                scale: screen.backingScaleFactor,
+                items: document?.items(forDisplay: screen.displayID) ?? []
+            )
+        }
+        let shouldComposite = (document != nil && settings != nil)
+        let now = Date().timeIntervalSinceReferenceDate
+
+        let sharedContent: SendableShareableContent?
         if !isWhiteboard {
             do {
-                bg = try await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                sharedContent = SendableShareableContent(content: content)
             } catch {
                 let nsErr = error as NSError
                 if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !PermissionsService.shared.hasScreenRecordingPermission {
@@ -255,29 +369,105 @@ public final class ScreenshotService {
                 }
                 throw ScreenshotError.captureFailed(error.localizedDescription)
             }
+        } else {
+            sharedContent = nil
         }
-        guard let document, let settings else {
-            if let bg { return bg }
+
+        let results: [(CGDirectDisplayID, Result<SendableCGImage, Error>)] = await withTaskGroup(
+            of: (CGDirectDisplayID, Result<SendableCGImage, Error>).self
+        ) { group in
+            for descriptor in descriptors {
+                group.addTask {
+                    do {
+                        var bg: CGImage? = nil
+                        if !isWhiteboard, let wrappedContent = sharedContent {
+                            bg = try await Self.captureDisplayBackground(
+                                descriptor: descriptor,
+                                content: wrappedContent.content,
+                                excludedWindowNumbers: excludedWindowNumbers
+                            )
+                        }
+
+                        if shouldComposite, let settings {
+                            guard let composite = Self.renderCompositeImage(
+                                size: descriptor.size,
+                                scale: descriptor.scale,
+                                backgroundImage: bg,
+                                isWhiteboard: isWhiteboard,
+                                items: descriptor.items,
+                                settings: settings,
+                                now: now
+                            ) else {
+                                return (descriptor.displayID, .failure(ScreenshotError.encodeFailed))
+                            }
+                            return (descriptor.displayID, .success(SendableCGImage(image: composite)))
+                        } else if let bg {
+                            return (descriptor.displayID, .success(SendableCGImage(image: bg)))
+                        } else {
+                            return (descriptor.displayID, .failure(ScreenshotError.captureFailed(L10n.string("error.screenshot.screen_unavailable"))))
+                        }
+                    } catch {
+                        return (descriptor.displayID, .failure(error))
+                    }
+                }
+            }
+
+            var collected: [(CGDirectDisplayID, Result<SendableCGImage, Error>)] = []
+            for await entry in group {
+                collected.append(entry)
+            }
+            return collected
+        }
+
+        var snapshots: [CGDirectDisplayID: CGImage] = [:]
+        var firstError: Error?
+        for (displayID, outcome) in results {
+            switch outcome {
+            case .success(let wrapped):
+                snapshots[displayID] = wrapped.image
+            case .failure(let err):
+                if firstError == nil { firstError = err }
+            }
+        }
+
+        if snapshots.isEmpty, let firstError {
+            let nsErr = firstError as NSError
+            if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !PermissionsService.shared.hasScreenRecordingPermission {
+                _ = PermissionsService.shared.requestScreenRecordingPermission()
+                throw ScreenshotError.screenRecordingPermissionRequired
+            }
+            if let screenshotErr = firstError as? ScreenshotError {
+                throw screenshotErr
+            }
+            throw ScreenshotError.captureFailed(firstError.localizedDescription)
+        }
+
+        return snapshots
+    }
+
+    /// Captures a frozen display snapshot for a single screen.
+    public func captureDisplaySnapshot(
+        for screen: NSScreen,
+        document: AnnotationDocument? = nil,
+        isWhiteboard: Bool = false,
+        settings: AppSettings? = nil,
+        excludedWindowNumbers: Set<Int> = []
+    ) async throws -> CGImage {
+        let snapshots = try await captureDisplaySnapshots(
+            for: [screen],
+            document: document,
+            isWhiteboard: isWhiteboard,
+            settings: settings,
+            excludedWindowNumbers: excludedWindowNumbers
+        )
+        guard let img = snapshots[screen.displayID] else {
             throw ScreenshotError.captureFailed(L10n.string("error.screenshot.screen_unavailable"))
         }
-        let items = document.items(forDisplay: screen.displayID)
-        let now = Date().timeIntervalSinceReferenceDate
-        guard let composite = renderCompositeImage(
-            size: screenSize,
-            scale: scale,
-            backgroundImage: bg,
-            isWhiteboard: isWhiteboard,
-            items: items,
-            settings: settings,
-            now: now
-        ) else {
-            throw ScreenshotError.encodeFailed
-        }
-        return composite
+        return img
     }
 
     /// Composites region-capture annotations (including real pixel mosaic) onto a frozen display snapshot,
-    /// crops to `cropRectInView`, optionally copies to clipboard and/or writes to `saveURL`.
+    /// crops to `cropRectInView`, encodes PNG & writes to disk off `@MainActor`, and writes to clipboard lazily.
     public func composeFromSnapshot(
         snapshotImage: CGImage,
         screenSize: CGSize,
@@ -288,60 +478,61 @@ public final class ScreenshotService {
         copyToClipboard: Bool,
         saveToDisk: Bool = false,
         explicitSaveURL: URL? = nil
-    ) throws -> ScreenshotResult {
+    ) async throws -> ScreenshotResult {
+        let wrappedSnapshot = SendableCGImage(image: snapshotImage)
         let now = Date().timeIntervalSinceReferenceDate
-        guard let fullImage = renderCompositeImage(
-            size: screenSize,
-            scale: scale,
-            backgroundImage: snapshotImage,
-            isWhiteboard: false,
-            items: items,
-            settings: settings,
-            now: now
-        ) else {
-            throw ScreenshotError.encodeFailed
+        let screenshotDir = settings.screenshotDirectoryPath
+
+        let task = Task.detached(priority: .userInitiated) { () throws -> (SendableCGImage, Data, URL?) in
+            guard let fullImage = Self.renderCompositeImage(
+                size: screenSize,
+                scale: scale,
+                backgroundImage: wrappedSnapshot.image,
+                isWhiteboard: false,
+                items: items,
+                settings: settings,
+                now: now
+            ) else {
+                throw ScreenshotError.encodeFailed
+            }
+
+            let pixelRect = GeometryEngine.pixelCropRect(
+                forAppKitRect: cropRectInView,
+                inScreenSize: screenSize,
+                scale: Double(scale)
+            )
+            guard pixelRect.width >= 2, pixelRect.height >= 2,
+                  let cropped = fullImage.cropping(to: pixelRect) else {
+                throw ScreenshotError.cropOutOfBounds
+            }
+
+            guard let pngData = Self.encodePNG(from: cropped) else {
+                throw ScreenshotError.encodeFailed
+            }
+
+            var savedURL: URL? = nil
+            if let explicitSaveURL {
+                try pngData.write(to: explicitSaveURL)
+                savedURL = explicitSaveURL
+            } else if saveToDisk {
+                let dirPath = (screenshotDir as NSString).expandingTildeInPath
+                let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+                try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+                let formatter = DateFormatter()
+                formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+                let fileURL = dirURL.appendingPathComponent("ScreenMark_Region_\(formatter.string(from: Date())).png")
+                try pngData.write(to: fileURL)
+                savedURL = fileURL
+            }
+
+            return (SendableCGImage(image: cropped), pngData, savedURL)
         }
 
-        let pixelRect = GeometryEngine.pixelCropRect(
-            forAppKitRect: cropRectInView,
-            inScreenSize: screenSize,
-            scale: Double(scale)
-        )
-        guard pixelRect.width >= 2, pixelRect.height >= 2,
-              let cropped = fullImage.cropping(to: pixelRect) else {
-            throw ScreenshotError.cropOutOfBounds
-        }
-
-        let bitmap = NSBitmapImageRep(cgImage: cropped)
-        guard let pngData = bitmap.representation(using: .png, properties: [:]) else {
-            throw ScreenshotError.encodeFailed
-        }
+        let (wrappedCropped, pngData, savedURL) = try await task.value
+        let cropped = wrappedCropped.image
 
         if copyToClipboard {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            let pbItem = NSPasteboardItem()
-            pbItem.setData(pngData, forType: .png)
-            if let tiffData = bitmap.tiffRepresentation {
-                pbItem.setData(tiffData, forType: .tiff)
-            }
-            pasteboard.writeObjects([pbItem])
-            playShutterSound()
-        }
-
-        var savedURL: URL? = nil
-        if let explicitSaveURL {
-            try pngData.write(to: explicitSaveURL)
-            savedURL = explicitSaveURL
-        } else if saveToDisk {
-            let dirPath = (settings.screenshotDirectoryPath as NSString).expandingTildeInPath
-            let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
-            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-            let fileURL = dirURL.appendingPathComponent("ScreenMark_Region_\(formatter.string(from: Date())).png")
-            try pngData.write(to: fileURL)
-            savedURL = fileURL
+            writeToClipboard(pngData: pngData, cgImage: cropped, playSound: true)
         }
 
         return ScreenshotResult(

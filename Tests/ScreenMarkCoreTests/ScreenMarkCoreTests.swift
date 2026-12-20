@@ -1,4 +1,6 @@
+import AppKit
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import Testing
@@ -763,6 +765,161 @@ struct ScreenMarkCoreTests {
         let legacyData = try JSONSerialization.data(withJSONObject: legacyDict)
         let legacyDecoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
         #expect(legacyDecoded.language == .system)
+
+        // New shortcut conflict localization key works in both EN and zh-Hans
+        let enConflict = L10n.format("prefs.shortcuts.duplicate_conflict", language: .english, "⌃A", "Annotate")
+        let zhConflict = L10n.format("prefs.shortcuts.duplicate_conflict", language: .simplifiedChinese, "⌃A", "屏幕标注")
+        #expect(enConflict.contains("⌃A") && enConflict.contains("Annotate"))
+        #expect(zhConflict.contains("⌃A") && zhConflict.contains("屏幕标注"))
+    }
+
+    @Test("L10n caches resourceBundle and locale Bundles cleanly across repeated lookups")
+    func localizationBundleCaching() {
+        L10n.resetBundleCaches()
+        let firstResource = L10n.resourceBundle
+        let secondResource = L10n.resourceBundle
+        #expect(firstResource === secondResource)
+
+        let en1 = L10n.bundle(for: "en")
+        let en2 = L10n.bundle(for: "en")
+        #expect(en1 === en2)
+
+        let zh1 = L10n.bundle(for: "zh-Hans")
+        let zh2 = L10n.bundle(for: "zh-Hans")
+        #expect(zh1 === zh2)
+        #expect(en1 !== zh1)
+    }
+
+    @Test("CoreText systemSemiboldFont matches NSFont.systemFont(ofSize:weight:.semibold) metrics for EN and CJK")
+    func coreTextFontAlignsWithAppKitSystemSemibold() {
+        let size: CGFloat = 28.0
+        let ctFont = GeometryEngine.systemSemiboldFont(ofSize: size)
+        let nsFont = NSFont.systemFont(ofSize: size, weight: .semibold)
+        let nsAsCT = nsFont as CTFont
+
+        #expect(abs(CTFontGetSize(ctFont) - CTFontGetSize(nsAsCT)) < 0.01)
+        #expect(abs(CTFontGetAscent(ctFont) - CTFontGetAscent(nsAsCT)) < 0.5)
+        #expect(abs(CTFontGetDescent(ctFont) - CTFontGetDescent(nsAsCT)) < 0.5)
+
+        let sample = "ScreenMark 屏幕标注 ABC 123"
+        let ctLine = CTLineCreateWithAttributedString(
+            CFAttributedStringCreate(nil, sample as CFString, [kCTFontAttributeName: ctFont] as CFDictionary)!
+        )
+        let nsLine = CTLineCreateWithAttributedString(
+            CFAttributedStringCreate(nil, sample as CFString, [kCTFontAttributeName: nsAsCT] as CFDictionary)!
+        )
+        let ctWidth = CTLineGetTypographicBounds(ctLine, nil, nil, nil)
+        let nsWidth = CTLineGetTypographicBounds(nsLine, nil, nil, nil)
+        #expect(abs(ctWidth - nsWidth) < 2.0, "Expected aligned width: ct=\(ctWidth) vs ns=\(nsWidth)")
+
+        // Multiline text bounding box grows cleanly across lines
+        let singleLine = AnnotationItem(
+            geometry: .text(origin: Point2D(x: 50, y: 200), content: "Hello", fontSize: 28),
+            style: .solid(.presentifyRed),
+            lineWidth: 4
+        )
+        let multiLine = AnnotationItem(
+            geometry: .text(origin: Point2D(x: 50, y: 200), content: "Hello\nWorld\n第三行", fontSize: 28),
+            style: .solid(.presentifyRed),
+            lineWidth: 4
+        )
+        #expect(GeometryEngine.boundingBox(of: multiLine).height > GeometryEngine.boundingBox(of: singleLine).height * 2.0)
+    }
+
+    @Test("MosaicPixelCache reuses pixelated images across redraws and resets on source change")
+    func mosaicPixelCacheAvoidsRepeatedRegeneration() throws {
+        let ctx = try #require(makeBitmapContext(width: 240, height: 160))
+        ctx.setFillColor(RGBAColor(hex: 0xFF3B30).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 160))
+        ctx.setFillColor(RGBAColor(hex: 0x0A84FF).cgColor)
+        ctx.fill(CGRect(x: 120, y: 0, width: 120, height: 160))
+        let source1 = try #require(ctx.makeImage())
+        let source2 = try #require(ctx.makeImage())
+
+        let cache = MosaicPixelCache(maxEntries: 2)
+        cache.setSource(source1)
+
+        let bounds = CGRect(x: 0, y: 0, width: 240, height: 160)
+        let item12 = AnnotationItem(
+            geometry: .mosaicRect(rect: Rect2D(x: 20, y: 20, width: 80, height: 60), pixelSize: 12.0),
+            style: .solid(.presentifyBlack),
+            lineWidth: 4.0
+        )
+
+        // Repeated draws with the same block size must only generate once
+        for _ in 0..<5 {
+            let outCtx = try #require(makeBitmapContext(width: 240, height: 160))
+            CanvasRenderer.renderAnnotations(
+                in: outCtx,
+                items: [item12],
+                draftItem: nil,
+                selectionRect: nil,
+                settings: AppSettings(),
+                now: Date().timeIntervalSinceReferenceDate,
+                mosaicSourceImage: source1,
+                mosaicCache: cache,
+                canvasBounds: bounds
+            )
+        }
+        #expect(cache.generationCount == 1)
+
+        // Different block size generates once more
+        let img18a = try #require(cache.pixelatedImage(forPixelSize: 18.0, canvasWidth: 240))
+        let img18b = try #require(cache.pixelatedImage(forPixelSize: 18.0, canvasWidth: 240))
+        #expect(img18a === img18b)
+        #expect(cache.generationCount == 2)
+
+        // Third distinct block size evicts LRU (12) under maxEntries=2
+        _ = try #require(cache.pixelatedImage(forPixelSize: 8.0, canvasWidth: 240))
+        #expect(cache.generationCount == 3)
+
+        // Switching source invalidates cached entries
+        cache.setSource(source2)
+        let afterSwap = try #require(cache.pixelatedImage(forPixelSize: 8.0, canvasWidth: 240))
+        #expect(afterSwap.width > 0)
+        #expect(cache.generationCount == 4)
+
+        cache.setSource(nil)
+        #expect(!cache.hasSource)
+        #expect(cache.pixelatedImage(forPixelSize: 12.0, canvasWidth: 240) == nil)
+    }
+
+    @Test("GeometryEngine.clampRect pulls offscreen toolbar frames back onto visible screens after monitor unplug")
+    func clampRectHandlesMonitorDisconnectAndNegativeOrigins() {
+        let builtinScreen = Rect2D(x: 0, y: 0, width: 1440, height: 875)
+        let leftMonitor = Rect2D(x: -1920, y: 0, width: 1920, height: 1055)
+
+        // Toolbar was positioned on an external monitor to the right (x=2100) that was just unplugged
+        let offscreenRight = Rect2D(x: 2100, y: 950, width: 1020, height: 104)
+        let clampedToBuiltin = GeometryEngine.clampRect(offscreenRight, intoVisibleFrames: [builtinScreen], margin: 8)
+        #expect(clampedToBuiltin.minX >= builtinScreen.minX + 8)
+        #expect(clampedToBuiltin.maxX <= builtinScreen.maxX - 8)
+        #expect(clampedToBuiltin.minY >= builtinScreen.minY + 8)
+        #expect(clampedToBuiltin.maxY <= builtinScreen.maxY - 8)
+
+        // Toolbar mostly on a negative-origin left monitor stays clamped on that left monitor
+        let onLeftMonitor = Rect2D(x: -1500, y: 1000, width: 1020, height: 104)
+        let clampedLeft = GeometryEngine.clampRect(onLeftMonitor, intoVisibleFrames: [builtinScreen, leftMonitor], margin: 8)
+        #expect(clampedLeft.minX >= leftMonitor.minX + 8)
+        #expect(clampedLeft.maxX <= leftMonitor.maxX - 8)
+        #expect(clampedLeft.maxY <= leftMonitor.maxY - 8)
+    }
+
+    @Test("AppSettings detects in-app shortcut conflicts while excluding the action being edited")
+    func shortcutConflictDetection() {
+        let settings = AppSettings()
+        let annotateCombo = settings.shortcut(for: .toggleAnnotate) // ⌃A
+        let spotlightCombo = settings.shortcut(for: .toggleSpotlight) // ⌃L
+
+        // Assigning ⌃A to toggleSpotlight conflicts with toggleAnnotate
+        #expect(settings.conflictingAction(for: annotateCombo, excluding: .toggleSpotlight) == .toggleAnnotate)
+        // Re-assigning ⌃A to toggleAnnotate itself is not a conflict
+        #expect(settings.conflictingAction(for: annotateCombo, excluding: .toggleAnnotate) == nil)
+        // Assigning ⌃L to toggleZoom conflicts with toggleSpotlight
+        #expect(settings.conflictingAction(for: spotlightCombo, excluding: .toggleZoom) == .toggleSpotlight)
+        // Unused combo has no conflict
+        let unused = KeyCombo(keyCode: 111, modifiers: [.command, .option]) // ⌥⌘F12
+        #expect(settings.conflictingAction(for: unused, excluding: .toggleAnnotate) == nil)
     }
 
     private func extractFormatSpecifiers(from text: String, regex: NSRegularExpression) -> [String] {

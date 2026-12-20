@@ -21,7 +21,13 @@ public enum AppLanguage: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 public enum L10n: Sendable {
+    private struct BundleCacheState: @unchecked Sendable {
+        var resourceBundle: Bundle?
+        var localeBundles: [String: Bundle] = [:]
+    }
+
     private static let languageLock = OSAllocatedUnfairLock<AppLanguage>(initialState: .system)
+    private static let bundleCacheLock = OSAllocatedUnfairLock<BundleCacheState>(initialState: BundleCacheState())
 
     public static var language: AppLanguage {
         get { languageLock.withLock { $0 } }
@@ -52,6 +58,20 @@ public enum L10n: Sendable {
     }
 
     public static var resourceBundle: Bundle {
+        if let cached = bundleCacheLock.withLock({ $0.resourceBundle }) {
+            return cached
+        }
+        let resolved = resolveResourceBundle()
+        return bundleCacheLock.withLock { state in
+            if let existing = state.resourceBundle {
+                return existing
+            }
+            state.resourceBundle = resolved
+            return resolved
+        }
+    }
+
+    private static func resolveResourceBundle() -> Bundle {
         // 1. Packaged .app bundle: Contents/Resources/ScreenMark_ScreenMarkCore.bundle
         if let resourceURL = Bundle.main.resourceURL {
             let bundled = resourceURL.appendingPathComponent("ScreenMark_ScreenMarkCore.bundle")
@@ -74,6 +94,20 @@ public enum L10n: Sendable {
     }
 
     public static func bundle(for localeCode: String) -> Bundle {
+        if let cached = bundleCacheLock.withLock({ $0.localeBundles[localeCode] }) {
+            return cached
+        }
+        let resolved = resolveLocaleBundle(for: localeCode)
+        return bundleCacheLock.withLock { state in
+            if let existing = state.localeBundles[localeCode] {
+                return existing
+            }
+            state.localeBundles[localeCode] = resolved
+            return resolved
+        }
+    }
+
+    private static func resolveLocaleBundle(for localeCode: String) -> Bundle {
         let base = resourceBundle
         for candidate in [localeCode, localeCode.lowercased()] {
             if let path = base.path(forResource: candidate, ofType: "lproj"),
@@ -93,6 +127,14 @@ public enum L10n: Sendable {
             return fallback
         }
         return base
+    }
+
+    /// Clears cached Bundle lookups (primarily useful for deterministic unit tests).
+    public static func resetBundleCaches() {
+        bundleCacheLock.withLock { state in
+            state.resourceBundle = nil
+            state.localeBundles.removeAll()
+        }
     }
 
     public static func string(_ key: String, language: AppLanguage? = nil) -> String {

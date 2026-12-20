@@ -49,6 +49,7 @@ public final class FloatingToolbarPanel: NSPanel {
     public var hasUserPositioned = false
     private let hostingView: NSHostingView<FloatingToolbarView>
     public let tooltipState = HoverTooltipState(delaySeconds: 2.0)
+    private nonisolated(unsafe) var screenParametersObserver: NSObjectProtocol?
 
     public init(controller: AppController) {
         let rootView = FloatingToolbarView(controller: controller, tooltipState: tooltipState)
@@ -77,10 +78,40 @@ public final class FloatingToolbarPanel: NSPanel {
         hosting.frame = self.contentRect(forFrameRect: self.frame)
         self.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
+
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.clampFrameToVisibleScreens()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = screenParametersObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public override var canBecomeKey: Bool { false }
     public override var canBecomeMain: Bool { false }
+
+    public func clampFrameToVisibleScreens(preferredScreen: NSScreen? = nil) {
+        var visibleFrames = NSScreen.screens.map { Rect2D($0.visibleFrame) }
+        if visibleFrames.isEmpty, let fallback = preferredScreen ?? NSScreen.main {
+            visibleFrames = [Rect2D(fallback.visibleFrame)]
+        }
+        guard !visibleFrames.isEmpty else { return }
+
+        let currentRect = Rect2D(frame)
+        let clamped = GeometryEngine.clampRect(currentRect, intoVisibleFrames: visibleFrames, margin: 8.0)
+        if abs(clamped.x - currentRect.x) > 0.5 || abs(clamped.y - currentRect.y) > 0.5 {
+            setFrame(clamped.cgRect, display: true)
+        }
+    }
 
     public func setVisible(_ visible: Bool, on screen: NSScreen?) {
         if visible {
@@ -96,6 +127,7 @@ public final class FloatingToolbarPanel: NSPanel {
                 let newX = frame.midX - targetWidth / 2.0
                 setFrame(NSRect(x: newX, y: frame.origin.y, width: targetWidth, height: targetHeight), display: true)
             }
+            clampFrameToVisibleScreens(preferredScreen: screen)
             hostingView.frame = NSRect(origin: .zero, size: frame.size)
             hostingView.layoutSubtreeIfNeeded()
             if !isVisible {

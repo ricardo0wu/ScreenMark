@@ -18,10 +18,10 @@ public final class MouseTrackerService {
     private nonisolated(unsafe) var globalFlagsMonitor: Any?
     private nonisolated(unsafe) var localFlagsMonitor: Any?
     private var isTrackingHighFrequency = false
+    private var isClickMonitoringEnabled = false
+    private var isModifierMonitoringEnabled = false
 
-    public init() {
-        installMonitors()
-    }
+    public init() {}
 
     deinit {
         timer?.invalidate()
@@ -46,6 +46,53 @@ public final class MouseTrackerService {
             RunLoop.main.add(t, forMode: .common)
             timer = t
             pollMouse()
+        }
+    }
+
+    public func setClickMonitoringEnabled(_ enabled: Bool) {
+        guard enabled != isClickMonitoringEnabled else { return }
+        isClickMonitoringEnabled = enabled
+
+        if enabled {
+            globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                Task { @MainActor in
+                    self?.recordClick()
+                }
+            }
+            localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                Task { @MainActor in
+                    self?.recordClick()
+                }
+                return event
+            }
+        } else {
+            if let m = globalClickMonitor { NSEvent.removeMonitor(m); globalClickMonitor = nil }
+            if let m = localClickMonitor { NSEvent.removeMonitor(m); localClickMonitor = nil }
+            activeRipples.removeAll()
+        }
+    }
+
+    public func setModifierMonitoringEnabled(_ enabled: Bool) {
+        guard enabled != isModifierMonitoringEnabled else { return }
+        isModifierMonitoringEnabled = enabled
+
+        if enabled {
+            globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+                let flags = event.modifierFlags
+                Task { @MainActor in
+                    self?.onModifierFlagsChanged?(flags)
+                }
+            }
+            localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
+                let flags = event.modifierFlags
+                Task { @MainActor in
+                    self?.onModifierFlagsChanged?(flags)
+                }
+                return event
+            }
+        } else {
+            if let m = globalFlagsMonitor { NSEvent.removeMonitor(m); globalFlagsMonitor = nil }
+            if let m = localFlagsMonitor { NSEvent.removeMonitor(m); localFlagsMonitor = nil }
         }
     }
 
@@ -81,33 +128,6 @@ public final class MouseTrackerService {
         }
         activeRipples.removeAll { $0.isExpired(at: now) }
         onMouseTick?(currentGlobalLocation, now)
-    }
-
-    private func installMonitors() {
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in
-                self?.recordClick()
-            }
-        }
-        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            Task { @MainActor in
-                self?.recordClick()
-            }
-            return event
-        }
-        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
-            let flags = event.modifierFlags
-            Task { @MainActor in
-                self?.onModifierFlagsChanged?(flags)
-            }
-        }
-        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] event in
-            let flags = event.modifierFlags
-            Task { @MainActor in
-                self?.onModifierFlagsChanged?(flags)
-            }
-            return event
-        }
     }
 
     private func recordClick() {
