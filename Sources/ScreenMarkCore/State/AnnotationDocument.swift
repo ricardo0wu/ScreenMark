@@ -1,20 +1,35 @@
 import Foundation
 
+public struct UndoCoalescingKey: Equatable, Hashable, Sendable {
+    public let itemID: UUID
+    public let action: String
+
+    public init(itemID: UUID, action: String) {
+        self.itemID = itemID
+        self.action = action
+    }
+}
+
 public struct AnnotationDocument: Equatable, Sendable {
     public private(set) var items: [AnnotationItem]
     private var undoStack: [[AnnotationItem]]
     private var redoStack: [[AnnotationItem]]
     private let maxUndoDepth: Int
+    private var lastCoalescingKey: UndoCoalescingKey?
+    private var lastCoalescingTimestamp: TimeInterval?
 
     public init(items: [AnnotationItem] = [], maxUndoDepth: Int = 100) {
         self.items = items
         self.undoStack = []
         self.redoStack = []
         self.maxUndoDepth = maxUndoDepth
+        self.lastCoalescingKey = nil
+        self.lastCoalescingTimestamp = nil
     }
 
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }
+    public var undoCount: Int { undoStack.count }
     public var isEmpty: Bool { items.isEmpty }
 
     public var hasAutoErasingItems: Bool {
@@ -31,6 +46,8 @@ public struct AnnotationDocument: Equatable, Sendable {
         guard let previous = undoStack.popLast() else { return false }
         redoStack.append(items)
         items = previous
+        lastCoalescingKey = nil
+        lastCoalescingTimestamp = nil
         return true
     }
 
@@ -39,6 +56,8 @@ public struct AnnotationDocument: Equatable, Sendable {
         guard let next = redoStack.popLast() else { return false }
         undoStack.append(items)
         items = next
+        lastCoalescingKey = nil
+        lastCoalescingTimestamp = nil
         return true
     }
 
@@ -138,9 +157,20 @@ public struct AnnotationDocument: Equatable, Sendable {
     }
 
     @discardableResult
-    public mutating func moveItem(id: UUID, dx: Double, dy: Double) -> Bool {
-        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
-        pushUndoSnapshot()
+    public mutating func moveItem(
+        id: UUID,
+        dx: Double,
+        dy: Double,
+        coalescingKey: UndoCoalescingKey? = nil,
+        timestamp: TimeInterval = Date().timeIntervalSinceReferenceDate,
+        coalescingWindow: TimeInterval = 0.35
+    ) -> Bool {
+        guard dx != 0 || dy != 0, let idx = items.firstIndex(where: { $0.id == id }) else { return false }
+        pushUndoSnapshot(
+            coalescingKey: coalescingKey?.itemID == id ? coalescingKey : nil,
+            timestamp: timestamp,
+            coalescingWindow: coalescingWindow
+        )
         items[idx].geometry = items[idx].geometry.translated(dx: dx, dy: dy)
         return true
     }
@@ -159,9 +189,20 @@ public struct AnnotationDocument: Equatable, Sendable {
     }
 
     @discardableResult
-    public mutating func updateItem(id: UUID, newItem: AnnotationItem) -> Bool {
-        guard let idx = items.firstIndex(where: { $0.id == id }) else { return false }
-        pushUndoSnapshot()
+    public mutating func updateItem(
+        id: UUID,
+        newItem: AnnotationItem,
+        coalescingKey: UndoCoalescingKey? = nil,
+        timestamp: TimeInterval = Date().timeIntervalSinceReferenceDate,
+        coalescingWindow: TimeInterval = 0.35
+    ) -> Bool {
+        guard newItem.id == id, let idx = items.firstIndex(where: { $0.id == id }),
+              items[idx] != newItem else { return false }
+        pushUndoSnapshot(
+            coalescingKey: coalescingKey?.itemID == id ? coalescingKey : nil,
+            timestamp: timestamp,
+            coalescingWindow: coalescingWindow
+        )
         items[idx] = newItem
         return true
     }
@@ -215,11 +256,28 @@ public struct AnnotationDocument: Equatable, Sendable {
         return before - items.count
     }
 
-    private mutating func pushUndoSnapshot() {
+    private mutating func pushUndoSnapshot(
+        coalescingKey: UndoCoalescingKey? = nil,
+        timestamp: TimeInterval = Date().timeIntervalSinceReferenceDate,
+        coalescingWindow: TimeInterval = 0.35
+    ) {
+        if let key = coalescingKey,
+           key == lastCoalescingKey,
+           let lastTs = lastCoalescingTimestamp,
+           timestamp >= lastTs,
+           (timestamp - lastTs) <= coalescingWindow,
+           redoStack.isEmpty,
+           !undoStack.isEmpty {
+            lastCoalescingTimestamp = timestamp
+            return
+        }
+
         undoStack.append(items)
         if undoStack.count > maxUndoDepth {
             undoStack.removeFirst(undoStack.count - maxUndoDepth)
         }
         redoStack.removeAll()
+        lastCoalescingKey = coalescingKey
+        lastCoalescingTimestamp = coalescingKey != nil ? timestamp : nil
     }
 }

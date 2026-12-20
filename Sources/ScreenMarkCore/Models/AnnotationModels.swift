@@ -208,9 +208,22 @@ public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
     public var style: StrokeColorStyle
     public var lineWidth: Double
     public var opacity: Double
+    public var isHighlighter: Bool
     public var createdAt: TimeInterval
     public var autoEraseDuration: TimeInterval?
     public var displayID: UInt32?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case geometry
+        case style
+        case lineWidth
+        case opacity
+        case isHighlighter
+        case createdAt
+        case autoEraseDuration
+        case displayID
+    }
 
     public init(
         id: UUID = UUID(),
@@ -218,6 +231,7 @@ public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
         style: StrokeColorStyle,
         lineWidth: Double,
         opacity: Double = 1.0,
+        isHighlighter: Bool? = nil,
         createdAt: TimeInterval = Date().timeIntervalSinceReferenceDate,
         autoEraseDuration: TimeInterval? = nil,
         displayID: UInt32? = nil
@@ -227,9 +241,40 @@ public struct AnnotationItem: Codable, Equatable, Identifiable, Sendable {
         self.style = style
         self.lineWidth = lineWidth
         self.opacity = opacity
+        if let explicit = isHighlighter {
+            self.isHighlighter = explicit
+        } else if case .highlighter = geometry {
+            self.isHighlighter = true
+        } else {
+            self.isHighlighter = false
+        }
         self.createdAt = createdAt
         self.autoEraseDuration = autoEraseDuration
         self.displayID = displayID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.geometry = try container.decode(AnnotationGeometry.self, forKey: .geometry)
+        self.style = try container.decode(StrokeColorStyle.self, forKey: .style)
+        self.lineWidth = try container.decode(Double.self, forKey: .lineWidth)
+        self.opacity = try container.decode(Double.self, forKey: .opacity)
+        if let decoded = try container.decodeIfPresent(Bool.self, forKey: .isHighlighter) {
+            self.isHighlighter = decoded
+        } else {
+            switch self.geometry {
+            case .highlighter:
+                self.isHighlighter = true
+            case .line where self.opacity < 0.99:
+                self.isHighlighter = true
+            default:
+                self.isHighlighter = false
+            }
+        }
+        self.createdAt = try container.decode(TimeInterval.self, forKey: .createdAt)
+        self.autoEraseDuration = try container.decodeIfPresent(TimeInterval.self, forKey: .autoEraseDuration)
+        self.displayID = try container.decodeIfPresent(UInt32.self, forKey: .displayID)
     }
 
     public func effectiveAlpha(at now: TimeInterval, fadeWindow: TimeInterval = 0.65) -> Double {

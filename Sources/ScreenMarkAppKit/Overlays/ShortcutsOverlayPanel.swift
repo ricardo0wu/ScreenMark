@@ -12,7 +12,7 @@ public final class ShortcutsOverlayPanel: NSPanel {
             defer: false
         )
 
-        self.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+        self.level = OverlayWindowLevel.shortcutsCheatsheet.windowLevel
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear

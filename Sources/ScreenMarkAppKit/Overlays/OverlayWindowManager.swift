@@ -10,7 +10,8 @@ public final class OverlayWindowManager {
 
     public var onScreensChanged: (() -> Void)?
 
-    public init(canvasDelegate: AnnotationCanvasDelegate) {
+    public init(canvasDelegate: AnnotationCanvasDelegate, createPanels: Bool = true) {
+        guard createPanels else { return }
         self.canvasDelegate = canvasDelegate
         NotificationCenter.default.addObserver(
             self,
@@ -57,8 +58,9 @@ public final class OverlayWindowManager {
     }
 
     public func updateAnnotationVisibility(state: PresentationCoordinatorState) {
-        let shouldShow = state.isAnnotating || state.isWhiteboardActive || !state.screenDocument.isEmpty
-        let shouldCapture = state.shouldCaptureMouseForAnnotation
+        let plan = state.overlayVisibility
+        let shouldShow = plan.showAnnotationCanvas
+        let shouldCapture = plan.captureMouseForAnnotation
 
         for (id, panel) in annotationPanels {
             if let screen = NSScreen.screens.first(where: { $0.displayID == id }) {
@@ -81,9 +83,10 @@ public final class OverlayWindowManager {
         }
     }
 
-    public func focusActiveAnnotationPanel() {
+    public func focusActiveAnnotationPanel(activate: Bool = false) {
         let activeScreen = screenContaining(globalPoint: Point2D(NSEvent.mouseLocation))
         if let id = activeScreen?.displayID, let panel = annotationPanels[id] {
+            if activate { NSApp.activate(ignoringOtherApps: true) }
             panel.makeKeyAndOrderFront(nil)
             panel.makeFirstResponder(panel.canvasView)
         }
@@ -143,7 +146,7 @@ public final class OverlayWindowManager {
         now: TimeInterval,
         forceRedraw: Bool = false
     ) {
-        let anyActive = state.anyCursorEffectActive
+        let anyActive = state.overlayVisibility.showCursorEffects
         for (id, panel) in cursorPanels {
             guard let screen = NSScreen.screens.first(where: { $0.displayID == id }) else {
                 panel.effectsView.resetRenderCache()

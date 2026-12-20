@@ -64,7 +64,7 @@ public final class FloatingToolbarPanel: NSPanel {
             defer: false
         )
 
-        self.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        self.level = OverlayWindowLevel.floatingToolbar.windowLevel
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear

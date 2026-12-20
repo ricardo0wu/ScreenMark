@@ -9,6 +9,7 @@ let package = Package(
     ],
     products: [
         .library(name: "ScreenMarkCore", targets: ["ScreenMarkCore"]),
+        .library(name: "ScreenMarkAppKit", targets: ["ScreenMarkAppKit"]),
         .executable(name: "ScreenMark", targets: ["ScreenMarkApp"])
     ],
     targets: [
@@ -20,23 +21,34 @@ let package = Package(
                 .process("Resources")
             ]
         ),
-        .executableTarget(
-            name: "ScreenMarkApp",
+        .target(
+            name: "ScreenMarkAppKit",
             dependencies: ["ScreenMarkCore"],
-            path: "Sources/ScreenMarkApp",
+            path: "Sources/ScreenMarkAppKit",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("Carbon"),
+                .linkedFramework("CoreImage"),
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("ServiceManagement"),
                 .linkedFramework("Vision")
             ]
         ),
+        .executableTarget(
+            name: "ScreenMarkApp",
+            dependencies: ["ScreenMarkAppKit"],
+            path: "Sources/ScreenMarkApp"
+        ),
         .testTarget(
             name: "ScreenMarkCoreTests",
             dependencies: ["ScreenMarkCore"],
             path: "Tests/ScreenMarkCoreTests"
+        ),
+        .testTarget(
+            name: "ScreenMarkAppTests",
+            dependencies: ["ScreenMarkCore", "ScreenMarkAppKit"],
+            path: "Tests/ScreenMarkAppTests"
         )
     ]
 )

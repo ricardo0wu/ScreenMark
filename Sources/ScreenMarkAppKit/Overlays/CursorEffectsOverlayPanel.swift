@@ -19,7 +19,7 @@ public final class CursorEffectsOverlayPanel: NSPanel {
             defer: false
         )
 
-        self.level = .screenSaver
+        self.level = OverlayWindowLevel.cursorEffects.windowLevel
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear

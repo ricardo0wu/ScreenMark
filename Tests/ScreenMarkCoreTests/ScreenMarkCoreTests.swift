@@ -761,6 +761,8 @@ struct ScreenMarkCoreTests {
         settings.language = .simplifiedChinese
         let rawObj = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(settings)) as? [String: Any]
         var legacyDict = try #require(rawObj)
+        legacyDict.removeValue(forKey: "schemaVersion")
+        legacyDict.removeValue(forKey: "language")
         legacyDict.removeValue(forKey: "languageStorage")
         let legacyData = try JSONSerialization.data(withJSONObject: legacyDict)
         let legacyDecoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)

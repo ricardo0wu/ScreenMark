@@ -144,42 +144,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         container.wantsLayer = true
         container.layer?.backgroundColor = NSColor(srgbRed: 0.14, green: 0.18, blue: 0.25, alpha: 1).cgColor
 
-        let font = NSFont.systemFont(ofSize: 28, weight: .semibold)
-        let wrapper = NSView(frame: NSRect(x: 70, y: 62, width: 420, height: 56))
-        wrapper.wantsLayer = true
-        wrapper.shadow = {
-            let s = NSShadow()
-            s.shadowColor = NSColor.black.withAlphaComponent(0.32)
-            s.shadowBlurRadius = 18
-            s.shadowOffset = NSSize(width: 0, height: -6)
-            return s
-        }()
-
-        let blur = NSVisualEffectView(frame: wrapper.bounds)
-        blur.material = .hudWindow
-        blur.blendingMode = .withinWindow
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerRadius = 11
-        blur.layer?.cornerCurve = .continuous
-        blur.layer?.masksToBounds = true
-        blur.layer?.borderWidth = 0.75
-        blur.layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
-
-        let field = NSTextField(frame: NSRect(x: 14, y: 6, width: 392, height: 42))
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.font = font
-        field.textColor = NSColor(cgColor: RGBAColor.presentifyWhite.cgColor)
-        field.stringValue = L10n.string("selfcheck.text_box_sample")
-        blur.addSubview(field)
-        wrapper.addSubview(blur)
-        container.addSubview(wrapper)
-
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = container
+        let editor = InlineTextEditorOverlay()
+        editor.open(request: TextEditorRequest(
+            origin: Point2D(x: 84, y: 78),
+            initialText: L10n.string("selfcheck.text_box_sample"),
+            fontSize: 28,
+            style: .solid(.presentifyWhite)
+        ), in: container)
+        defer { editor.dismissWithoutCommit() }
         container.layoutSubtreeIfNeeded()
         if let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) {
             container.cacheDisplay(in: container.bounds, to: rep)

@@ -2,6 +2,29 @@ import CoreGraphics
 import CoreText
 import Foundation
 
+public enum TransformHandle: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
+    case startPoint
+    case endPoint
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+    case top
+    case bottom
+    case left
+    case right
+}
+
+public struct HandlePosition: Equatable, Hashable, Sendable {
+    public let handle: TransformHandle
+    public let point: Point2D
+
+    public init(handle: TransformHandle, point: Point2D) {
+        self.handle = handle
+        self.point = point
+    }
+}
+
 public enum GeometryEngine {
     /// Creates a CoreText system UI semibold font matching `NSFont.systemFont(ofSize:weight:.semibold)`
     /// so inline text editing and committed CoreText canvas rendering share identical metrics and glyph fallback.
@@ -262,6 +285,164 @@ public enum GeometryEngine {
             y: box.maxY - size / 2.0,
             width: size,
             height: size
+        )
+    }
+
+    /// The badge's padded hit area can overlap a corner. Never delete a handle being grabbed.
+    public static func hitTestDeleteBadge(for item: AnnotationItem, at point: Point2D) -> Bool {
+        let badge = selectionDeleteButtonRect(for: item)
+        let center = Point2D(x: badge.midX, y: badge.midY)
+        return center.distance(to: point) <= badge.width / 2 + 4
+            && hitTestTransformHandle(for: item, at: point) == nil
+    }
+
+    /// Returns the visually rendered interactive transform handles for a selected annotation:
+    /// - Line / Arrow: 2 endpoint handles (`.startPoint`, `.endPoint`)
+    /// - Rectangle / Circle / Mosaic block: 4 corner handles (`.topLeft`, `.topRight`, `.bottomLeft`, `.bottomRight`)
+    public static func visibleTransformHandles(for item: AnnotationItem) -> [HandlePosition] {
+        switch item.geometry {
+        case .line(let start, let end), .arrow(let start, let end):
+            return [
+                HandlePosition(handle: .startPoint, point: start),
+                HandlePosition(handle: .endPoint, point: end)
+            ]
+        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _):
+            return [
+                HandlePosition(handle: .bottomLeft, point: Point2D(x: rect.minX, y: rect.minY)),
+                HandlePosition(handle: .bottomRight, point: Point2D(x: rect.maxX, y: rect.minY)),
+                HandlePosition(handle: .topLeft, point: Point2D(x: rect.minX, y: rect.maxY)),
+                HandlePosition(handle: .topRight, point: Point2D(x: rect.maxX, y: rect.maxY))
+            ]
+        case .freehand, .highlighter, .mosaicStroke, .text:
+            return []
+        }
+    }
+
+    /// Hit-tests interactive transform handles for the selected annotation.
+    /// Corners / endpoints take priority; box shapes also allow dragging along all 4 edges.
+    public static func hitTestTransformHandle(
+        for item: AnnotationItem,
+        at point: Point2D,
+        tolerance: Double = 10.0
+    ) -> TransformHandle? {
+        for pos in visibleTransformHandles(for: item) {
+            if point.distance(to: pos.point) <= tolerance {
+                return pos.handle
+            }
+        }
+        switch item.geometry {
+        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _):
+            let edgeTol = min(tolerance, 8.0)
+            if abs(point.x - rect.minX) <= edgeTol && point.y >= rect.minY + edgeTol && point.y <= rect.maxY - edgeTol {
+                return .left
+            }
+            if abs(point.x - rect.maxX) <= edgeTol && point.y >= rect.minY + edgeTol && point.y <= rect.maxY - edgeTol {
+                return .right
+            }
+            if abs(point.y - rect.maxY) <= edgeTol && point.x >= rect.minX + edgeTol && point.x <= rect.maxX - edgeTol {
+                return .top
+            }
+            if abs(point.y - rect.minY) <= edgeTol && point.x >= rect.minX + edgeTol && point.x <= rect.maxX - edgeTol {
+                return .bottom
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// Applies an interactive transform handle drag to `geometry`, supporting Shift 45° angle snapping
+    /// for lines/arrows and Shift 1:1 aspect lock for corner resizing on box shapes.
+    public static func applyingTransformHandle(
+        _ handle: TransformHandle,
+        to geometry: AnnotationGeometry,
+        currentPoint: Point2D,
+        preserveAspectOrSnap: Bool
+    ) -> AnnotationGeometry {
+        switch geometry {
+        case .line(let start, let end):
+            switch handle {
+            case .startPoint:
+                let newStart = preserveAspectOrSnap ? snapLine(from: end, to: currentPoint) : currentPoint
+                return .line(start: newStart, end: end)
+            case .endPoint:
+                let newEnd = preserveAspectOrSnap ? snapLine(from: start, to: currentPoint) : currentPoint
+                return .line(start: start, end: newEnd)
+            default:
+                return geometry
+            }
+
+        case .arrow(let start, let end):
+            switch handle {
+            case .startPoint:
+                let newStart = preserveAspectOrSnap ? snapLine(from: end, to: currentPoint) : currentPoint
+                return .arrow(start: newStart, end: end)
+            case .endPoint:
+                let newEnd = preserveAspectOrSnap ? snapLine(from: start, to: currentPoint) : currentPoint
+                return .arrow(start: start, end: newEnd)
+            default:
+                return geometry
+            }
+
+        case .rectangle(let rect, let filled):
+            let updated = resizedBox(rect, handle: handle, to: currentPoint, lockAspect: preserveAspectOrSnap)
+            return .rectangle(rect: updated, filled: filled)
+
+        case .circle(let rect, let filled):
+            let updated = resizedBox(rect, handle: handle, to: currentPoint, lockAspect: preserveAspectOrSnap)
+            return .circle(rect: updated, filled: filled)
+
+        case .mosaicRect(let rect, let pixelSize):
+            let updated = resizedBox(rect, handle: handle, to: currentPoint, lockAspect: preserveAspectOrSnap)
+            return .mosaicRect(rect: updated, pixelSize: pixelSize)
+
+        default:
+            return geometry
+        }
+    }
+
+    private static func resizedBox(
+        _ rect: Rect2D,
+        handle: TransformHandle,
+        to currentPoint: Point2D,
+        lockAspect: Bool
+    ) -> Rect2D {
+        let minSide = 8.0
+        let rawRect: Rect2D
+        switch handle {
+        case .topLeft:
+            let anchor = Point2D(x: rect.maxX, y: rect.minY)
+            rawRect = lockAspect ? constrainedSquareRect(from: anchor, to: currentPoint) : Rect2D(from: anchor, to: currentPoint)
+        case .topRight:
+            let anchor = Point2D(x: rect.minX, y: rect.minY)
+            rawRect = lockAspect ? constrainedSquareRect(from: anchor, to: currentPoint) : Rect2D(from: anchor, to: currentPoint)
+        case .bottomLeft:
+            let anchor = Point2D(x: rect.maxX, y: rect.maxY)
+            rawRect = lockAspect ? constrainedSquareRect(from: anchor, to: currentPoint) : Rect2D(from: anchor, to: currentPoint)
+        case .bottomRight:
+            let anchor = Point2D(x: rect.minX, y: rect.maxY)
+            rawRect = lockAspect ? constrainedSquareRect(from: anchor, to: currentPoint) : Rect2D(from: anchor, to: currentPoint)
+        case .left:
+            let nx = min(currentPoint.x, rect.maxX - minSide)
+            rawRect = Rect2D(x: nx, y: rect.minY, width: max(minSide, rect.maxX - nx), height: rect.height)
+        case .right:
+            let maxX = max(currentPoint.x, rect.minX + minSide)
+            rawRect = Rect2D(x: rect.minX, y: rect.minY, width: max(minSide, maxX - rect.minX), height: rect.height)
+        case .top:
+            let maxY = max(currentPoint.y, rect.minY + minSide)
+            rawRect = Rect2D(x: rect.minX, y: rect.minY, width: rect.width, height: max(minSide, maxY - rect.minY))
+        case .bottom:
+            let ny = min(currentPoint.y, rect.maxY - minSide)
+            rawRect = Rect2D(x: rect.minX, y: ny, width: rect.width, height: max(minSide, rect.maxY - ny))
+        case .startPoint, .endPoint:
+            return rect
+        }
+
+        return Rect2D(
+            x: rawRect.x,
+            y: rawRect.y,
+            width: max(minSide, rawRect.width),
+            height: max(minSide, rawRect.height)
         )
     }
 

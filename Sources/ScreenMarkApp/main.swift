@@ -1,4 +1,5 @@
 import AppKit
+import ScreenMarkAppKit
 
 @MainActor
 func bootstrapScreenMark() {

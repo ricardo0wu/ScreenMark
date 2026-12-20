@@ -28,6 +28,56 @@ public struct ClickRipple: Equatable, Identifiable, Sendable {
     }
 }
 
+public struct SuspendedCaptureContext: Equatable, Sendable {
+    public var wasAnnotating: Bool
+    public var wasToolbarVisible: Bool
+    public var wasShortcutsVisible: Bool
+    public var wasWhiteboardActive: Bool
+
+    public init(
+        wasAnnotating: Bool,
+        wasToolbarVisible: Bool,
+        wasShortcutsVisible: Bool,
+        wasWhiteboardActive: Bool
+    ) {
+        self.wasAnnotating = wasAnnotating
+        self.wasToolbarVisible = wasToolbarVisible
+        self.wasShortcutsVisible = wasShortcutsVisible
+        self.wasWhiteboardActive = wasWhiteboardActive
+    }
+}
+
+public enum OverlaySessionPhase: Equatable, Sendable {
+    case idle
+    case annotating
+    case regionCapturing(SuspendedCaptureContext)
+}
+
+public struct OverlayVisibilityPlan: Equatable, Sendable {
+    public var showAnnotationCanvas: Bool
+    public var captureMouseForAnnotation: Bool
+    public var showFloatingToolbar: Bool
+    public var showShortcutsCheatsheet: Bool
+    public var showCursorEffects: Bool
+    public var interceptGlobalEscape: Bool
+
+    public init(
+        showAnnotationCanvas: Bool,
+        captureMouseForAnnotation: Bool,
+        showFloatingToolbar: Bool,
+        showShortcutsCheatsheet: Bool,
+        showCursorEffects: Bool,
+        interceptGlobalEscape: Bool
+    ) {
+        self.showAnnotationCanvas = showAnnotationCanvas
+        self.captureMouseForAnnotation = captureMouseForAnnotation
+        self.showFloatingToolbar = showFloatingToolbar
+        self.showShortcutsCheatsheet = showShortcutsCheatsheet
+        self.showCursorEffects = showCursorEffects
+        self.interceptGlobalEscape = interceptGlobalEscape
+    }
+}
+
 public struct PresentationCoordinatorState: Equatable, Sendable {
     public var isAnnotating: Bool = false
     public var showFloatingToolbar: Bool = true
@@ -35,6 +85,8 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     public var isInteractivePassThrough: Bool = false
     public var isTemporaryPassThroughHeld: Bool = false
     public var isShortcutsCheatsheetVisible: Bool = false
+    public var phase: OverlaySessionPhase = .idle
+    public var isTransientlyHiddenForFullCapture: Bool = false
 
     public var isCursorHighlightActive: Bool = false
     public var isSpotlightActive: Bool = false
@@ -47,6 +99,16 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     public var whiteboardDocument = AnnotationDocument()
 
     public init() {}
+
+    public var isRegionCaptureActive: Bool {
+        if case .regionCapturing = phase { return true }
+        return false
+    }
+
+    public var suspendedCaptureContext: SuspendedCaptureContext? {
+        if case .regionCapturing(let ctx) = phase { return ctx }
+        return nil
+    }
 
     public var effectivePassThrough: Bool {
         isInteractivePassThrough || isTemporaryPassThroughHeld
@@ -66,6 +128,19 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
         isCursorHighlightActive || isSpotlightActive || isZoomActive
     }
 
+    /// Single declarative visibility derivation for every ScreenMark overlay panel.
+    public var overlayVisibility: OverlayVisibilityPlan {
+        let suppressControls = isRegionCaptureActive || isTransientlyHiddenForFullCapture
+        return OverlayVisibilityPlan(
+            showAnnotationCanvas: isAnnotating || isWhiteboardActive || !screenDocument.isEmpty,
+            captureMouseForAnnotation: shouldCaptureMouseForAnnotation && !isRegionCaptureActive,
+            showFloatingToolbar: (isAnnotating || isWhiteboardActive) && showFloatingToolbar && !suppressControls,
+            showShortcutsCheatsheet: isShortcutsCheatsheetVisible && !suppressControls,
+            showCursorEffects: anyCursorEffectActive,
+            interceptGlobalEscape: shouldInterceptGlobalEscapeForPassThrough && !isRegionCaptureActive
+        )
+    }
+
     public var activeDocument: AnnotationDocument {
         get { isWhiteboardActive ? whiteboardDocument : screenDocument }
         set {
@@ -77,6 +152,47 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
         }
     }
 
+    @discardableResult
+    public mutating func beginRegionCapture() -> SuspendedCaptureContext {
+        let wasAnnotating = isAnnotating || isWhiteboardActive
+        let ctx = SuspendedCaptureContext(
+            wasAnnotating: wasAnnotating,
+            wasToolbarVisible: wasAnnotating && showFloatingToolbar,
+            wasShortcutsVisible: isShortcutsCheatsheetVisible,
+            wasWhiteboardActive: isWhiteboardActive
+        )
+        phase = .regionCapturing(ctx)
+        return ctx
+    }
+
+    @discardableResult
+    public mutating func finishRegionCapture(settings: AppSettings) -> SuspendedCaptureContext? {
+        guard case .regionCapturing(let ctx) = phase else { return nil }
+        if ctx.wasAnnotating && settings.autoFinishAnnotationAfterRegionCapture {
+            if ctx.wasWhiteboardActive {
+                whiteboardDocument.clear()
+            } else {
+                screenDocument.clear()
+            }
+            isAnnotating = false
+            isWhiteboardActive = false
+            isInteractivePassThrough = false
+            isTemporaryPassThroughHeld = false
+            isShortcutsCheatsheetVisible = false
+            phase = .idle
+        } else {
+            phase = (isAnnotating || isWhiteboardActive) ? .annotating : .idle
+        }
+        return ctx
+    }
+
+    @discardableResult
+    public mutating func cancelRegionCapture() -> SuspendedCaptureContext? {
+        guard case .regionCapturing(let ctx) = phase else { return nil }
+        phase = (isAnnotating || isWhiteboardActive) ? .annotating : .idle
+        return ctx
+    }
+
     public mutating func toggleAnnotation(showControls: Bool, settings: AppSettings) {
         if isAnnotating {
             isAnnotating = false
@@ -84,6 +200,9 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
             isInteractivePassThrough = false
             isTemporaryPassThroughHeld = false
             isShortcutsCheatsheetVisible = false
+            if !isRegionCaptureActive {
+                phase = .idle
+            }
             if settings.clearAnnotationsOnExit {
                 screenDocument.clear()
             }
@@ -92,12 +211,18 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
             showFloatingToolbar = showControls
             isInteractivePassThrough = false
             activeTool = settings.defaultTool
+            if !isRegionCaptureActive {
+                phase = .annotating
+            }
         }
     }
 
     public mutating func toggleWhiteboard(settings: AppSettings) {
         if isWhiteboardActive {
             isWhiteboardActive = false
+            if !isAnnotating && !isRegionCaptureActive {
+                phase = .idle
+            }
         } else {
             isWhiteboardActive = true
             if !isAnnotating {
@@ -105,6 +230,9 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
                 showFloatingToolbar = settings.showFloatingToolbarByDefault
             }
             isInteractivePassThrough = false
+            if !isRegionCaptureActive {
+                phase = .annotating
+            }
         }
     }
 

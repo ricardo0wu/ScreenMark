@@ -5,9 +5,11 @@ import SwiftUI
 @MainActor
 public final class OCRResultPanelController {
     private var panel: OCRResultNSPanel?
-    private let viewModel = OCRResultViewModel()
+    private let viewModel: OCRResultViewModel
 
-    public init() {}
+    public init(pasteboard: any PasteboardWriting) {
+        viewModel = OCRResultViewModel(pasteboard: pasteboard)
+    }
 
     public var windowNumber: Int? {
         guard let panel, panel.isVisible else { return nil }
@@ -15,14 +17,9 @@ public final class OCRResultPanelController {
     }
 
     public func show(result: OCRRecognitionResult, nearScreenRect anchorRect: NSRect?, on screen: NSScreen?) {
-        // Immediately copy full text to clipboard
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(result.text, forType: .string)
-
         viewModel.text = result.text
         viewModel.lineCount = result.lineCount
-        viewModel.copiedRecently = true
+        viewModel.copyAll()
 
         let targetPanel = panel ?? makePanel()
         panel = targetPanel
@@ -72,7 +69,7 @@ public final class OCRResultPanelController {
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
         p.isMovableByWindowBackground = true
-        p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 3)
+        p.level = OverlayWindowLevel.ocrResult.windowLevel
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.minSize = NSSize(width: 360, height: 220)
         p.isReleasedWhenClosed = false
@@ -108,11 +105,14 @@ private final class OCRResultViewModel: ObservableObject {
     @Published var localizationTick: Int = 0
 
     private var resetTask: Task<Void, Never>?
+    private let pasteboard: any PasteboardWriting
+
+    init(pasteboard: any PasteboardWriting) {
+        self.pasteboard = pasteboard
+    }
 
     func copyAll() {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(text, forType: .string)
+        pasteboard.writeString(text)
         copiedRecently = true
         resetTask?.cancel()
         resetTask = Task { @MainActor [weak self] in

@@ -24,10 +24,13 @@ public final class PinnedScreenshotManager {
     public private(set) var panels: [PinnedScreenshotPanel] = []
     private var closedHistory: [ClosedPinnedEntry] = []
     private let maxClosedHistory = 5
+    private let pasteboard: any PasteboardWriting
 
     public var onStateChanged: ((Int, Int) -> Void)?
 
-    public init() {}
+    public init(pasteboard: any PasteboardWriting = LivePasteboardWriter()) {
+        self.pasteboard = pasteboard
+    }
 
     public var count: Int { panels.count }
     public var closedCount: Int { closedHistory.count }
@@ -45,6 +48,7 @@ public final class PinnedScreenshotManager {
             pngData: pngData,
             initialFrame: screenRect,
             initialAlpha: alphaValue,
+            pasteboard: pasteboard,
             onStatusMessage: onStatusMessage
         ) { [weak self] closedPanel in
             self?.recordAndRemove(closedPanel)
@@ -144,6 +148,7 @@ public final class PinnedScreenshotPanel: NSPanel {
         pngData: Data,
         initialFrame: NSRect,
         initialAlpha: CGFloat = 1.0,
+        pasteboard: any PasteboardWriting,
         onStatusMessage: @escaping @MainActor (String) -> Void,
         onClose: @escaping @MainActor (PinnedScreenshotPanel) -> Void
     ) {
@@ -154,6 +159,7 @@ public final class PinnedScreenshotPanel: NSPanel {
             frame: NSRect(origin: .zero, size: initialFrame.size),
             cgImage: cgImage,
             pngData: pngData,
+            pasteboard: pasteboard,
             onStatusMessage: onStatusMessage
         )
 
@@ -164,7 +170,7 @@ public final class PinnedScreenshotPanel: NSPanel {
             defer: false
         )
 
-        self.level = .floating
+        self.level = OverlayWindowLevel.pinnedCard.windowLevel
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         self.isOpaque = false
         self.backgroundColor = .clear
@@ -407,6 +413,7 @@ private final class SlimTrackControl: NSView {
 public final class PinnedScreenshotContentView: NSView {
     public let cgImage: CGImage
     public let pngData: Data
+    private let pasteboard: any PasteboardWriting
     private let onStatusMessage: @MainActor (String) -> Void
 
     public var onRequestClose: (() -> Void)?
@@ -432,10 +439,12 @@ public final class PinnedScreenshotContentView: NSView {
         frame: NSRect,
         cgImage: CGImage,
         pngData: Data,
+        pasteboard: any PasteboardWriting = LivePasteboardWriter(),
         onStatusMessage: @escaping @MainActor (String) -> Void
     ) {
         self.cgImage = cgImage
         self.pngData = pngData
+        self.pasteboard = pasteboard
         self.onStatusMessage = onStatusMessage
         super.init(frame: frame)
 
@@ -704,7 +713,7 @@ public final class PinnedScreenshotContentView: NSView {
     // MARK: - Actions
 
     @objc private func copyToClipboard() {
-        ScreenshotService.shared.writeToClipboard(pngData: pngData, cgImage: cgImage)
+        pasteboard.writeImage(pngData: pngData, cgImage: cgImage, playSound: false)
         flashCopyCheckmark()
         onStatusMessage(L10n.string("pin.status.copied"))
     }

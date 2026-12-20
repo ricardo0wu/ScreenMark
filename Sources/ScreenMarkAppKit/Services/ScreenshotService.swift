@@ -79,15 +79,20 @@ private struct DisplayCaptureDescriptor: Sendable {
 }
 
 @MainActor
-public final class ScreenshotService {
-    public static let shared = ScreenshotService()
+public final class LivePasteboardWriter: PasteboardWriting {
     private var activePasteboardProvider: LazyTIFFPasteboardProvider?
 
-    private init() {}
+    public init() {}
+
+    public func writeString(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
 
     /// Writes PNG eagerly and registers a lazy `NSPasteboardItemDataProvider` for TIFF so copying large
     /// Retina screenshots never synchronously allocates/encodes huge uncompressed TIFF buffers unless requested.
-    public func writeToClipboard(pngData: Data, cgImage: CGImage, playSound: Bool = false) {
+    public func writeImage(pngData: Data, cgImage: CGImage, playSound: Bool) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         let pbItem = NSPasteboardItem()
@@ -99,6 +104,27 @@ public final class ScreenshotService {
         if playSound {
             playShutterSound()
         }
+    }
+
+    private func playShutterSound() {
+        let captureSoundPath = "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
+        if FileManager.default.fileExists(atPath: captureSoundPath),
+           let sound = NSSound(contentsOfFile: captureSoundPath, byReference: true) {
+            sound.play()
+        } else {
+            NSSound(named: NSSound.Name("Pop"))?.play()
+        }
+    }
+}
+
+@MainActor
+public final class ScreenshotService {
+    private let permissions: any PermissionChecking
+    private let pasteboard: any PasteboardWriting
+
+    public init(permissions: any PermissionChecking, pasteboard: any PasteboardWriting) {
+        self.permissions = permissions
+        self.pasteboard = pasteboard
     }
 
     /// Full-screen or region screenshot: composites underlying desktop (including any existing pinned screenshots!)
@@ -129,11 +155,8 @@ public final class ScreenshotService {
                 } catch {
                     let nsErr = error as NSError
                     // ScreenCaptureKit error -3801 (user declined TCC) or permission denial
-                    if nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801 {
-                        _ = PermissionsService.shared.requestScreenRecordingPermission()
-                        completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
-                    } else if !PermissionsService.shared.hasScreenRecordingPermission {
-                        _ = PermissionsService.shared.requestScreenRecordingPermission()
+                    if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !permissions.hasScreenRecordingPermission {
+                        _ = permissions.requestScreenRecordingPermission()
                         completion?(.failure(ScreenshotError.screenRecordingPermissionRequired))
                     } else {
                         completion?(.failure(ScreenshotError.captureFailed(error.localizedDescription)))
@@ -196,7 +219,7 @@ public final class ScreenshotService {
             case .success(let (wrappedImage, pngData, savedURL)):
                 let finalImage = wrappedImage.image
                 if copyToClipboard {
-                    writeToClipboard(pngData: pngData, cgImage: finalImage, playSound: true)
+                    pasteboard.writeImage(pngData: pngData, cgImage: finalImage, playSound: true)
                 }
                 completion?(.success(ScreenshotResult(
                     cgImage: finalImage,
@@ -209,16 +232,6 @@ public final class ScreenshotService {
             case .failure(let error):
                 completion?(.failure(error))
             }
-        }
-    }
-
-    private func playShutterSound() {
-        let captureSoundPath = "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
-        if FileManager.default.fileExists(atPath: captureSoundPath),
-           let sound = NSSound(contentsOfFile: captureSoundPath, byReference: true) {
-            sound.play()
-        } else {
-            NSSound(named: NSSound.Name("Pop"))?.play()
         }
     }
 
@@ -363,8 +376,8 @@ public final class ScreenshotService {
                 sharedContent = SendableShareableContent(content: content)
             } catch {
                 let nsErr = error as NSError
-                if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !PermissionsService.shared.hasScreenRecordingPermission {
-                    _ = PermissionsService.shared.requestScreenRecordingPermission()
+                if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !permissions.hasScreenRecordingPermission {
+                    _ = permissions.requestScreenRecordingPermission()
                     throw ScreenshotError.screenRecordingPermissionRequired
                 }
                 throw ScreenshotError.captureFailed(error.localizedDescription)
@@ -432,8 +445,8 @@ public final class ScreenshotService {
 
         if snapshots.isEmpty, let firstError {
             let nsErr = firstError as NSError
-            if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !PermissionsService.shared.hasScreenRecordingPermission {
-                _ = PermissionsService.shared.requestScreenRecordingPermission()
+            if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !permissions.hasScreenRecordingPermission {
+                _ = permissions.requestScreenRecordingPermission()
                 throw ScreenshotError.screenRecordingPermissionRequired
             }
             if let screenshotErr = firstError as? ScreenshotError {
@@ -532,7 +545,7 @@ public final class ScreenshotService {
         let cropped = wrappedCropped.image
 
         if copyToClipboard {
-            writeToClipboard(pngData: pngData, cgImage: cropped, playSound: true)
+            pasteboard.writeImage(pngData: pngData, cgImage: cropped, playSound: true)
         }
 
         return ScreenshotResult(
