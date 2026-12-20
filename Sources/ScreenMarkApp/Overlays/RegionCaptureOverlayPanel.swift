@@ -1048,13 +1048,15 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
         let cgFontSize = CGFloat(fontSize)
         let padX: CGFloat = 10
         let padY: CGFloat = 6
-        let fieldHeight = ceil(cgFontSize * 1.38) + padY * 2
-        let width: CGFloat = 200
+        let font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
+        let size = computeRegionTextSize(for: "", font: font, padX: padX, padY: padY)
+        let firstLineTopY = CGFloat(point.y) + cgFontSize * 1.13 + padY
+        let clampedTopY = min(bounds.height - 8, max(size.height + 8, firstLineTopY))
         let rect = NSRect(
-            x: min(max(8, CGFloat(point.x) - padX), bounds.width - width - 8),
-            y: min(max(8, CGFloat(point.y) - padY), bounds.height - fieldHeight - 8),
-            width: width,
-            height: fieldHeight
+            x: min(max(8, CGFloat(point.x) - padX), bounds.width - size.width - 8),
+            y: max(8, clampedTopY - size.height),
+            width: size.width,
+            height: size.height
         )
 
         let container = NSView(frame: rect)
@@ -1064,15 +1066,21 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
         container.layer?.borderWidth = 1.0
         container.layer?.borderColor = NSColor.white.withAlphaComponent(0.32).cgColor
 
-        let field = NSTextField(frame: NSRect(x: padX, y: padY - 1, width: width - padX * 2, height: fieldHeight - padY * 2 + 2))
+        let field = NSTextField(frame: NSRect(x: padX, y: padY - 1, width: size.width - padX * 2, height: size.height - padY * 2 + 2))
         field.isBezeled = false
+        field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
+        field.usesSingleLineMode = false
+        field.maximumNumberOfLines = 0
+        field.lineBreakMode = .byWordWrapping
+        field.cell?.wraps = true
+        field.cell?.isScrollable = false
+        field.font = font
         field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .white
         field.placeholderAttributedString = NSAttributedString(
             string: "输入文字…",
-            attributes: [.font: field.font!, .foregroundColor: NSColor.white.withAlphaComponent(0.45)]
+            attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.45)]
         )
         field.delegate = self
         field.autoresizingMask = [.width, .height]
@@ -1084,9 +1092,45 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(field)
     }
 
+    private func computeRegionTextSize(for text: String, font: NSFont, padX: CGFloat, padY: CGFloat) -> NSSize {
+        let lines = text.isEmpty ? ["输入文字…"] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var maxLineW: CGFloat = 0
+        for line in lines {
+            let sample = line.isEmpty ? " " : line
+            maxLineW = max(maxLineW, (sample as NSString).size(withAttributes: [.font: font]).width)
+        }
+        let maxW = max(200, bounds.width - 24)
+        let w = min(maxW, max(180, ceil(maxLineW) + padX * 2 + 28))
+        let lineH = ceil(font.pointSize * 1.30)
+        let h = min(max(60, bounds.height - 24), CGFloat(max(1, lines.count)) * lineH + ceil(font.pointSize * 0.12) + padY * 2)
+        return NSSize(width: w, height: h)
+    }
+
+    private func resizeRegionTextContainerToFit() {
+        guard let field = activeTextField, let container = activeTextContainer else { return }
+        let font = field.font ?? NSFont.systemFont(ofSize: CGFloat(activeTextFontSize), weight: .semibold)
+        let text = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+        let newSize = computeRegionTextSize(for: text, font: font, padX: 10, padY: 6)
+        var frame = container.frame
+        if abs(frame.width - newSize.width) > 2 || abs(frame.height - newSize.height) > 2 {
+            let topEdge = frame.maxY
+            frame.size = newSize
+            frame.origin.y = max(8, topEdge - newSize.height)
+            if frame.maxX > bounds.width - 8 {
+                frame.origin.x = max(8, bounds.width - 8 - newSize.width)
+            }
+            container.frame = frame
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        resizeRegionTextContainerToFit()
+    }
+
     func commitActiveTextIfNeeded() {
         guard let field = activeTextField, let origin = activeTextOrigin else { return }
-        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawText = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         activeTextContainer?.removeFromSuperview()
         activeTextContainer = nil
         activeTextField = nil
@@ -1105,8 +1149,22 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if textView.hasMarkedText() { return false }
-        if commandSelector == #selector(NSResponder.insertNewline(_:)) ||
-           commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+                resizeRegionTextContainerToFit()
+                return true
+            }
+            commitActiveTextIfNeeded()
+            window?.makeFirstResponder(self)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertLineBreak(_:)) {
+            textView.insertNewlineIgnoringFieldEditor(nil)
+            resizeRegionTextContainerToFit()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             commitActiveTextIfNeeded()
             window?.makeFirstResponder(self)
             return true

@@ -236,7 +236,8 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
 
     public func commitActiveTextIfNeeded() {
         guard let field = activeTextField, let origin = activeTextOrigin, let delegate else { return }
-        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawText = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let existing = editingExistingItem
         let fontSize = activeTextFontSize
         let style = activeTextStyle
@@ -712,11 +713,15 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         let padX: CGFloat = 14
         let padY: CGFloat = 8
         let font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
-        let desiredWidth = computeTextContainerWidth(for: initialText, font: font, padX: padX, originX: point.x)
-        let containerHeight = ceil(cgFontSize * 1.38) + padY * 2
+        let desiredSize = computeTextContainerSize(for: initialText, font: font, padX: padX, padY: padY, originX: point.x)
+        let desiredWidth = desiredSize.width
+        let containerHeight = desiredSize.height
 
         let clampedX = max(12.0, min(point.x - Double(padX), Double(bounds.width) - Double(desiredWidth) - 16.0))
-        let clampedY = max(12.0, min(point.y - Double(cgFontSize) * 0.25 - Double(padY), Double(bounds.height) - Double(containerHeight) - 16.0))
+        // Anchor top of container to the first line's visual top so multiline text grows downward cleanly
+        let firstLineTopY = point.y + Double(cgFontSize) * 1.13 + Double(padY)
+        let clampedTopY = min(Double(bounds.height) - 12.0, max(Double(containerHeight) + 12.0, firstLineTopY))
+        let clampedY = max(12.0, clampedTopY - Double(containerHeight))
 
         // Outer shadow wrapper (macOS Spotlight / Keynote floating popover aesthetic)
         let shadowWrapper = NSView(frame: CGRect(x: clampedX, y: clampedY, width: Double(desiredWidth), height: Double(containerHeight)))
@@ -762,6 +767,11 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         field.focusRingType = .none
         field.drawsBackground = false
         field.backgroundColor = .clear
+        field.usesSingleLineMode = false
+        field.maximumNumberOfLines = 0
+        field.lineBreakMode = .byWordWrapping
+        field.cell?.wraps = true
+        field.cell?.isScrollable = false
         field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .labelColor
         field.font = font
         field.placeholderAttributedString = NSAttributedString(
@@ -814,16 +824,17 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             let padX: CGFloat = 14
             let padY: CGFloat = 8
             let font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
-            let newWidth = computeTextContainerWidth(for: field.stringValue, font: font, padX: padX, originX: origin.x)
-            let newHeight = ceil(cgFontSize * 1.38) + padY * 2
+            let newSize = computeTextContainerSize(for: field.stringValue, font: font, padX: padX, padY: padY, originX: origin.x)
 
             var frame = container.frame
-            frame.size = NSSize(width: newWidth, height: newHeight)
+            let topEdge = frame.maxY
+            frame.size = newSize
+            frame.origin.y = max(12, topEdge - newSize.height)
             if frame.maxX > bounds.width - 12 {
-                frame.origin.x = max(12, bounds.width - 12 - newWidth)
+                frame.origin.x = max(12, bounds.width - 12 - newSize.width)
             }
             if frame.maxY > bounds.height - 12 {
-                frame.origin.y = max(12, bounds.height - 12 - newHeight)
+                frame.origin.y = max(12, bounds.height - 12 - newSize.height)
             }
             container.frame = frame
 
@@ -904,27 +915,47 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         return super.performKeyEquivalent(with: event)
     }
 
-    private func computeTextContainerWidth(for text: String, font: NSFont, padX: CGFloat, originX: Double) -> CGFloat {
-        let sample = text.isEmpty ? "输入文字…" : text
-        let measured = (sample as NSString).size(withAttributes: [.font: font]).width
-        let maxAvail = max(200.0, CGFloat(bounds.width) - CGFloat(originX) - 24.0)
-        return min(maxAvail, max(168.0, ceil(measured) + padX * 2 + 36.0))
+    private func computeTextContainerSize(for text: String, font: NSFont, padX: CGFloat, padY: CGFloat, originX: Double) -> NSSize {
+        let lines = text.isEmpty ? ["输入文字…"] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var maxLineW: CGFloat = 0
+        for line in lines {
+            let sample = line.isEmpty ? " " : line
+            let w = (sample as NSString).size(withAttributes: [.font: font]).width
+            maxLineW = max(maxLineW, w)
+        }
+        let maxAvailW = max(200.0, CGFloat(bounds.width) - CGFloat(originX) - 24.0)
+        let width = min(maxAvailW, max(168.0, ceil(maxLineW) + padX * 2 + 36.0))
+        let lineCount = max(1, lines.count)
+        let lineHeight = ceil(font.pointSize * 1.30)
+        let maxAvailH = max(80.0, bounds.height - 32.0)
+        let height = min(maxAvailH, CGFloat(lineCount) * lineHeight + ceil(font.pointSize * 0.12) + padY * 2)
+        return NSSize(width: width, height: height)
     }
 
-    public func controlTextDidChange(_ obj: Notification) {
+    private func resizeActiveTextContainerToFit() {
         guard let field = activeTextField,
               let container = activeTextContainer,
               let origin = activeTextOrigin else { return }
         let font = field.font ?? NSFont.systemFont(ofSize: CGFloat(activeTextFontSize), weight: .semibold)
-        let newWidth = computeTextContainerWidth(for: field.stringValue, font: font, padX: 14, originX: origin.x)
+        let currentText = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+        let newSize = computeTextContainerSize(for: currentText, font: font, padX: 14, padY: 8, originX: origin.x)
         var frame = container.frame
-        if abs(frame.width - newWidth) > 2 {
-            frame.size.width = newWidth
+        if abs(frame.width - newSize.width) > 2 || abs(frame.height - newSize.height) > 2 {
+            let topEdge = frame.maxY
+            frame.size = newSize
+            frame.origin.y = max(12, topEdge - newSize.height)
             if frame.maxX > bounds.width - 12 {
-                frame.origin.x = max(12, bounds.width - 12 - newWidth)
+                frame.origin.x = max(12, bounds.width - 12 - newSize.width)
+            }
+            if frame.maxY > bounds.height - 12 {
+                frame.origin.y = max(12, bounds.height - 12 - newSize.height)
             }
             container.frame = frame
         }
+    }
+
+    public func controlTextDidChange(_ obj: Notification) {
+        resizeActiveTextContainerToFit()
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -933,7 +964,17 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             return false
         }
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+                resizeActiveTextContainerToFit()
+                return true
+            }
             commitActiveTextIfNeeded()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertLineBreak(_:)) {
+            textView.insertNewlineIgnoringFieldEditor(nil)
+            resizeActiveTextContainerToFit()
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
