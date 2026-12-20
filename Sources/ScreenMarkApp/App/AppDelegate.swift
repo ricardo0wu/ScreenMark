@@ -43,7 +43,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let previewTooltipState = HoverTooltipState(delaySeconds: 2.0)
         previewTooltipState.activeHoverID = "act-shot-region"
-        previewTooltipState.visibleTooltip = "框选区域截图并复制到剪贴板（⌃⇧X）"
+        previewTooltipState.visibleTooltip = L10n.string("selfcheck.tooltip_sample")
 
         snapshotSwiftUI(
             FloatingToolbarView(controller: controller, tooltipState: previewTooltipState),
@@ -52,12 +52,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         snapshotSwiftUI(
             ShortcutsCheatsheetView(controller: controller),
-            size: NSSize(width: 760, height: 610),
+            size: NSSize(width: 820, height: 640),
             to: dirURL.appendingPathComponent("ui-shortcuts-cheatsheet.png")
         )
         snapshotSwiftUI(
             PreferencesView(controller: controller),
-            size: NSSize(width: 700, height: 600),
+            size: NSSize(width: 700, height: 675),
             to: dirURL.appendingPathComponent("ui-preferences.png")
         )
         snapshotAppleStylePinnedCard(to: dirURL.appendingPathComponent("ui-pinned-card.png"))
@@ -85,7 +85,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let sampleItems = [
             AnnotationItem(geometry: .arrow(start: Point2D(x: 34, y: 76), end: Point2D(x: 150, y: 120)), style: .solid(.presentifyBlue), lineWidth: 5),
             AnnotationItem(geometry: .rectangle(rect: Rect2D(x: 170, y: 92, width: 170, height: 90), filled: true), style: .solid(.presentifyGreen), lineWidth: 4),
-            AnnotationItem(geometry: .text(origin: Point2D(x: 34, y: 158), content: "macOS 无痕悬浮卡片", fontSize: 22), style: .solid(.presentifyBlack), lineWidth: 3)
+            AnnotationItem(geometry: .text(origin: Point2D(x: 34, y: 158), content: L10n.string("selfcheck.pinned_card_sample"), fontSize: 22), style: .solid(.presentifyBlack), lineWidth: 3)
         ]
         CanvasRenderer.renderAnnotations(in: cardCtx, items: sampleItems, draftItem: nil, selectionRect: nil, settings: settings, now: Date().timeIntervalSinceReferenceDate)
         guard let sampleCG = cardCtx.makeImage() else { return }
@@ -168,7 +168,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         field.drawsBackground = false
         field.font = font
         field.textColor = NSColor(cgColor: RGBAColor.presentifyWhite.cgColor)
-        field.stringValue = "原生 macOS 毛玻璃文字输入"
+        field.stringValue = L10n.string("selfcheck.text_box_sample")
         blur.addSubview(field)
         wrapper.addSubview(blur)
         container.addSubview(wrapper)

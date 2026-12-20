@@ -775,7 +775,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .labelColor
         field.font = font
         field.placeholderAttributedString = NSAttributedString(
-            string: "输入文字…",
+            string: L10n.string("text_input.placeholder"),
             attributes: [
                 .font: font,
                 .foregroundColor: useLightGlass
@@ -852,7 +852,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             field.font = font
             field.textColor = NSColor(cgColor: rgb.cgColor) ?? .labelColor
             field.placeholderAttributedString = NSAttributedString(
-                string: "输入文字…",
+                string: L10n.string("text_input.placeholder"),
                 attributes: [
                     .font: font,
                     .foregroundColor: useLightGlass
@@ -916,7 +916,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func computeTextContainerSize(for text: String, font: NSFont, padX: CGFloat, padY: CGFloat, originX: Double) -> NSSize {
-        let lines = text.isEmpty ? ["输入文字…"] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = text.isEmpty ? [L10n.string("text_input.placeholder")] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var maxLineW: CGFloat = 0
         for line in lines {
             let sample = line.isEmpty ? " " : line

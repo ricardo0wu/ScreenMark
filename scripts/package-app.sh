@@ -59,13 +59,40 @@ echo "[3/5] Assembling ${APP_NAME}.app bundle..."
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 
+# Bundle SwiftPM localization resource bundle & native macOS .lproj directories
+RESOURCE_BUNDLE_PATH="$ROOT_DIR/.build/release/ScreenMark_ScreenMarkCore.bundle"
+if [[ -d "$RESOURCE_BUNDLE_PATH" ]]; then
+  cp -R "$RESOURCE_BUNDLE_PATH" "$APP_BUNDLE/Contents/Resources/"
+fi
+
+for LOCALE in en zh-Hans; do
+  mkdir -p "$APP_BUNDLE/Contents/Resources/${LOCALE}.lproj"
+  if [[ -f "$ROOT_DIR/Sources/ScreenMarkCore/Resources/${LOCALE}.lproj/Localizable.strings" ]]; then
+    cp "$ROOT_DIR/Sources/ScreenMarkCore/Resources/${LOCALE}.lproj/Localizable.strings" \
+       "$APP_BUNDLE/Contents/Resources/${LOCALE}.lproj/Localizable.strings"
+  fi
+done
+
+cat > "$APP_BUNDLE/Contents/Resources/en.lproj/InfoPlist.strings" <<'EOF'
+"NSScreenCaptureUsageDescription" = "ScreenMark needs Screen Recording permission for full-screen/region screenshots and the real-time Screen Magnifier.";
+EOF
+
+cat > "$APP_BUNDLE/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'EOF'
+"NSScreenCaptureUsageDescription" = "ScreenMark 需要录屏权限，用于实现全屏/框选截图以及实时屏幕放大镜。";
+EOF
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
     <key>CFBundleIconFile</key>
@@ -93,7 +120,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>ScreenMark 需要录屏权限，用于实现实时屏幕放大镜以及保存带桌面的整屏标注截图。</string>
+    <string>ScreenMark needs Screen Recording permission for full-screen/region screenshots and the real-time Screen Magnifier.</string>
 </dict>
 </plist>
 EOF

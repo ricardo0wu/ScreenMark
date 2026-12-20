@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ScreenMarkCore
 import Vision
 
 public struct OCRRecognitionResult: Sendable {
@@ -15,9 +16,9 @@ public enum OCRServiceError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .noTextFound:
-            return "未在选区内识别到文字"
+            return L10n.string("error.ocr.no_text_found")
         case .recognitionFailed(let detail):
-            return "OCR 识别失败：\(detail)"
+            return L10n.format("error.ocr.recognition_failed", detail)
         }
     }
 }

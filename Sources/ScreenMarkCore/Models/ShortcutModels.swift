@@ -142,18 +142,18 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
 
     public var displayName: String {
         switch self {
-        case .toggleAnnotate: return "屏幕标注"
-        case .toggleAnnotateWithoutControls: return "纯净标注（无控制条）"
-        case .toggleCursorHighlight: return "鼠标高亮"
-        case .toggleSpotlight: return "聚光灯"
-        case .toggleZoom: return "屏幕放大镜"
-        case .toggleWhiteboard: return "切换白板"
-        case .toggleInteractivePassThrough: return "交互穿透模式"
-        case .decreaseEffectSize: return "缩小光标 / 镜头尺寸"
-        case .increaseEffectSize: return "放大光标 / 镜头尺寸"
-        case .captureFullScreen: return "全屏截图到剪贴板"
-        case .captureRegion: return "框选区域截图（原位悬浮）"
-        case .restoreClosedPin: return "恢复刚关闭的悬浮截图"
+        case .toggleAnnotate: return L10n.string("hotkey.toggle_annotate")
+        case .toggleAnnotateWithoutControls: return L10n.string("hotkey.toggle_annotate_clean")
+        case .toggleCursorHighlight: return L10n.string("hotkey.toggle_cursor_highlight")
+        case .toggleSpotlight: return L10n.string("hotkey.toggle_spotlight")
+        case .toggleZoom: return L10n.string("hotkey.toggle_zoom")
+        case .toggleWhiteboard: return L10n.string("hotkey.toggle_whiteboard")
+        case .toggleInteractivePassThrough: return L10n.string("hotkey.toggle_pass_through")
+        case .decreaseEffectSize: return L10n.string("hotkey.decrease_effect_size")
+        case .increaseEffectSize: return L10n.string("hotkey.increase_effect_size")
+        case .captureFullScreen: return L10n.string("hotkey.capture_full_screen")
+        case .captureRegion: return L10n.string("hotkey.capture_region")
+        case .restoreClosedPin: return L10n.string("hotkey.restore_closed_pin")
         }
     }
 

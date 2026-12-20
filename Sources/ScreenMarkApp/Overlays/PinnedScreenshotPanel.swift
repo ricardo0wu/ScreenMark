@@ -61,6 +61,12 @@ public final class PinnedScreenshotManager {
         return true
     }
 
+    public func refreshLocalization() {
+        for panel in panels {
+            panel.pinnedView.refreshLocalization()
+        }
+    }
+
     public func closeAll() {
         let copy = panels
         panels.removeAll()
@@ -399,6 +405,8 @@ public final class PinnedScreenshotContentView: NSView {
     private let hoverBar = HoverBarShieldView()
     private let opacityBar = SlimOpacityBarView()
     private var copyButton: NSButton?
+    private var saveButton: NSButton?
+    private var closeButton: NSButton?
     private let scaleLabel = NSTextField(labelWithString: "")
     private var scaleFadeTask: Task<Void, Never>?
     private var copyResetTask: Task<Void, Never>?
@@ -628,15 +636,15 @@ public final class PinnedScreenshotContentView: NSView {
 
     public override func rightMouseDown(with event: NSEvent) {
         let menu = NSMenu()
-        menu.addItem(makeMenuItem("复制到剪贴板（⌘C）", action: #selector(copyToClipboard)))
-        menu.addItem(makeMenuItem("保存为 PNG 文件…（⌘S）", action: #selector(saveAsPNG)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.copy"), action: #selector(copyToClipboard)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.save_png"), action: #selector(saveAsPNG)))
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem("还原 100% 原始尺寸（⌘0）", action: #selector(resetScale)))
-        menu.addItem(makeMenuItem("不透明度：100%", action: #selector(setOpacity100)))
-        menu.addItem(makeMenuItem("不透明度：75%", action: #selector(setOpacity75)))
-        menu.addItem(makeMenuItem("不透明度：45%", action: #selector(setOpacity45)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.reset_scale"), action: #selector(resetScale)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.opacity_100"), action: #selector(setOpacity100)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.opacity_75"), action: #selector(setOpacity75)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.opacity_45"), action: #selector(setOpacity45)))
         menu.addItem(.separator())
-        menu.addItem(makeMenuItem("关闭此悬浮截图（双击 / Esc）", action: #selector(closeSelf)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.close"), action: #selector(closeSelf)))
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
@@ -668,18 +676,18 @@ public final class PinnedScreenshotContentView: NSView {
         }
         pasteboard.writeObjects([item])
         flashCopyCheckmark()
-        onStatusMessage("已重新复制悬浮截图到剪贴板")
+        onStatusMessage(L10n.string("pin.status.copied"))
     }
 
     private func flashCopyCheckmark() {
         guard let btn = copyButton else { return }
-        btn.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "已复制")
+        btn.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: L10n.string("pin.a11y.copied"))
         btn.contentTintColor = .systemGreen
         copyResetTask?.cancel()
         copyResetTask = Task { @MainActor [weak btn] in
             try? await Task.sleep(for: .seconds(1.1))
             guard !Task.isCancelled else { return }
-            btn?.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "复制到剪贴板")
+            btn?.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: L10n.string("pin.a11y.copy"))
             btn?.contentTintColor = .labelColor
         }
     }
@@ -694,9 +702,9 @@ public final class PinnedScreenshotContentView: NSView {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try pngData.write(to: url)
-                onStatusMessage("已保存截图：\(url.lastPathComponent)")
+                onStatusMessage(L10n.format("pin.status.saved", url.lastPathComponent))
             } catch {
-                onStatusMessage("保存失败：\(error.localizedDescription)")
+                onStatusMessage(L10n.format("pin.status.save_failed", error.localizedDescription))
             }
         }
     }
@@ -725,10 +733,12 @@ public final class PinnedScreenshotContentView: NSView {
         hoverBar.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
         hoverBar.isHidden = true
 
-        let copyBtn = makeMiniButton(symbol: "doc.on.doc", tooltip: "复制到剪贴板（⌘C）", action: #selector(copyToClipboard))
-        let saveBtn = makeMiniButton(symbol: "square.and.arrow.down", tooltip: "保存为 PNG（⌘S）", action: #selector(saveAsPNG))
-        let closeBtn = makeMiniButton(symbol: "xmark", tooltip: "关闭悬浮截图（双击 / Esc）", action: #selector(closeSelf))
+        let copyBtn = makeMiniButton(symbol: "doc.on.doc", tooltip: L10n.string("pin.tooltip.copy"), action: #selector(copyToClipboard))
+        let saveBtn = makeMiniButton(symbol: "square.and.arrow.down", tooltip: L10n.string("pin.tooltip.save"), action: #selector(saveAsPNG))
+        let closeBtn = makeMiniButton(symbol: "xmark", tooltip: L10n.string("pin.tooltip.close"), action: #selector(closeSelf))
         self.copyButton = copyBtn
+        self.saveButton = saveBtn
+        self.closeButton = closeBtn
 
         copyBtn.frame = NSRect(x: 5, y: 2, width: 24, height: 22)
         saveBtn.frame = NSRect(x: 31, y: 2, width: 24, height: 22)
@@ -738,6 +748,12 @@ public final class PinnedScreenshotContentView: NSView {
         hoverBar.addSubview(saveBtn)
         hoverBar.addSubview(closeBtn)
         addSubview(hoverBar)
+    }
+
+    public func refreshLocalization() {
+        copyButton?.toolTip = L10n.string("pin.tooltip.copy")
+        saveButton?.toolTip = L10n.string("pin.tooltip.save")
+        closeButton?.toolTip = L10n.string("pin.tooltip.close")
     }
 
     private func setupOpacityBar() {

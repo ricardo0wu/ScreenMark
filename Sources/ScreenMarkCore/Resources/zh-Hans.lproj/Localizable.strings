@@ -1,0 +1,321 @@
+/* Language */
+"language.system" = "跟随系统";
+
+/* Drawing Tools */
+"tool.select" = "选择与移动";
+"tool.freehand" = "自由画笔";
+"tool.highlighter" = "荧光笔";
+"tool.line" = "直线";
+"tool.arrow" = "箭头";
+"tool.rectangle" = "矩形";
+"tool.circle" = "圆形";
+"tool.mosaic" = "马赛克";
+"tool.text" = "文字";
+"tool.eraser" = "橡皮擦";
+
+/* Cursor & Presentation Settings */
+"cursor_shape.circle" = "圆形";
+"cursor_shape.squircle" = "超椭圆";
+"cursor_shape.rhombus" = "菱形";
+
+"cursor_trigger.always" = "始终显示";
+"cursor_trigger.while_moving" = "仅移动时显示";
+"cursor_trigger.on_click" = "仅点击时显示";
+
+"spotlight_shape.circle" = "圆形";
+"spotlight_shape.squircle" = "超椭圆";
+"spotlight_shape.rectangle" = "矩形";
+
+"magnifier_shape.circle" = "圆形";
+"magnifier_shape.rounded_rectangle" = "圆角矩形";
+
+"whiteboard_theme.white" = "纯净白板";
+"whiteboard_theme.blackboard" = "深色黑板";
+"whiteboard_theme.warm_paper" = "暖色纸张";
+"whiteboard_theme.custom" = "自定义颜色";
+
+"whiteboard_pattern.none" = "无底纹";
+"whiteboard_pattern.dots" = "点阵";
+"whiteboard_pattern.grid" = "方格";
+
+"passthrough_modifier.fn_key" = "按住 Fn 键临时穿透";
+"passthrough_modifier.caps_lock" = "Caps Lock 键切换穿透";
+"passthrough_modifier.disabled" = "仅通过工具条 / 快捷键切换";
+
+/* Global HotKey Actions */
+"hotkey.toggle_annotate" = "屏幕标注";
+"hotkey.toggle_annotate_clean" = "纯净标注（无控制条）";
+"hotkey.toggle_cursor_highlight" = "鼠标高亮";
+"hotkey.toggle_spotlight" = "聚光灯";
+"hotkey.toggle_zoom" = "屏幕放大镜";
+"hotkey.toggle_whiteboard" = "切换白板";
+"hotkey.toggle_pass_through" = "交互穿透模式";
+"hotkey.decrease_effect_size" = "缩小光标 / 镜头尺寸";
+"hotkey.increase_effect_size" = "放大光标 / 镜头尺寸";
+"hotkey.capture_full_screen" = "全屏截图到剪贴板";
+"hotkey.capture_region" = "框选区域截图（原位悬浮）";
+"hotkey.restore_closed_pin" = "恢复刚关闭的悬浮截图";
+
+/* Canvas Overlays */
+"canvas.magnifier_permission_prompt" = "请在系统设置中\n开启录屏权限";
+"canvas.region_capture_hint" = "拖拽框选区域 · 松手可拖边角微调、标注、打马赛克或 OCR · Esc / 右键取消";
+"text_input.placeholder" = "输入文字…";
+
+/* Menu Bar */
+"menubar.tooltip.active" = "ScreenMark（运行中）";
+"menubar.tooltip.idle" = "ScreenMark 屏幕标注";
+"menubar.stop_annotate" = "结束屏幕标注";
+"menubar.start_annotate" = "开始屏幕标注";
+"menubar.clean_annotate" = "纯净标注（隐藏控制条）";
+"menubar.whiteboard" = "白板模式";
+"menubar.cursor_highlight" = "鼠标高亮光环";
+"menubar.spotlight" = "聚光灯模式";
+"menubar.zoom" = "屏幕放大镜";
+"menubar.pass_through" = "交互穿透模式";
+"menubar.auto_erase" = "笔迹自动擦除";
+"menubar.clear_annotations" = "清空当前标注";
+"menubar.capture_full_screen" = "全屏截图到剪贴板";
+"menubar.capture_region" = "框选区域截图（原位悬浮 + 复制）";
+"menubar.close_all_pins" = "关闭全部悬浮截图（%d）";
+"menubar.restore_closed_pin" = "恢复刚关闭的悬浮截图";
+"menubar.save_screenshot" = "保存当前标注截图到文件…";
+"menubar.shortcuts_guide" = "使用指南与快捷键速查";
+"menubar.language" = "语言 / Language";
+"menubar.preferences" = "偏好设置…";
+"menubar.quit" = "退出 ScreenMark";
+
+/* Status Banners & Windows */
+"preferences.window.title" = "ScreenMark 设置";
+"banner.zoom_permission_required" = "放大镜需要「录屏与系统录音」权限，可在「设置 → 通用」中开启";
+"banner.pass_through_enabled" = "已开启穿透模式（可直接操作底层页面 · 再按 Esc 恢复绘制）";
+"banner.pass_through_disabled" = "已恢复屏幕标注绘制（按 Esc 可切换穿透模式）";
+"banner.auto_erase_enabled" = "自动擦除已开启（%.1f 秒）";
+"banner.auto_erase_disabled" = "自动擦除已关闭";
+"banner.full_screenshot_copied" = "已复制全屏截图到剪贴板（%d×%d）";
+"banner.full_screenshot_copied_and_saved" = "已复制全屏截图到剪贴板（%d×%d）并已保存 PNG";
+"banner.full_screenshot_failed" = "全屏截图失败：%@";
+"banner.region_capture_unavailable" = "无法获取屏幕画面";
+"banner.region_capture_failed" = "区域截图失败：%@";
+"banner.region_copied" = "已复制区域截图到剪贴板（%d×%d）";
+"banner.region_copied_and_saved" = "已复制区域截图到剪贴板（%d×%d）并已保存 PNG";
+"banner.region_pinned" = "已原位悬浮并复制到剪贴板（%d×%d · 拖拽移动 / 双击关闭）";
+"banner.region_pinned_and_saved" = "已原位悬浮并复制到剪贴板（%d×%d · 拖拽移动 / 双击关闭）并已保存 PNG";
+"banner.region_pin_failed" = "区域贴图失败：%@";
+"banner.png_saved_and_copied" = "已保存 PNG 并复制到剪贴板（%d×%d）";
+"banner.png_save_failed" = "保存 PNG 失败：%@";
+"banner.ocr_invalid_region" = "OCR 失败：选区无效";
+"banner.ocr_recognizing" = "正在离线识别选区内文字…";
+"banner.ocr_completed" = "OCR 识别完成（共 %d 字，已自动复制到剪贴板）";
+"banner.closed_all_pins" = "已关闭全部悬浮截图（可按 %@ 恢复）";
+"banner.restored_pin" = "已恢复刚关闭的悬浮截图";
+"banner.no_closed_pins" = "暂无可恢复的已关闭悬浮截图";
+"banner.shortcuts_reset" = "已恢复默认快捷键";
+
+/* Errors */
+"error.screenshot.permission_required" = "录屏权限未生效：请在「偏好设置 → 通用」点「重置并重新授权」，勾选后重启 ScreenMark";
+"error.screenshot.capture_failed" = "截屏失败（%@）";
+"error.screenshot.crop_out_of_bounds" = "框选区域无效，请重新框选";
+"error.screenshot.encode_failed" = "截图 PNG 编码失败";
+"error.screenshot.no_display" = "未找到可用显示器";
+"error.screenshot.screen_unavailable" = "无法获取屏幕画面";
+"error.ocr.no_text_found" = "未在选区内识别到文字";
+"error.ocr.recognition_failed" = "OCR 识别失败：%@";
+
+/* Floating Toolbar */
+"toolbar.drag_handle_tooltip" = "按住此处拖拽可移动工具条位置";
+"toolbar.tool_tooltip" = "%@（%@）";
+"toolbar.favorite_color_tooltip" = "常用色 %d（按键 %d）";
+"toolbar.random_gradient_tooltip" = "随机渐变色模式（按键 6）";
+"toolbar.size_minus.text" = "减小文字字号与线条粗细（[ 或 ⌘-）";
+"toolbar.size_minus.highlighter" = "减小荧光笔宽度与线条粗细（[）";
+"toolbar.size_minus.stroke" = "减小线条粗细（同步荧光笔与字号 · [）";
+"toolbar.size_plus.text" = "增大文字字号与线条粗细（] 或 ⌘+）";
+"toolbar.size_plus.highlighter" = "增大荧光笔宽度与线条粗细（]）";
+"toolbar.size_plus.stroke" = "增大线条粗细（同步荧光笔与字号 · ]）";
+"toolbar.size_value.text" = "当前文字大小：%d pt（联动线条与荧光笔 · 按 [ / ] / ⌘± 调节）";
+"toolbar.size_value.highlighter" = "当前荧光笔宽度：%d pt（联动线条 %d pt · 按 [ / ] 调节）";
+"toolbar.size_value.stroke" = "当前线条粗细：%d pt（联动荧光笔 %d pt · 字号 %d pt · 按 [ / ]）";
+"toolbar.auto_erase_tooltip" = "自动擦除：绘制后自动淡出（按住 Control 临时反转）";
+"toolbar.pass_through_tooltip" = "交互穿透模式：保留标注并直接操作底层页面（按 Esc 切换穿透/绘制，或按住 Fn 临时穿透）";
+"toolbar.whiteboard_tooltip" = "切换白板画布（W）";
+"toolbar.undo_tooltip" = "撤销上一步操作（⌘Z）";
+"toolbar.undo_disabled_tooltip" = "撤销（⌘Z · 当前暂无可撤销步骤）";
+"toolbar.redo_tooltip" = "重做（⌘⇧Z）";
+"toolbar.redo_disabled_tooltip" = "重做（⌘⇧Z · 当前暂无可重做步骤）";
+"toolbar.clear_tooltip" = "清空全部标注（⌫）";
+"toolbar.capture_full_tooltip" = "全屏截图并复制到剪贴板（画屏按 S / 全局 %@）";
+"toolbar.capture_region_tooltip" = "框选区域截图：原位悬浮并复制到剪贴板（画屏按 X / 全局 %@）";
+"toolbar.cheatsheet_tooltip" = "打开使用指南与快捷键速查（/）";
+"toolbar.settings_tooltip" = "打开偏好设置（⌘,）";
+"toolbar.exit_tooltip" = "退出屏幕标注模式（⌃A）";
+
+/* Region Capture Toolbar */
+"region.tool.rectangle" = "矩形框";
+"region.tool.circle" = "圆形框";
+"region.tool.line" = "直线";
+"region.tool.arrow" = "箭头";
+"region.tool.freehand" = "画笔";
+"region.tool.mosaic" = "马赛克（画笔涂抹 / 矩形块）";
+"region.tool.text" = "文字标注";
+"region.bar.undo" = "撤销上一步标注（⌘Z）";
+"region.bar.pin" = "原位悬浮贴图并复制";
+"region.bar.ocr" = "识别选区内中英文文字并自动复制";
+"region.bar.cancel" = "取消截图（Esc）";
+"region.bar.save" = "保存为 PNG 文件";
+"region.bar.confirm" = "完成并复制到剪贴板（Enter / 双击选区）";
+"region.mosaic.brush" = "画笔涂抹";
+"region.mosaic.block" = "矩形马赛克";
+"region.mosaic.grain" = "颗粒";
+"region.mosaic.fine" = "细";
+"region.mosaic.medium" = "中";
+"region.mosaic.coarse" = "粗";
+
+/* OCR Result Panel */
+"ocr.window_title" = "OCR 文字识别结果";
+"ocr.header_title" = "OCR 识别结果";
+"ocr.stats_badge" = "%d 字 · %d 行";
+"ocr.auto_copied_badge" = "已自动复制全文";
+"ocr.footer_hint" = "可直接框选局部文字复制或编辑后点击右侧复制全文";
+"ocr.close_button" = "关闭";
+"ocr.copied_button" = "已复制";
+"ocr.copy_all_button" = "复制全部";
+
+/* Pinned Screenshot */
+"pin.menu.copy" = "复制到剪贴板（⌘C）";
+"pin.menu.save_png" = "保存为 PNG 文件…（⌘S）";
+"pin.menu.reset_scale" = "还原 100% 原始尺寸（⌘0）";
+"pin.menu.opacity_100" = "不透明度：100%";
+"pin.menu.opacity_75" = "不透明度：75%";
+"pin.menu.opacity_45" = "不透明度：45%";
+"pin.menu.close" = "关闭此悬浮截图（双击 / Esc）";
+"pin.status.copied" = "已重新复制悬浮截图到剪贴板";
+"pin.status.saved" = "已保存截图：%@";
+"pin.status.save_failed" = "保存失败：%@";
+"pin.a11y.copied" = "已复制";
+"pin.a11y.copy" = "复制到剪贴板";
+"pin.tooltip.copy" = "复制到剪贴板（⌘C）";
+"pin.tooltip.save" = "保存为 PNG（⌘S）";
+"pin.tooltip.close" = "关闭悬浮截图（双击 / Esc）";
+
+/* Shortcuts Cheatsheet */
+"shortcuts.title" = "ScreenMark 使用指南与快捷键速查";
+"shortcuts.close" = "关闭";
+"shortcuts.workflow_header" = "核心工作流：桌面标注 → 框选截图原位悬浮 → 双击关闭";
+"shortcuts.workflow.step1.title" = "1. 桌面标注";
+"shortcuts.workflow.step1.keys" = "⌃A";
+"shortcuts.workflow.step1.desc" = "画箭头、圆框、荧光笔、马赛克(M)或写字；用 V 可拖拽调整线条/文字，点选中框右上角半透明 × 精准删除；按 Esc 可随时在穿透模式与绘制模式间一键切换。";
+"shortcuts.workflow.step2.title" = "2. 框选截图";
+"shortcuts.workflow.step2.keys" = "X / ⌘S / ⌃⇧X";
+"shortcuts.workflow.step2.desc" = "拖拽拉框后可继续拖边角精调选区，底部工具条支持画框/箭头/马赛克/文字、OCR 识字、保存 PNG、📌 原位贴图，点 ✓ 或回车/双击直接复制到剪贴板。";
+"shortcuts.workflow.step3.title" = "3. 原位悬浮";
+"shortcuts.workflow.step3.keys" = "点击工具条 📌";
+"shortcuts.workflow.step3.desc" = "点击框选工具条上的 📌 即可原位悬浮贴图，同时默认保留当前标注画布；贴图可拖动摆位、滚轮缩放、悬停底部细滑块调透明度、右上角复制（变绿 ✓），支持二次标注再截图。";
+"shortcuts.workflow.step4.title" = "4. 双击关闭";
+"shortcuts.workflow.step4.keys" = "双击 / Esc · ⌃⇧R";
+"shortcuts.workflow.step4.desc" = "用完双击贴图即可平滑关闭；手滑误删可随时按 ⌃⇧R 或菜单栏一键恢复最近关闭的 5 张贴图。";
+"shortcuts.global_section" = "全局快捷键（可在偏好设置中自定义）";
+"shortcuts.annotation_section" = "画屏标注模式快捷键";
+"shortcuts.row.select.keys" = "V · 按住空格";
+"shortcuts.row.select.desc" = "选择并拖拽移动任意文字或线条（相邻线优先后画）";
+"shortcuts.row.draw_tools.desc" = "自由画笔 / 荧光笔 / 直线 / 箭头";
+"shortcuts.row.shape_tools.desc" = "矩形 / 圆形 / 马赛克(Option矩形块) / 文字 / 橡皮擦";
+"shortcuts.row.text_edit.keys" = "点击 / 拖拽文字";
+"shortcuts.row.text_edit.desc" = "单击原地改字 · Shift+Enter 换行 · 方向键微调";
+"shortcuts.row.delete_selected.keys" = "选中框右上角 ×";
+"shortcuts.row.delete_selected.desc" = "一键删除当前选中的单个图形或文字";
+"shortcuts.row.modifiers_shape.keys" = "按住 Shift / Option";
+"shortcuts.row.modifiers_shape.desc" = "水平/45°直线与正圆正方 · 半透明填充";
+"shortcuts.row.modifier_control.keys" = "按住 Control";
+"shortcuts.row.modifier_control.desc" = "临时反转当前笔画的自动擦除";
+"shortcuts.row.marquee_delete.keys" = "⌘ 点击 / 框选";
+"shortcuts.row.marquee_delete.desc" = "精准删除单个或多个标注";
+"shortcuts.row.colors.desc" = "切换常用色 1–5 / 随机渐变色";
+"shortcuts.row.screenshots.keys" = "S / X（⌘S）";
+"shortcuts.row.screenshots.desc" = "全屏复制截图 / 框选截图原位悬浮并复制";
+"shortcuts.row.pass_through.keys" = "Esc · 按住 Fn";
+"shortcuts.row.pass_through.desc" = "一键切换穿透 / 绘制模式（操作底层页面）· 按住 Fn 临时穿透";
+"shortcuts.row.history.desc" = "撤销 / 重做 / 删除选中或清空画布";
+
+/* Preferences */
+"prefs.tab.general" = "通用";
+"prefs.tab.annotate" = "屏幕标注";
+"prefs.tab.cursor_zoom" = "光标与放大镜";
+"prefs.tab.whiteboard" = "白板";
+"prefs.tab.shortcuts" = "快捷键";
+
+"prefs.general.section_behavior" = "常规行为";
+"prefs.general.language" = "界面语言";
+"prefs.general.launch_at_login" = "开机自动启动 ScreenMark";
+"prefs.general.show_toolbar" = "进入标注时默认显示顶部悬浮工具条";
+"prefs.general.auto_finish_after_region" = "框选截图完成后自动退出标注并清空画布";
+"prefs.general.clear_on_exit" = "手动退出屏幕标注时自动清空画布内容";
+"prefs.general.section_screenshots" = "标注截图保存";
+"prefs.general.auto_save_screenshots" = "结束标注会话时自动保存 PNG 截图";
+"prefs.general.save_directory" = "保存目录";
+"prefs.general.choose_directory" = "选择目录…";
+"prefs.general.section_permissions" = "macOS 系统权限";
+"prefs.general.screen_recording_title" = "录屏与系统录音";
+"prefs.general.screen_recording_desc" = "用于框选截图、全屏截图与放大镜。版本更新后如已勾选仍提示无权限，请点右侧「重置并重新授权」。";
+"prefs.general.reset_and_reauthorize" = "重置并重新授权";
+"prefs.general.granted" = "已授权";
+"prefs.general.open_system_settings" = "前往系统设置";
+"prefs.general.accessibility_title" = "辅助功能（可选）";
+"prefs.general.accessibility_desc" = "用于在操作其他应用时显示鼠标点击波纹及 Fn 临时穿透。";
+"prefs.general.refresh_permissions" = "刷新权限状态";
+"prefs.general.relaunch_app" = "重启 ScreenMark 使权限生效";
+
+"prefs.annotate.section_colors" = "色彩与渐变";
+"prefs.annotate.favorite_colors" = "常用颜色（数字键 1–5）";
+"prefs.annotate.random_gradient" = "随机渐变色模式（数字键 6）";
+"prefs.annotate.section_brush_text" = "画笔与文字";
+"prefs.annotate.default_tool" = "默认工具";
+"prefs.annotate.tool_option" = "%@（%@）";
+"prefs.annotate.stroke_width" = "画笔 / 图形线宽";
+"prefs.annotate.highlighter_width" = "荧光笔宽度";
+"prefs.annotate.highlighter_opacity" = "荧光笔不透明度";
+"prefs.annotate.shape_fill_opacity" = "填充图形不透明度（按住 Option）";
+"prefs.annotate.text_font_size" = "文字字号";
+"prefs.annotate.section_auto_erase" = "自动擦除与交互穿透";
+"prefs.annotate.auto_erase_toggle" = "绘制后自动淡出擦除";
+"prefs.annotate.auto_erase_delay" = "自动擦除延时";
+"prefs.annotate.seconds_suffix" = "秒";
+"prefs.annotate.pass_through_modifier" = "交互穿透触发键";
+
+"prefs.cursor.section_highlight" = "鼠标高亮光环";
+"prefs.cursor.shape" = "光环形状";
+"prefs.cursor.trigger_mode" = "显示模式";
+"prefs.cursor.fill_color" = "填充颜色";
+"prefs.cursor.border_color" = "描边颜色";
+"prefs.cursor.diameter" = "光环直径";
+"prefs.cursor.fill_opacity" = "填充不透明度";
+"prefs.cursor.border_width" = "描边宽度";
+"prefs.cursor.click_ripple" = "鼠标点击脉冲波纹动效";
+"prefs.cursor.section_spotlight" = "聚光灯 Spotlight";
+"prefs.cursor.spotlight_shape" = "视窗形状";
+"prefs.cursor.spotlight_radius" = "聚光灯半径";
+"prefs.cursor.spotlight_dim" = "周边压暗深度";
+"prefs.cursor.spotlight_feather" = "边缘羽化";
+"prefs.cursor.section_zoom" = "屏幕放大镜 Zoom";
+"prefs.cursor.lens_shape" = "镜头形状";
+"prefs.cursor.zoom_level" = "放大倍率";
+"prefs.cursor.lens_size" = "镜头尺寸";
+"prefs.cursor.show_crosshair" = "显示中心十字准星";
+
+"prefs.whiteboard.section_appearance" = "画布外观";
+"prefs.whiteboard.theme" = "白板主题";
+"prefs.whiteboard.custom_color" = "自定义背景色";
+"prefs.whiteboard.pattern" = "背景底纹";
+"prefs.whiteboard.opacity" = "画布不透明度";
+"prefs.whiteboard.section_preview" = "实时预览";
+"prefs.whiteboard.preview_text" = "白板预览 — %@（%@）";
+
+"prefs.shortcuts.section_global" = "全局快捷键（点击右侧按钮直接录制）";
+"prefs.shortcuts.conflict_badge" = "已被占用，请点击改键";
+"prefs.shortcuts.inline_hint" = "画屏中单键：V 移动 · F/H/L/A/R/C/M/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板";
+"prefs.shortcuts.reset_defaults" = "恢复默认快捷键";
+"prefs.shortcuts.press_keys" = "请按下组合键…";
+
+/* Self-check UI preview samples */
+"selfcheck.tooltip_sample" = "框选区域截图并复制到剪贴板（⌃⇧X）";
+"selfcheck.pinned_card_sample" = "macOS 无痕悬浮卡片";
+"selfcheck.text_box_sample" = "原生 macOS 毛玻璃文字输入";

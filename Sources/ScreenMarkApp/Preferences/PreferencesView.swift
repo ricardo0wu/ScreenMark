@@ -3,13 +3,23 @@ import ScreenMarkCore
 import SwiftUI
 
 private enum SettingsTab: String, CaseIterable, Identifiable {
-    case general = "通用"
-    case annotate = "屏幕标注"
-    case cursorZoom = "光标与放大镜"
-    case whiteboard = "白板"
-    case shortcuts = "快捷键"
+    case general
+    case annotate
+    case cursorZoom
+    case whiteboard
+    case shortcuts
 
     var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .general: return L10n.string("prefs.tab.general")
+        case .annotate: return L10n.string("prefs.tab.annotate")
+        case .cursorZoom: return L10n.string("prefs.tab.cursor_zoom")
+        case .whiteboard: return L10n.string("prefs.tab.whiteboard")
+        case .shortcuts: return L10n.string("prefs.tab.shortcuts")
+        }
+    }
 
     var symbol: String {
         switch self {
@@ -37,7 +47,7 @@ struct PreferencesView: View {
                         HStack(spacing: 6) {
                             Image(systemName: tab.symbol)
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(tab.rawValue)
+                            Text(tab.displayName)
                                 .font(.system(size: 12.5, weight: .medium))
                         }
                         .padding(.horizontal, 12)
@@ -78,7 +88,7 @@ struct PreferencesView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 700, height: 600)
+        .frame(width: 700, height: 675)
     }
 }
 
@@ -91,18 +101,23 @@ private struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("常规行为") {
-                Toggle("开机自动启动 ScreenMark", isOn: $controller.settings.launchAtLogin)
-                Toggle("进入标注时默认显示顶部悬浮工具条", isOn: $controller.settings.showFloatingToolbarByDefault)
-                Toggle("框选截图完成后自动退出标注并清空画布", isOn: $controller.settings.autoFinishAnnotationAfterRegionCapture)
-                Toggle("手动退出屏幕标注时自动清空画布内容", isOn: $controller.settings.clearAnnotationsOnExit)
+            Section(L10n.string("prefs.general.section_behavior")) {
+                Picker(L10n.string("prefs.general.language"), selection: $controller.settings.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang)
+                    }
+                }
+                Toggle(L10n.string("prefs.general.launch_at_login"), isOn: $controller.settings.launchAtLogin)
+                Toggle(L10n.string("prefs.general.show_toolbar"), isOn: $controller.settings.showFloatingToolbarByDefault)
+                Toggle(L10n.string("prefs.general.auto_finish_after_region"), isOn: $controller.settings.autoFinishAnnotationAfterRegionCapture)
+                Toggle(L10n.string("prefs.general.clear_on_exit"), isOn: $controller.settings.clearAnnotationsOnExit)
             }
 
-            Section("标注截图保存") {
-                Toggle("结束标注会话时自动保存 PNG 截图", isOn: $controller.settings.autoSaveSessionScreenshots)
+            Section(L10n.string("prefs.general.section_screenshots")) {
+                Toggle(L10n.string("prefs.general.auto_save_screenshots"), isOn: $controller.settings.autoSaveSessionScreenshots)
                 HStack {
-                    TextField("保存目录", text: $controller.settings.screenshotDirectoryPath)
-                    Button("选择目录…") {
+                    TextField(L10n.string("prefs.general.save_directory"), text: $controller.settings.screenshotDirectoryPath)
+                    Button(L10n.string("prefs.general.choose_directory")) {
                         let panel = NSOpenPanel()
                         panel.canChooseFiles = false
                         panel.canChooseDirectories = true
@@ -114,24 +129,24 @@ private struct GeneralSettingsTab: View {
                 }
             }
 
-            Section("macOS 系统权限") {
+            Section(L10n.string("prefs.general.section_permissions")) {
                 HStack {
                     Image(systemName: hasScreenRecording ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(hasScreenRecording ? .green : .orange)
                     VStack(alignment: .leading) {
-                        Text("录屏与系统录音")
+                        Text(L10n.string("prefs.general.screen_recording_title"))
                             .fontWeight(.medium)
-                        Text("用于框选截图、全屏截图与放大镜。版本更新后如已勾选仍提示无权限，请点右侧「重置并重新授权」。")
+                        Text(L10n.string("prefs.general.screen_recording_desc"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     if !hasScreenRecording {
-                        Button("重置并重新授权") {
+                        Button(L10n.string("prefs.general.reset_and_reauthorize")) {
                             PermissionsService.shared.resetStaleScreenRecordingEntryAndOpenSettings()
                         }
                     }
-                    Button(hasScreenRecording ? "已授权" : "前往系统设置") {
+                    Button(hasScreenRecording ? L10n.string("prefs.general.granted") : L10n.string("prefs.general.open_system_settings")) {
                         PermissionsService.shared.requestScreenRecordingPermission()
                         PermissionsService.shared.openScreenRecordingSettings()
                     }
@@ -141,20 +156,20 @@ private struct GeneralSettingsTab: View {
                     Image(systemName: hasAccessibility ? "checkmark.circle.fill" : "info.circle.fill")
                         .foregroundStyle(hasAccessibility ? .green : .blue)
                     VStack(alignment: .leading) {
-                        Text("辅助功能（可选）")
+                        Text(L10n.string("prefs.general.accessibility_title"))
                             .fontWeight(.medium)
-                        Text("用于在操作其他应用时显示鼠标点击波纹及 Fn 临时穿透。")
+                        Text(L10n.string("prefs.general.accessibility_desc"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(hasAccessibility ? "已授权" : "前往系统设置") {
+                    Button(hasAccessibility ? L10n.string("prefs.general.granted") : L10n.string("prefs.general.open_system_settings")) {
                         PermissionsService.shared.openAccessibilitySettings()
                     }
                 }
 
                 HStack(spacing: 12) {
-                    Button("刷新权限状态") {
+                    Button(L10n.string("prefs.general.refresh_permissions")) {
                         Task { @MainActor in
                             hasScreenRecording = await PermissionsService.shared.probeScreenRecordingLive()
                             hasAccessibility = PermissionsService.shared.hasAccessibilityPermission
@@ -162,7 +177,7 @@ private struct GeneralSettingsTab: View {
                     }
                     .font(.caption)
 
-                    Button("重启 ScreenMark 使权限生效") {
+                    Button(L10n.string("prefs.general.relaunch_app")) {
                         PermissionsService.shared.relaunchApp()
                     }
                     .font(.caption)
@@ -186,9 +201,9 @@ private struct AnnotateSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("色彩与渐变") {
+            Section(L10n.string("prefs.annotate.section_colors")) {
                 HStack(spacing: 14) {
-                    Text("常用颜色（数字键 1–5）")
+                    Text(L10n.string("prefs.annotate.favorite_colors"))
                     Spacer()
                     ForEach(0..<controller.settings.favoriteColors.count, id: \.self) { idx in
                         ColorPicker(
@@ -204,26 +219,26 @@ private struct AnnotateSettingsTab: View {
                         .labelsHidden()
                     }
                 }
-                Toggle("随机渐变色模式（数字键 6）", isOn: $controller.settings.useRandomGradient)
+                Toggle(L10n.string("prefs.annotate.random_gradient"), isOn: $controller.settings.useRandomGradient)
             }
 
-            Section("画笔与文字") {
-                Picker("默认工具", selection: $controller.settings.defaultTool) {
+            Section(L10n.string("prefs.annotate.section_brush_text")) {
+                Picker(L10n.string("prefs.annotate.default_tool"), selection: $controller.settings.defaultTool) {
                     ForEach(DrawingTool.allCases.filter { $0 != .eraser && $0 != .select }) { tool in
-                        Text("\(tool.displayName)（\(tool.shortcutHint)）").tag(tool)
+                        Text(L10n.format("prefs.annotate.tool_option", tool.displayName, tool.shortcutHint)).tag(tool)
                     }
                 }
-                SliderRow(title: "画笔 / 图形线宽", value: $controller.settings.strokeWidth, range: 1.5...28, suffix: "pt")
-                SliderRow(title: "荧光笔宽度", value: $controller.settings.highlighterWidth, range: 8...64, suffix: "pt")
-                SliderRow(title: "荧光笔不透明度", value: $controller.settings.highlighterOpacity, range: 0.15...0.75, format: "%.2f")
-                SliderRow(title: "填充图形不透明度（按住 Option）", value: $controller.settings.shapeFillOpacity, range: 0.1...0.65, format: "%.2f")
-                SliderRow(title: "文字字号", value: $controller.settings.textFontSize, range: 14...72, suffix: "pt")
+                SliderRow(title: L10n.string("prefs.annotate.stroke_width"), value: $controller.settings.strokeWidth, range: 1.5...28, suffix: "pt")
+                SliderRow(title: L10n.string("prefs.annotate.highlighter_width"), value: $controller.settings.highlighterWidth, range: 8...64, suffix: "pt")
+                SliderRow(title: L10n.string("prefs.annotate.highlighter_opacity"), value: $controller.settings.highlighterOpacity, range: 0.15...0.75, format: "%.2f")
+                SliderRow(title: L10n.string("prefs.annotate.shape_fill_opacity"), value: $controller.settings.shapeFillOpacity, range: 0.1...0.65, format: "%.2f")
+                SliderRow(title: L10n.string("prefs.annotate.text_font_size"), value: $controller.settings.textFontSize, range: 14...72, suffix: "pt")
             }
 
-            Section("自动擦除与交互穿透") {
-                Toggle("绘制后自动淡出擦除", isOn: $controller.settings.autoEraseEnabled)
-                SliderRow(title: "自动擦除延时", value: $controller.settings.autoEraseDelaySeconds, range: 1.0...12.0, suffix: "秒", format: "%.1f")
-                Picker("交互穿透触发键", selection: $controller.settings.passThroughModifier) {
+            Section(L10n.string("prefs.annotate.section_auto_erase")) {
+                Toggle(L10n.string("prefs.annotate.auto_erase_toggle"), isOn: $controller.settings.autoEraseEnabled)
+                SliderRow(title: L10n.string("prefs.annotate.auto_erase_delay"), value: $controller.settings.autoEraseDelaySeconds, range: 1.0...12.0, suffix: L10n.string("prefs.annotate.seconds_suffix"), format: "%.1f")
+                Picker(L10n.string("prefs.annotate.pass_through_modifier"), selection: $controller.settings.passThroughModifier) {
                     ForEach(PassThroughModifier.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
@@ -241,20 +256,20 @@ private struct CursorAndZoomSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("鼠标高亮光环") {
-                Picker("光环形状", selection: $controller.settings.cursorShape) {
+            Section(L10n.string("prefs.cursor.section_highlight")) {
+                Picker(L10n.string("prefs.cursor.shape"), selection: $controller.settings.cursorShape) {
                     ForEach(CursorHighlightShape.allCases) { shape in
                         Text(shape.displayName).tag(shape)
                     }
                 }
-                Picker("显示模式", selection: $controller.settings.cursorTriggerMode) {
+                Picker(L10n.string("prefs.cursor.trigger_mode"), selection: $controller.settings.cursorTriggerMode) {
                     ForEach(CursorTriggerMode.allCases) { mode in
                         Text(mode.displayName).tag(mode)
                     }
                 }
                 HStack {
                     ColorPicker(
-                        "填充颜色",
+                        L10n.string("prefs.cursor.fill_color"),
                         selection: Binding(
                             get: { controller.settings.cursorColor.swiftUIColor },
                             set: { controller.settings.cursorColor = RGBAColor(nsColor: NSColor($0)) }
@@ -263,7 +278,7 @@ private struct CursorAndZoomSettingsTab: View {
                     )
                     Spacer()
                     ColorPicker(
-                        "描边颜色",
+                        L10n.string("prefs.cursor.border_color"),
                         selection: Binding(
                             get: { controller.settings.cursorBorderColor.swiftUIColor },
                             set: { controller.settings.cursorBorderColor = RGBAColor(nsColor: NSColor($0)) }
@@ -271,32 +286,32 @@ private struct CursorAndZoomSettingsTab: View {
                         supportsOpacity: false
                     )
                 }
-                SliderRow(title: "光环直径", value: $controller.settings.cursorSize, range: 24...160, suffix: "px")
-                SliderRow(title: "填充不透明度", value: $controller.settings.cursorOpacity, range: 0.1...0.9, format: "%.2f")
-                SliderRow(title: "描边宽度", value: $controller.settings.cursorBorderWidth, range: 0...8, suffix: "px", format: "%.1f")
-                Toggle("鼠标点击脉冲波纹动效", isOn: $controller.settings.cursorClickAnimationEnabled)
+                SliderRow(title: L10n.string("prefs.cursor.diameter"), value: $controller.settings.cursorSize, range: 24...160, suffix: "px")
+                SliderRow(title: L10n.string("prefs.cursor.fill_opacity"), value: $controller.settings.cursorOpacity, range: 0.1...0.9, format: "%.2f")
+                SliderRow(title: L10n.string("prefs.cursor.border_width"), value: $controller.settings.cursorBorderWidth, range: 0...8, suffix: "px", format: "%.1f")
+                Toggle(L10n.string("prefs.cursor.click_ripple"), isOn: $controller.settings.cursorClickAnimationEnabled)
             }
 
-            Section("聚光灯 Spotlight") {
-                Picker("视窗形状", selection: $controller.settings.spotlightShape) {
+            Section(L10n.string("prefs.cursor.section_spotlight")) {
+                Picker(L10n.string("prefs.cursor.spotlight_shape"), selection: $controller.settings.spotlightShape) {
                     ForEach(SpotlightShape.allCases) { shape in
                         Text(shape.displayName).tag(shape)
                     }
                 }
-                SliderRow(title: "聚光灯半径", value: $controller.settings.spotlightRadius, range: 50...380, suffix: "px")
-                SliderRow(title: "周边压暗深度", value: $controller.settings.spotlightDimOpacity, range: 0.25...0.92, format: "%.2f")
-                SliderRow(title: "边缘羽化", value: $controller.settings.spotlightFeather, range: 0...48, suffix: "px")
+                SliderRow(title: L10n.string("prefs.cursor.spotlight_radius"), value: $controller.settings.spotlightRadius, range: 50...380, suffix: "px")
+                SliderRow(title: L10n.string("prefs.cursor.spotlight_dim"), value: $controller.settings.spotlightDimOpacity, range: 0.25...0.92, format: "%.2f")
+                SliderRow(title: L10n.string("prefs.cursor.spotlight_feather"), value: $controller.settings.spotlightFeather, range: 0...48, suffix: "px")
             }
 
-            Section("屏幕放大镜 Zoom") {
-                Picker("镜头形状", selection: $controller.settings.zoomShape) {
+            Section(L10n.string("prefs.cursor.section_zoom")) {
+                Picker(L10n.string("prefs.cursor.lens_shape"), selection: $controller.settings.zoomShape) {
                     ForEach(MagnifierShape.allCases) { shape in
                         Text(shape.displayName).tag(shape)
                     }
                 }
-                SliderRow(title: "放大倍率", value: $controller.settings.zoomLevel, range: 1.5...4.5, suffix: "×", format: "%.1f")
-                SliderRow(title: "镜头尺寸", value: $controller.settings.zoomLensSize, range: 140...480, suffix: "px")
-                Toggle("显示中心十字准星", isOn: $controller.settings.zoomShowCrosshair)
+                SliderRow(title: L10n.string("prefs.cursor.zoom_level"), value: $controller.settings.zoomLevel, range: 1.5...4.5, suffix: "×", format: "%.1f")
+                SliderRow(title: L10n.string("prefs.cursor.lens_size"), value: $controller.settings.zoomLensSize, range: 140...480, suffix: "px")
+                Toggle(L10n.string("prefs.cursor.show_crosshair"), isOn: $controller.settings.zoomShowCrosshair)
             }
         }
         .formStyle(.grouped)
@@ -310,8 +325,8 @@ private struct WhiteboardSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("画布外观") {
-                Picker("白板主题", selection: $controller.settings.whiteboardTheme) {
+            Section(L10n.string("prefs.whiteboard.section_appearance")) {
+                Picker(L10n.string("prefs.whiteboard.theme"), selection: $controller.settings.whiteboardTheme) {
                     ForEach(WhiteboardTheme.allCases) { theme in
                         Text(theme.displayName).tag(theme)
                     }
@@ -319,7 +334,7 @@ private struct WhiteboardSettingsTab: View {
 
                 if controller.settings.whiteboardTheme == .custom {
                     ColorPicker(
-                        "自定义背景色",
+                        L10n.string("prefs.whiteboard.custom_color"),
                         selection: Binding(
                             get: { controller.settings.whiteboardCustomColor.swiftUIColor },
                             set: { controller.settings.whiteboardCustomColor = RGBAColor(nsColor: NSColor($0)) }
@@ -328,16 +343,16 @@ private struct WhiteboardSettingsTab: View {
                     )
                 }
 
-                Picker("背景底纹", selection: $controller.settings.whiteboardPattern) {
+                Picker(L10n.string("prefs.whiteboard.pattern"), selection: $controller.settings.whiteboardPattern) {
                     ForEach(WhiteboardPattern.allCases) { pattern in
                         Text(pattern.displayName).tag(pattern)
                     }
                 }
 
-                SliderRow(title: "画布不透明度", value: $controller.settings.whiteboardOpacity, range: 0.5...1.0, format: "%.2f")
+                SliderRow(title: L10n.string("prefs.whiteboard.opacity"), value: $controller.settings.whiteboardOpacity, range: 0.5...1.0, format: "%.2f")
             }
 
-            Section("实时预览") {
+            Section(L10n.string("prefs.whiteboard.section_preview")) {
                 let bg = controller.settings.whiteboardTheme
                     .backgroundColor(customColor: controller.settings.whiteboardCustomColor)
                     .withAlpha(controller.settings.whiteboardOpacity)
@@ -350,7 +365,7 @@ private struct WhiteboardSettingsTab: View {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(Color.secondary.opacity(0.3), lineWidth: 1)
                         )
-                    Text("白板预览 — \(controller.settings.whiteboardTheme.displayName)（\(controller.settings.whiteboardPattern.displayName)）")
+                    Text(L10n.format("prefs.whiteboard.preview_text", controller.settings.whiteboardTheme.displayName, controller.settings.whiteboardPattern.displayName))
                         .font(.callout.weight(.medium))
                         .foregroundStyle(controller.settings.whiteboardTheme.isDark ? Color.white : Color.black.opacity(0.7))
                 }
@@ -368,12 +383,12 @@ private struct ShortcutsSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("全局快捷键（点击右侧按钮直接录制）") {
+            Section(L10n.string("prefs.shortcuts.section_global")) {
                 ForEach(GlobalHotKeyAction.allCases) { action in
                     HStack {
                         Text(action.displayName)
                         if controller.hotKeyConflicts.contains(action) {
-                            Text("已被占用，请点击改键")
+                            Text(L10n.string("prefs.shortcuts.conflict_badge"))
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 6)
@@ -397,11 +412,11 @@ private struct ShortcutsSettingsTab: View {
 
             Section {
                 HStack {
-                    Text("画屏中单键：V 移动 · F/H/L/A/R/C/M/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板")
+                    Text(L10n.string("prefs.shortcuts.inline_hint"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("恢复默认快捷键") {
+                    Button(L10n.string("prefs.shortcuts.reset_defaults")) {
                         controller.resetShortcutsToDefaults()
                     }
                 }
@@ -447,7 +462,7 @@ private struct ShortcutRecorderButton: View {
                 onStartRecording()
             }
         } label: {
-            Text(isRecording ? "请按下组合键…" : combo.displayString)
+            Text(isRecording ? L10n.string("prefs.shortcuts.press_keys") : combo.displayString)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .frame(minWidth: 108)
                 .padding(.horizontal, 10)

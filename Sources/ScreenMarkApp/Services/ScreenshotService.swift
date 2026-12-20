@@ -22,13 +22,13 @@ public enum ScreenshotError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .screenRecordingPermissionRequired:
-            return "录屏权限未生效：请在「偏好设置 → 通用」点「重置权限并重新授权」，勾选后重启 ScreenMark"
+            return L10n.string("error.screenshot.permission_required")
         case .captureFailed(let detail):
-            return "截屏失败（\(detail)）"
+            return L10n.format("error.screenshot.capture_failed", detail)
         case .cropOutOfBounds:
-            return "框选区域无效，请重新框选"
+            return L10n.string("error.screenshot.crop_out_of_bounds")
         case .encodeFailed:
-            return "截图 PNG 编码失败"
+            return L10n.string("error.screenshot.encode_failed")
         }
     }
 }
@@ -165,7 +165,7 @@ public final class ScreenshotService {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let displayID = screen.displayID
         guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
-            throw ScreenshotError.captureFailed("未找到可用显示器")
+            throw ScreenshotError.captureFailed(L10n.string("error.screenshot.no_display"))
         }
         let filter: SCContentFilter
         if excludedWindowNumbers.isEmpty {
@@ -258,7 +258,7 @@ public final class ScreenshotService {
         }
         guard let document, let settings else {
             if let bg { return bg }
-            throw ScreenshotError.captureFailed("无法获取屏幕画面")
+            throw ScreenshotError.captureFailed(L10n.string("error.screenshot.screen_unavailable"))
         }
         let items = document.items(forDisplay: screen.displayID)
         let now = Date().timeIntervalSinceReferenceDate

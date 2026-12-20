@@ -8,9 +8,9 @@ public enum CursorHighlightShape: String, Codable, CaseIterable, Identifiable, S
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .circle: return "圆形"
-        case .squircle: return "超椭圆"
-        case .rhombus: return "菱形"
+        case .circle: return L10n.string("cursor_shape.circle")
+        case .squircle: return L10n.string("cursor_shape.squircle")
+        case .rhombus: return L10n.string("cursor_shape.rhombus")
         }
     }
 }
@@ -23,9 +23,9 @@ public enum CursorTriggerMode: String, Codable, CaseIterable, Identifiable, Send
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .always: return "始终显示"
-        case .whileMoving: return "仅移动时显示"
-        case .onClick: return "仅点击时显示"
+        case .always: return L10n.string("cursor_trigger.always")
+        case .whileMoving: return L10n.string("cursor_trigger.while_moving")
+        case .onClick: return L10n.string("cursor_trigger.on_click")
         }
     }
 }
@@ -38,9 +38,9 @@ public enum SpotlightShape: String, Codable, CaseIterable, Identifiable, Sendabl
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .circle: return "圆形"
-        case .squircle: return "超椭圆"
-        case .rectangle: return "矩形"
+        case .circle: return L10n.string("spotlight_shape.circle")
+        case .squircle: return L10n.string("spotlight_shape.squircle")
+        case .rectangle: return L10n.string("spotlight_shape.rectangle")
         }
     }
 }
@@ -52,8 +52,8 @@ public enum MagnifierShape: String, Codable, CaseIterable, Identifiable, Sendabl
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .circle: return "圆形"
-        case .roundedRectangle: return "圆角矩形"
+        case .circle: return L10n.string("magnifier_shape.circle")
+        case .roundedRectangle: return L10n.string("magnifier_shape.rounded_rectangle")
         }
     }
 }
@@ -67,10 +67,10 @@ public enum WhiteboardTheme: String, Codable, CaseIterable, Identifiable, Sendab
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .white: return "纯净白板"
-        case .blackboard: return "深色黑板"
-        case .warmPaper: return "暖色纸张"
-        case .custom: return "自定义颜色"
+        case .white: return L10n.string("whiteboard_theme.white")
+        case .blackboard: return L10n.string("whiteboard_theme.blackboard")
+        case .warmPaper: return L10n.string("whiteboard_theme.warm_paper")
+        case .custom: return L10n.string("whiteboard_theme.custom")
         }
     }
 
@@ -96,9 +96,9 @@ public enum WhiteboardPattern: String, Codable, CaseIterable, Identifiable, Send
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .none: return "无底纹"
-        case .dots: return "点阵"
-        case .grid: return "方格"
+        case .none: return L10n.string("whiteboard_pattern.none")
+        case .dots: return L10n.string("whiteboard_pattern.dots")
+        case .grid: return L10n.string("whiteboard_pattern.grid")
         }
     }
 }
@@ -111,21 +111,27 @@ public enum PassThroughModifier: String, Codable, CaseIterable, Identifiable, Se
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
-        case .fnKey: return "按住 Fn 键临时穿透"
-        case .capsLock: return "Caps Lock 键切换穿透"
-        case .disabled: return "仅通过工具条 / 快捷键切换"
+        case .fnKey: return L10n.string("passthrough_modifier.fn_key")
+        case .capsLock: return L10n.string("passthrough_modifier.caps_lock")
+        case .disabled: return L10n.string("passthrough_modifier.disabled")
         }
     }
 }
 
 public struct AppSettings: Codable, Equatable, Sendable {
     // General
+    private var languageStorage: AppLanguage?
     public var launchAtLogin: Bool
     public var showFloatingToolbarByDefault: Bool
     public var clearAnnotationsOnExit: Bool
     private var autoFinishAnnotationAfterRegionCaptureStorage: Bool?
     public var autoSaveSessionScreenshots: Bool
     public var screenshotDirectoryPath: String
+
+    public var language: AppLanguage {
+        get { languageStorage ?? .system }
+        set { languageStorage = newValue }
+    }
 
     public var autoFinishAnnotationAfterRegionCapture: Bool {
         get { autoFinishAnnotationAfterRegionCaptureStorage ?? false }
@@ -179,6 +185,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var shortcuts: [GlobalHotKeyAction: KeyCombo]
 
     public init(
+        language: AppLanguage = .system,
         launchAtLogin: Bool = false,
         showFloatingToolbarByDefault: Bool = true,
         clearAnnotationsOnExit: Bool = false,
@@ -220,6 +227,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         whiteboardPattern: WhiteboardPattern = .dots,
         shortcuts: [GlobalHotKeyAction: KeyCombo] = AppSettings.defaultShortcuts
     ) {
+        self.languageStorage = language
         self.launchAtLogin = launchAtLogin
         self.showFloatingToolbarByDefault = showFloatingToolbarByDefault
         self.clearAnnotationsOnExit = clearAnnotationsOnExit

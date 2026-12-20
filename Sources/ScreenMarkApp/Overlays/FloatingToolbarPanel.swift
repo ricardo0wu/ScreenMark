@@ -127,7 +127,7 @@ struct FloatingToolbarView: View {
                 .overlay(
                     DragHandleTrackingRepresentable(
                         id: "drag-handle",
-                        tooltip: "按住此处拖拽可移动工具条位置",
+                        tooltip: L10n.string("toolbar.drag_handle_tooltip"),
                         tooltipState: tooltipState
                     )
                 )
@@ -138,7 +138,7 @@ struct FloatingToolbarView: View {
                         ToolIconButton(
                             hoverID: "tool-\(tool.rawValue)",
                             systemName: tool.sfSymbolName,
-                            helpText: "\(tool.displayName)（\(tool.shortcutHint)）",
+                            helpText: L10n.format("toolbar.tool_tooltip", tool.displayName, tool.shortcutHint),
                             isSelected: controller.state.activeTool == tool,
                             tooltipState: tooltipState
                         ) {
@@ -155,7 +155,7 @@ struct FloatingToolbarView: View {
                         let selected = !controller.settings.useRandomGradient && controller.settings.selectedColorIndex == idx
                         ToolbarColorSwatchButton(
                             hoverID: "color-\(idx)",
-                            tooltip: "常用色 \(idx + 1)（按键 \(idx + 1)）",
+                            tooltip: L10n.format("toolbar.favorite_color_tooltip", idx + 1, idx + 1),
                             isSelected: selected,
                             tooltipState: tooltipState,
                             action: { controller.selectFavoriteColor(index: idx) }
@@ -173,7 +173,7 @@ struct FloatingToolbarView: View {
 
                     ToolbarColorSwatchButton(
                         hoverID: "color-gradient",
-                        tooltip: "随机渐变色模式（按键 6）",
+                        tooltip: L10n.string("toolbar.random_gradient_tooltip"),
                         isSelected: controller.settings.useRandomGradient,
                         tooltipState: tooltipState,
                         action: { controller.toggleRandomGradient() }
@@ -203,16 +203,16 @@ struct FloatingToolbarView: View {
                     ? Int(controller.settings.textFontSize)
                     : (isHighlighterMode ? Int(controller.settings.highlighterWidth) : Int(controller.settings.strokeWidth))
                 let minusHelp: String = isTextMode
-                    ? "减小文字字号与线条粗细（[ 或 ⌘-）"
-                    : (isHighlighterMode ? "减小荧光笔宽度与线条粗细（[）" : "减小线条粗细（同步荧光笔与字号 · [）")
+                    ? L10n.string("toolbar.size_minus.text")
+                    : (isHighlighterMode ? L10n.string("toolbar.size_minus.highlighter") : L10n.string("toolbar.size_minus.stroke"))
                 let plusHelp: String = isTextMode
-                    ? "增大文字字号与线条粗细（] 或 ⌘+）"
-                    : (isHighlighterMode ? "增大荧光笔宽度与线条粗细（]）" : "增大线条粗细（同步荧光笔与字号 · ]）")
+                    ? L10n.string("toolbar.size_plus.text")
+                    : (isHighlighterMode ? L10n.string("toolbar.size_plus.highlighter") : L10n.string("toolbar.size_plus.stroke"))
                 let valueTooltip: String = isTextMode
-                    ? "当前文字大小：\(Int(controller.settings.textFontSize)) pt（联动线条与荧光笔 · 按 [ / ] / ⌘± 调节）"
+                    ? L10n.format("toolbar.size_value.text", Int(controller.settings.textFontSize))
                     : (isHighlighterMode
-                        ? "当前荧光笔宽度：\(Int(controller.settings.highlighterWidth)) pt（联动线条 \(Int(controller.settings.strokeWidth)) pt · 按 [ / ] 调节）"
-                        : "当前线条粗细：\(Int(controller.settings.strokeWidth)) pt（联动荧光笔 \(Int(controller.settings.highlighterWidth)) pt · 字号 \(Int(controller.settings.textFontSize)) pt · 按 [ / ]）")
+                        ? L10n.format("toolbar.size_value.highlighter", Int(controller.settings.highlighterWidth), Int(controller.settings.strokeWidth))
+                        : L10n.format("toolbar.size_value.stroke", Int(controller.settings.strokeWidth), Int(controller.settings.highlighterWidth), Int(controller.settings.textFontSize)))
                 HStack(spacing: 2) {
                     ToolIconButton(
                         hoverID: "stroke-minus",
@@ -255,7 +255,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "mode-autoerase",
                     systemName: "timer",
-                    helpText: "自动擦除：绘制后自动淡出（按住 Control 临时反转）",
+                    helpText: L10n.string("toolbar.auto_erase_tooltip"),
                     isSelected: controller.settings.autoEraseEnabled,
                     tooltipState: tooltipState
                 ) {
@@ -265,7 +265,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "mode-passthrough",
                     systemName: "cursorarrow.click.2",
-                    helpText: "交互穿透模式：保留标注并直接操作底层页面（按 Esc 切换穿透/绘制，或按住 Fn 临时穿透）",
+                    helpText: L10n.string("toolbar.pass_through_tooltip"),
                     isSelected: controller.state.effectivePassThrough,
                     tooltipState: tooltipState
                 ) {
@@ -275,7 +275,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "mode-whiteboard",
                     systemName: "rectangle.on.rectangle.angled",
-                    helpText: "切换白板画布（W）",
+                    helpText: L10n.string("toolbar.whiteboard_tooltip"),
                     isSelected: controller.state.isWhiteboardActive,
                     tooltipState: tooltipState
                 ) {
@@ -288,7 +288,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-undo",
                     systemName: "arrow.uturn.backward",
-                    helpText: controller.state.activeDocument.canUndo ? "撤销上一步操作（⌘Z）" : "撤销（⌘Z · 当前暂无可撤销步骤）",
+                    helpText: controller.state.activeDocument.canUndo ? L10n.string("toolbar.undo_tooltip") : L10n.string("toolbar.undo_disabled_tooltip"),
                     isSelected: false,
                     disabled: !controller.state.activeDocument.canUndo,
                     tooltipState: tooltipState
@@ -299,7 +299,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-redo",
                     systemName: "arrow.uturn.forward",
-                    helpText: controller.state.activeDocument.canRedo ? "重做（⌘⇧Z）" : "重做（⌘⇧Z · 当前暂无可重做步骤）",
+                    helpText: controller.state.activeDocument.canRedo ? L10n.string("toolbar.redo_tooltip") : L10n.string("toolbar.redo_disabled_tooltip"),
                     isSelected: false,
                     disabled: !controller.state.activeDocument.canRedo,
                     tooltipState: tooltipState
@@ -310,7 +310,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-clear",
                     systemName: "trash",
-                    helpText: "清空全部标注（⌫）",
+                    helpText: L10n.string("toolbar.clear_tooltip"),
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {
@@ -320,7 +320,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-shot-full",
                     systemName: "camera",
-                    helpText: "全屏截图并复制到剪贴板（画屏按 S / 全局 \(controller.settings.shortcut(for: .captureFullScreen).displayString)）",
+                    helpText: L10n.format("toolbar.capture_full_tooltip", controller.settings.shortcut(for: .captureFullScreen).displayString),
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {
@@ -330,7 +330,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-shot-region",
                     systemName: "crop",
-                    helpText: "框选区域截图：原位悬浮并复制到剪贴板（画屏按 X / 全局 \(controller.settings.shortcut(for: .captureRegion).displayString)）",
+                    helpText: L10n.format("toolbar.capture_region_tooltip", controller.settings.shortcut(for: .captureRegion).displayString),
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {
@@ -340,7 +340,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-cheatsheet",
                     systemName: "questionmark.circle",
-                    helpText: "打开使用指南与快捷键速查（/）",
+                    helpText: L10n.string("toolbar.cheatsheet_tooltip"),
                     isSelected: controller.state.isShortcutsCheatsheetVisible,
                     tooltipState: tooltipState
                 ) {
@@ -350,7 +350,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-settings",
                     systemName: "gearshape",
-                    helpText: "打开偏好设置（⌘,）",
+                    helpText: L10n.string("toolbar.settings_tooltip"),
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {
@@ -360,7 +360,7 @@ struct FloatingToolbarView: View {
                 ToolIconButton(
                     hoverID: "act-exit",
                     systemName: "xmark.circle.fill",
-                    helpText: "退出屏幕标注模式（⌃A）",
+                    helpText: L10n.string("toolbar.exit_tooltip"),
                     isSelected: false,
                     tooltipState: tooltipState
                 ) {

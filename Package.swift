@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ScreenMark",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
@@ -14,7 +15,10 @@ let package = Package(
         .target(
             name: "ScreenMarkCore",
             dependencies: [],
-            path: "Sources/ScreenMarkCore"
+            path: "Sources/ScreenMarkCore",
+            resources: [
+                .process("Resources")
+            ]
         ),
         .executableTarget(
             name: "ScreenMarkApp",

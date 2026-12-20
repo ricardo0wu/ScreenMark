@@ -692,6 +692,86 @@ struct ScreenMarkCoreTests {
         #expect(png.count > 500)
     }
 
+    // MARK: - Localization (English & Simplified Chinese)
+
+    @Test("English and Simplified Chinese Localizable.strings have full key, non-empty, and format-specifier parity")
+    func localizationTablesHaveFullParity() throws {
+        let enTable = try #require(L10n.loadStringsTable(for: "en"))
+        let zhTable = try #require(L10n.loadStringsTable(for: "zh-Hans"))
+
+        #expect(enTable.count > 100)
+        #expect(zhTable.count > 100)
+        #expect(enTable != zhTable)
+        #expect(enTable["tool.arrow"] == "Arrow")
+        #expect(zhTable["tool.arrow"] == "箭头")
+
+        let enKeys = Set(enTable.keys)
+        let zhKeys = Set(zhTable.keys)
+        #expect(enKeys.subtracting(zhKeys).isEmpty, "Missing zh-Hans keys: \(enKeys.subtracting(zhKeys).sorted())")
+        #expect(zhKeys.subtracting(enKeys).isEmpty, "Missing en keys: \(zhKeys.subtracting(enKeys).sorted())")
+
+        let specifierRegex = try NSRegularExpression(pattern: "%(?:\\d+\\$)?[+-]?(?:\\d+)?(?:\\.\\d+)?(?:ll|l)?[@dDuUxXoOfeEgGcCsSp]")
+        for key in enKeys.sorted() {
+            let enVal = try #require(enTable[key])
+            let zhVal = try #require(zhTable[key])
+            #expect(!enVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty en value for key \(key)")
+            #expect(!zhVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty zh-Hans value for key \(key)")
+
+            let enSpecs = extractFormatSpecifiers(from: enVal, regex: specifierRegex)
+            let zhSpecs = extractFormatSpecifiers(from: zhVal, regex: specifierRegex)
+            #expect(enSpecs == zhSpecs, "Format specifier mismatch for \(key): en=\(enSpecs) vs zh-Hans=\(zhSpecs)")
+        }
+    }
+
+    @Test("L10n lookup, formatting, system locale resolution, and AppSettings language persistence work in EN and zh-Hans")
+    func localizationLookupAndSettingsPersistence() throws {
+        #expect(L10n.resolvedLocaleCode(for: .english, preferredLanguages: ["zh-Hans-CN"]) == "en")
+        #expect(L10n.resolvedLocaleCode(for: .simplifiedChinese, preferredLanguages: ["en-US"]) == "zh-Hans")
+        #expect(L10n.resolvedLocaleCode(for: .system, preferredLanguages: ["en-US", "zh-Hans-CN"]) == "en")
+        #expect(L10n.resolvedLocaleCode(for: .system, preferredLanguages: ["zh-Hans-CN", "en-US"]) == "zh-Hans")
+        #expect(L10n.resolvedLocaleCode(for: .system, preferredLanguages: ["ja-JP"]) == "en")
+
+        #expect(L10n.string("tool.arrow", language: .english) == "Arrow")
+        #expect(L10n.string("tool.arrow", language: .simplifiedChinese) == "箭头")
+        #expect(L10n.format("ocr.stats_badge", language: .english, 42, 3) == "42 chars · 3 lines")
+        #expect(L10n.format("ocr.stats_badge", language: .simplifiedChinese, 42, 3) == "42 字 · 3 行")
+
+        let previous = L10n.language
+        defer { L10n.language = previous }
+
+        L10n.language = .english
+        #expect(DrawingTool.mosaic.displayName == "Mosaic")
+        #expect(GlobalHotKeyAction.toggleSpotlight.displayName == "Spotlight")
+        #expect(WhiteboardTheme.blackboard.displayName == "Dark Blackboard")
+
+        L10n.language = .simplifiedChinese
+        #expect(DrawingTool.mosaic.displayName == "马赛克")
+        #expect(GlobalHotKeyAction.toggleSpotlight.displayName == "聚光灯")
+        #expect(WhiteboardTheme.blackboard.displayName == "深色黑板")
+
+        // AppSettings language round-trip
+        var settings = AppSettings(language: .english)
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: encoded)
+        #expect(decoded.language == .english)
+
+        // Legacy settings JSON without languageStorage defaults safely to .system
+        settings.language = .simplifiedChinese
+        let rawObj = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(settings)) as? [String: Any]
+        var legacyDict = try #require(rawObj)
+        legacyDict.removeValue(forKey: "languageStorage")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyDict)
+        let legacyDecoded = try JSONDecoder().decode(AppSettings.self, from: legacyData)
+        #expect(legacyDecoded.language == .system)
+    }
+
+    private func extractFormatSpecifiers(from text: String, regex: NSRegularExpression) -> [String] {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, range: range).compactMap { match in
+            Range(match.range, in: text).map { String(text[$0]) }
+        }
+    }
+
     private func makeBitmapContext(width: Int, height: Int) -> CGContext? {
         CGContext(
             data: nil,

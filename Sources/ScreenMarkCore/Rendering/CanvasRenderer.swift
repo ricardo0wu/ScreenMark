@@ -770,9 +770,9 @@ public enum CanvasRenderer {
             ctx.setFillColor(RGBAColor(red: 0.10, green: 0.12, blue: 0.16, alpha: 0.92).cgColor)
             ctx.fill(lensRect)
             renderText(
-                "请在系统设置中\n开启录屏权限",
-                at: Point2D(x: lensRect.minX + 34, y: lensRect.midY + 8),
-                fontSize: 14,
+                L10n.string("canvas.magnifier_permission_prompt"),
+                at: Point2D(x: lensRect.minX + 26, y: lensRect.midY + 8),
+                fontSize: 13.5,
                 color: .presentifyWhite,
                 in: ctx
             )
@@ -945,8 +945,13 @@ public enum CanvasRenderer {
             ctx.fill(bounds)
 
             // Centered top instruction pill
-            let hint = "拖拽框选区域 · 松手可拖边角微调、标注、打马赛克或 OCR · Esc / 右键取消"
-            let pillW: CGFloat = 560
+            let hint = L10n.string("canvas.region_capture_hint")
+            let hintFont = CTFontCreateWithName("SFProDisplay-Semibold" as CFString, 13, nil)
+            let hintAttrs: [CFString: Any] = [kCTFontAttributeName: hintFont]
+            let hintAttr = CFAttributedStringCreate(nil, hint as CFString, hintAttrs as CFDictionary)!
+            let hintLine = CTLineCreateWithAttributedString(hintAttr)
+            let measuredWidth = CGFloat(CTLineGetTypographicBounds(hintLine, nil, nil, nil))
+            let pillW: CGFloat = min(max(320, ceil(measuredWidth) + 44), bounds.width - 32)
             let pillH: CGFloat = 34
             let pillRect = CGRect(
                 x: bounds.midX - pillW / 2,
@@ -964,7 +969,7 @@ public enum CanvasRenderer {
             ctx.strokePath()
             renderText(
                 hint,
-                at: Point2D(x: Double(pillRect.minX) + 20, y: Double(pillRect.minY) + 11),
+                at: Point2D(x: Double(pillRect.midX - measuredWidth / 2), y: Double(pillRect.minY) + 11),
                 fontSize: 13,
                 color: .presentifyWhite,
                 in: ctx

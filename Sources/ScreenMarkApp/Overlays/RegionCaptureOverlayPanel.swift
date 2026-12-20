@@ -183,13 +183,13 @@ private enum RegionEditTool: String, CaseIterable, Identifiable {
 
     var tooltip: String {
         switch self {
-        case .rectangle: return "矩形框"
-        case .circle: return "圆形框"
-        case .line: return "直线"
-        case .arrow: return "箭头"
-        case .freehand: return "画笔"
-        case .mosaic: return "马赛克（画笔涂抹 / 矩形块）"
-        case .text: return "文字标注"
+        case .rectangle: return L10n.string("region.tool.rectangle")
+        case .circle: return L10n.string("region.tool.circle")
+        case .line: return L10n.string("region.tool.line")
+        case .arrow: return L10n.string("region.tool.arrow")
+        case .freehand: return L10n.string("region.tool.freehand")
+        case .mosaic: return L10n.string("region.tool.mosaic")
+        case .text: return L10n.string("region.tool.text")
         }
     }
 }
@@ -287,7 +287,7 @@ private struct RegionCaptureToolbarView: View {
 
                 RegionBarIconButton(
                     systemName: "arrow.uturn.backward",
-                    helpText: "撤销上一步标注（⌘Z）",
+                    helpText: L10n.string("region.bar.undo"),
                     isSelected: false,
                     disabled: !model.canUndo,
                     tint: .white
@@ -297,7 +297,7 @@ private struct RegionCaptureToolbarView: View {
 
                 RegionBarIconButton(
                     systemName: "pin",
-                    helpText: "原位悬浮贴图并复制",
+                    helpText: L10n.string("region.bar.pin"),
                     isSelected: false,
                     tint: .white
                 ) {
@@ -314,7 +314,7 @@ private struct RegionCaptureToolbarView: View {
                         .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("识别选区内中英文文字并自动复制")
+                .help(L10n.string("region.bar.ocr"))
                 .padding(.horizontal, 2)
 
                 Divider()
@@ -324,7 +324,7 @@ private struct RegionCaptureToolbarView: View {
 
                 RegionBarIconButton(
                     systemName: "xmark",
-                    helpText: "取消截图（Esc）",
+                    helpText: L10n.string("region.bar.cancel"),
                     isSelected: false,
                     tint: Color.white.opacity(0.88)
                 ) {
@@ -333,7 +333,7 @@ private struct RegionCaptureToolbarView: View {
 
                 RegionBarIconButton(
                     systemName: "arrow.down.to.line",
-                    helpText: "保存为 PNG 文件",
+                    helpText: L10n.string("region.bar.save"),
                     isSelected: false,
                     tint: .white
                 ) {
@@ -342,7 +342,7 @@ private struct RegionCaptureToolbarView: View {
 
                 RegionBarIconButton(
                     systemName: "checkmark",
-                    helpText: "完成并复制到剪贴板（Enter / 双击选区）",
+                    helpText: L10n.string("region.bar.confirm"),
                     isSelected: false,
                     tint: Color(hex: 0x4CD964)
                 ) {
@@ -363,21 +363,21 @@ private struct RegionCaptureToolbarView: View {
                 HStack(spacing: 8) {
                     if tool == .mosaic {
                         HStack(spacing: 4) {
-                            subPill("画笔涂抹", active: model.mosaicMode == .brush) {
+                            subPill(L10n.string("region.mosaic.brush"), active: model.mosaicMode == .brush) {
                                 model.mosaicMode = .brush
                             }
-                            subPill("矩形马赛克", active: model.mosaicMode == .block) {
+                            subPill(L10n.string("region.mosaic.block"), active: model.mosaicMode == .block) {
                                 model.mosaicMode = .block
                             }
                         }
                         Divider().frame(height: 14).overlay(Color.white.opacity(0.2))
                         HStack(spacing: 4) {
-                            Text("颗粒")
+                            Text(L10n.string("region.mosaic.grain"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.white.opacity(0.75))
-                            subPill("细", active: model.mosaicPixelTier == 0) { model.mosaicPixelTier = 0 }
-                            subPill("中", active: model.mosaicPixelTier == 1) { model.mosaicPixelTier = 1 }
-                            subPill("粗", active: model.mosaicPixelTier == 2) { model.mosaicPixelTier = 2 }
+                            subPill(L10n.string("region.mosaic.fine"), active: model.mosaicPixelTier == 0) { model.mosaicPixelTier = 0 }
+                            subPill(L10n.string("region.mosaic.medium"), active: model.mosaicPixelTier == 1) { model.mosaicPixelTier = 1 }
+                            subPill(L10n.string("region.mosaic.coarse"), active: model.mosaicPixelTier == 2) { model.mosaicPixelTier = 2 }
                         }
                     } else {
                         HStack(spacing: 6) {
@@ -1079,7 +1079,7 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
         field.font = font
         field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .white
         field.placeholderAttributedString = NSAttributedString(
-            string: "输入文字…",
+            string: L10n.string("text_input.placeholder"),
             attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.45)]
         )
         field.delegate = self
@@ -1093,7 +1093,7 @@ private final class RegionCaptureView: NSView, NSTextFieldDelegate {
     }
 
     private func computeRegionTextSize(for text: String, font: NSFont, padX: CGFloat, padY: CGFloat) -> NSSize {
-        let lines = text.isEmpty ? ["输入文字…"] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = text.isEmpty ? [L10n.string("text_input.placeholder")] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var maxLineW: CGFloat = 0
         for line in lines {
             let sample = line.isEmpty ? " " : line

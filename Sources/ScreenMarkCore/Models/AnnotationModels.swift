@@ -101,16 +101,16 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .select: return "选择与移动"
-        case .freehand: return "自由画笔"
-        case .highlighter: return "荧光笔"
-        case .line: return "直线"
-        case .arrow: return "箭头"
-        case .rectangle: return "矩形"
-        case .circle: return "圆形"
-        case .mosaic: return "马赛克"
-        case .text: return "文字"
-        case .eraser: return "橡皮擦"
+        case .select: return L10n.string("tool.select")
+        case .freehand: return L10n.string("tool.freehand")
+        case .highlighter: return L10n.string("tool.highlighter")
+        case .line: return L10n.string("tool.line")
+        case .arrow: return L10n.string("tool.arrow")
+        case .rectangle: return L10n.string("tool.rectangle")
+        case .circle: return L10n.string("tool.circle")
+        case .mosaic: return L10n.string("tool.mosaic")
+        case .text: return L10n.string("tool.text")
+        case .eraser: return L10n.string("tool.eraser")
         }
     }
 

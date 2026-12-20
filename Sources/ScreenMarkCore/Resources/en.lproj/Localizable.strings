@@ -1,0 +1,321 @@
+/* Language */
+"language.system" = "Follow System";
+
+/* Drawing Tools */
+"tool.select" = "Select & Move";
+"tool.freehand" = "Freehand Pen";
+"tool.highlighter" = "Highlighter";
+"tool.line" = "Line";
+"tool.arrow" = "Arrow";
+"tool.rectangle" = "Rectangle";
+"tool.circle" = "Circle";
+"tool.mosaic" = "Mosaic";
+"tool.text" = "Text";
+"tool.eraser" = "Eraser";
+
+/* Cursor & Presentation Settings */
+"cursor_shape.circle" = "Circle";
+"cursor_shape.squircle" = "Squircle";
+"cursor_shape.rhombus" = "Diamond";
+
+"cursor_trigger.always" = "Always Visible";
+"cursor_trigger.while_moving" = "While Moving";
+"cursor_trigger.on_click" = "On Click Only";
+
+"spotlight_shape.circle" = "Circle";
+"spotlight_shape.squircle" = "Squircle";
+"spotlight_shape.rectangle" = "Rectangle";
+
+"magnifier_shape.circle" = "Circle";
+"magnifier_shape.rounded_rectangle" = "Rounded Rectangle";
+
+"whiteboard_theme.white" = "Pure White";
+"whiteboard_theme.blackboard" = "Dark Blackboard";
+"whiteboard_theme.warm_paper" = "Warm Paper";
+"whiteboard_theme.custom" = "Custom Color";
+
+"whiteboard_pattern.none" = "None";
+"whiteboard_pattern.dots" = "Dot Grid";
+"whiteboard_pattern.grid" = "Square Grid";
+
+"passthrough_modifier.fn_key" = "Hold Fn for Temporary Click-Through";
+"passthrough_modifier.caps_lock" = "Caps Lock Toggles Click-Through";
+"passthrough_modifier.disabled" = "Toolbar / Shortcut Only";
+
+/* Global HotKey Actions */
+"hotkey.toggle_annotate" = "Screen Annotation";
+"hotkey.toggle_annotate_clean" = "Clean Annotation (No Toolbar)";
+"hotkey.toggle_cursor_highlight" = "Cursor Highlight";
+"hotkey.toggle_spotlight" = "Spotlight";
+"hotkey.toggle_zoom" = "Screen Magnifier";
+"hotkey.toggle_whiteboard" = "Toggle Whiteboard";
+"hotkey.toggle_pass_through" = "Interactive Click-Through";
+"hotkey.decrease_effect_size" = "Decrease Cursor / Lens Size";
+"hotkey.increase_effect_size" = "Increase Cursor / Lens Size";
+"hotkey.capture_full_screen" = "Full-Screen Capture to Clipboard";
+"hotkey.capture_region" = "Region Capture (Adjustable / Pin)";
+"hotkey.restore_closed_pin" = "Restore Closed Pinned Screenshot";
+
+/* Canvas Overlays */
+"canvas.magnifier_permission_prompt" = "Enable Screen Recording\nin System Settings";
+"canvas.region_capture_hint" = "Drag to select region · Release to adjust, annotate, mosaic, or OCR · Esc / Right-click to cancel";
+"text_input.placeholder" = "Type text…";
+
+/* Menu Bar */
+"menubar.tooltip.active" = "ScreenMark (Active)";
+"menubar.tooltip.idle" = "ScreenMark Screen Annotation";
+"menubar.stop_annotate" = "Stop Screen Annotation";
+"menubar.start_annotate" = "Start Screen Annotation";
+"menubar.clean_annotate" = "Clean Annotation (Hide Toolbar)";
+"menubar.whiteboard" = "Whiteboard Mode";
+"menubar.cursor_highlight" = "Cursor Highlight Halo";
+"menubar.spotlight" = "Spotlight Mode";
+"menubar.zoom" = "Screen Magnifier";
+"menubar.pass_through" = "Interactive Click-Through";
+"menubar.auto_erase" = "Auto-Erase Strokes";
+"menubar.clear_annotations" = "Clear Current Annotations";
+"menubar.capture_full_screen" = "Capture Full Screen to Clipboard";
+"menubar.capture_region" = "Capture Region (Pin & Copy)";
+"menubar.close_all_pins" = "Close All Pinned Screenshots (%d)";
+"menubar.restore_closed_pin" = "Restore Recently Closed Pin";
+"menubar.save_screenshot" = "Save Annotated Screenshot to File…";
+"menubar.shortcuts_guide" = "Guide & Shortcuts Cheatsheet";
+"menubar.language" = "Language / 语言";
+"menubar.preferences" = "Preferences…";
+"menubar.quit" = "Quit ScreenMark";
+
+/* Status Banners & Windows */
+"preferences.window.title" = "ScreenMark Preferences";
+"banner.zoom_permission_required" = "Magnifier requires Screen Recording permission. Enable it in Preferences → General.";
+"banner.pass_through_enabled" = "Click-Through enabled (interact with underlying apps · Press Esc to resume drawing)";
+"banner.pass_through_disabled" = "Drawing mode resumed (Press Esc to toggle Click-Through)";
+"banner.auto_erase_enabled" = "Auto-Erase enabled (%.1f s)";
+"banner.auto_erase_disabled" = "Auto-Erase disabled";
+"banner.full_screenshot_copied" = "Full-screen capture copied to clipboard (%d×%d)";
+"banner.full_screenshot_copied_and_saved" = "Full-screen capture copied to clipboard (%d×%d) and saved as PNG";
+"banner.full_screenshot_failed" = "Full-screen capture failed: %@";
+"banner.region_capture_unavailable" = "Unable to capture screen image";
+"banner.region_capture_failed" = "Region capture failed: %@";
+"banner.region_copied" = "Region capture copied to clipboard (%d×%d)";
+"banner.region_copied_and_saved" = "Region capture copied to clipboard (%d×%d) and saved as PNG";
+"banner.region_pinned" = "Pinned in place & copied (%d×%d · Drag to move / Double-click to close)";
+"banner.region_pinned_and_saved" = "Pinned in place, copied & saved PNG (%d×%d · Drag to move / Double-click to close)";
+"banner.region_pin_failed" = "Failed to pin region: %@";
+"banner.png_saved_and_copied" = "Saved PNG and copied to clipboard (%d×%d)";
+"banner.png_save_failed" = "Failed to save PNG: %@";
+"banner.ocr_invalid_region" = "OCR failed: invalid selection";
+"banner.ocr_recognizing" = "Running offline text recognition…";
+"banner.ocr_completed" = "OCR complete (%d characters copied to clipboard)";
+"banner.closed_all_pins" = "Closed all pinned screenshots (Press %@ to restore)";
+"banner.restored_pin" = "Restored recently closed pinned screenshot";
+"banner.no_closed_pins" = "No recently closed pinned screenshots to restore";
+"banner.shortcuts_reset" = "Restored default keyboard shortcuts";
+
+/* Errors */
+"error.screenshot.permission_required" = "Screen Recording permission is not active. Open Preferences → General, click Reset & Re-authorize, then relaunch ScreenMark.";
+"error.screenshot.capture_failed" = "Screen capture failed (%@)";
+"error.screenshot.crop_out_of_bounds" = "Invalid selection area. Please drag a new region.";
+"error.screenshot.encode_failed" = "Failed to encode screenshot as PNG";
+"error.screenshot.no_display" = "No available display found";
+"error.screenshot.screen_unavailable" = "Unable to capture screen image";
+"error.ocr.no_text_found" = "No text detected in the selected region";
+"error.ocr.recognition_failed" = "OCR recognition failed: %@";
+
+/* Floating Toolbar */
+"toolbar.drag_handle_tooltip" = "Drag here to reposition the floating toolbar";
+"toolbar.tool_tooltip" = "%@ (%@)";
+"toolbar.favorite_color_tooltip" = "Favorite Color %d (Key %d)";
+"toolbar.random_gradient_tooltip" = "Random Gradient Mode (Key 6)";
+"toolbar.size_minus.text" = "Decrease text size & stroke width ([ or ⌘-)";
+"toolbar.size_minus.highlighter" = "Decrease highlighter & stroke width ([)";
+"toolbar.size_minus.stroke" = "Decrease stroke width (syncs highlighter & text · [)";
+"toolbar.size_plus.text" = "Increase text size & stroke width (] or ⌘+)";
+"toolbar.size_plus.highlighter" = "Increase highlighter & stroke width (])";
+"toolbar.size_plus.stroke" = "Increase stroke width (syncs highlighter & text · ])";
+"toolbar.size_value.text" = "Text size: %d pt (linked with stroke & highlighter · [ / ] / ⌘±)";
+"toolbar.size_value.highlighter" = "Highlighter width: %d pt (linked stroke %d pt · [ / ])";
+"toolbar.size_value.stroke" = "Stroke width: %d pt (highlighter %d pt · text %d pt · [ / ])";
+"toolbar.auto_erase_tooltip" = "Auto-Erase: strokes fade out automatically (hold Control to invert)";
+"toolbar.pass_through_tooltip" = "Interactive Click-Through: keep drawings while using underlying apps (Esc to toggle, or hold Fn)";
+"toolbar.whiteboard_tooltip" = "Toggle Whiteboard Canvas (W)";
+"toolbar.undo_tooltip" = "Undo last action (⌘Z)";
+"toolbar.undo_disabled_tooltip" = "Undo (⌘Z · Nothing to undo)";
+"toolbar.redo_tooltip" = "Redo (⌘⇧Z)";
+"toolbar.redo_disabled_tooltip" = "Redo (⌘⇧Z · Nothing to redo)";
+"toolbar.clear_tooltip" = "Clear all annotations (⌫)";
+"toolbar.capture_full_tooltip" = "Capture full screen to clipboard (S while annotating / Global %@)";
+"toolbar.capture_region_tooltip" = "Adjustable region capture: annotate, OCR, pin or copy (X / Global %@)";
+"toolbar.cheatsheet_tooltip" = "Open Guide & Shortcuts Cheatsheet (/)";
+"toolbar.settings_tooltip" = "Open Preferences (⌘,)";
+"toolbar.exit_tooltip" = "Exit Screen Annotation (⌃A)";
+
+/* Region Capture Toolbar */
+"region.tool.rectangle" = "Rectangle";
+"region.tool.circle" = "Circle";
+"region.tool.line" = "Line";
+"region.tool.arrow" = "Arrow";
+"region.tool.freehand" = "Pen";
+"region.tool.mosaic" = "Mosaic (Brush / Rectangle Block)";
+"region.tool.text" = "Text Annotation";
+"region.bar.undo" = "Undo last annotation (⌘Z)";
+"region.bar.pin" = "Pin floating screenshot in place & copy";
+"region.bar.ocr" = "Recognize Chinese & English text offline and copy";
+"region.bar.cancel" = "Cancel capture (Esc)";
+"region.bar.save" = "Save as PNG file";
+"region.bar.confirm" = "Done & copy to clipboard (Return / Double-click)";
+"region.mosaic.brush" = "Brush";
+"region.mosaic.block" = "Rectangle";
+"region.mosaic.grain" = "Size";
+"region.mosaic.fine" = "Fine";
+"region.mosaic.medium" = "Med";
+"region.mosaic.coarse" = "Coarse";
+
+/* OCR Result Panel */
+"ocr.window_title" = "OCR Recognition Result";
+"ocr.header_title" = "OCR Result";
+"ocr.stats_badge" = "%d chars · %d lines";
+"ocr.auto_copied_badge" = "Copied automatically";
+"ocr.footer_hint" = "Select partial text to copy, or edit and click Copy All";
+"ocr.close_button" = "Close";
+"ocr.copied_button" = "Copied";
+"ocr.copy_all_button" = "Copy All";
+
+/* Pinned Screenshot */
+"pin.menu.copy" = "Copy to Clipboard (⌘C)";
+"pin.menu.save_png" = "Save as PNG… (⌘S)";
+"pin.menu.reset_scale" = "Reset to 100% Size (⌘0)";
+"pin.menu.opacity_100" = "Opacity: 100%";
+"pin.menu.opacity_75" = "Opacity: 75%";
+"pin.menu.opacity_45" = "Opacity: 45%";
+"pin.menu.close" = "Close Pinned Screenshot (Double-click / Esc)";
+"pin.status.copied" = "Copied pinned screenshot to clipboard";
+"pin.status.saved" = "Saved screenshot: %@";
+"pin.status.save_failed" = "Save failed: %@";
+"pin.a11y.copied" = "Copied";
+"pin.a11y.copy" = "Copy to clipboard";
+"pin.tooltip.copy" = "Copy to Clipboard (⌘C)";
+"pin.tooltip.save" = "Save as PNG (⌘S)";
+"pin.tooltip.close" = "Close Pin (Double-click / Esc)";
+
+/* Shortcuts Cheatsheet */
+"shortcuts.title" = "ScreenMark Guide & Shortcuts Cheatsheet";
+"shortcuts.close" = "Close";
+"shortcuts.workflow_header" = "Core Workflow: Annotate on Screen → Adjustable Region Capture → Pin In Place → Double-Click to Close";
+"shortcuts.workflow.step1.title" = "1. Annotate";
+"shortcuts.workflow.step1.keys" = "⌃A";
+"shortcuts.workflow.step1.desc" = "Draw arrows, shapes, highlighter, mosaic (M), or text; use V to drag/adjust items, click the top-right × to delete, or press Esc anytime to toggle Click-Through and Drawing mode.";
+"shortcuts.workflow.step2.title" = "2. Capture";
+"shortcuts.workflow.step2.keys" = "X / ⌘S / ⌃⇧X";
+"shortcuts.workflow.step2.desc" = "Drag a region and refine edges with handles; use the bottom bar to annotate, mosaic, run offline OCR, save PNG, 📌 pin in place, or click ✓ (Return / double-click) to copy.";
+"shortcuts.workflow.step3.title" = "3. Pin";
+"shortcuts.workflow.step3.keys" = "Toolbar 📌";
+"shortcuts.workflow.step3.desc" = "Click 📌 to float the capture in place while keeping your annotation canvas active; drag to move, scroll to zoom, hover the bottom opacity slider, copy (turns green ✓), or re-annotate over it.";
+"shortcuts.workflow.step4.title" = "4. Close";
+"shortcuts.workflow.step4.keys" = "2×Click / Esc · ⌃⇧R";
+"shortcuts.workflow.step4.desc" = "Double-click or press Esc to smoothly dismiss a pin; press ⌃⇧R or use the menu bar to restore the last 5 closed pins.";
+"shortcuts.global_section" = "Global Shortcuts (Customizable in Preferences)";
+"shortcuts.annotation_section" = "In-Annotation Mode Shortcuts";
+"shortcuts.row.select.keys" = "V · Hold Space";
+"shortcuts.row.select.desc" = "Select and drag any text or stroke (prefers newer overlaps)";
+"shortcuts.row.draw_tools.desc" = "Freehand Pen / Highlighter / Line / Arrow";
+"shortcuts.row.shape_tools.desc" = "Rectangle / Circle / Mosaic (Option for block) / Text / Eraser";
+"shortcuts.row.text_edit.keys" = "Click / Drag Text";
+"shortcuts.row.text_edit.desc" = "Click to edit in place · Shift+Enter newline · Arrow keys nudge";
+"shortcuts.row.delete_selected.keys" = "Top-Right ×";
+"shortcuts.row.delete_selected.desc" = "Delete the currently selected shape or text";
+"shortcuts.row.modifiers_shape.keys" = "Hold Shift / Option";
+"shortcuts.row.modifiers_shape.desc" = "45° snap & 1:1 square/circle · Translucent fill";
+"shortcuts.row.modifier_control.keys" = "Hold Control";
+"shortcuts.row.modifier_control.desc" = "Temporarily invert auto-erase for current stroke";
+"shortcuts.row.marquee_delete.keys" = "⌘ Click / Marquee";
+"shortcuts.row.marquee_delete.desc" = "Delete individual or multiple annotations";
+"shortcuts.row.colors.desc" = "Favorite colors 1–5 / Random gradient color";
+"shortcuts.row.screenshots.keys" = "S / X (⌘S)";
+"shortcuts.row.screenshots.desc" = "Copy full screen / Adjustable region capture";
+"shortcuts.row.pass_through.keys" = "Esc · Hold Fn";
+"shortcuts.row.pass_through.desc" = "Toggle Click-Through / Drawing · Hold Fn temporarily";
+"shortcuts.row.history.desc" = "Undo / Redo / Delete selection or clear canvas";
+
+/* Preferences */
+"prefs.tab.general" = "General";
+"prefs.tab.annotate" = "Annotation";
+"prefs.tab.cursor_zoom" = "Cursor & Zoom";
+"prefs.tab.whiteboard" = "Whiteboard";
+"prefs.tab.shortcuts" = "Shortcuts";
+
+"prefs.general.section_behavior" = "General Behavior";
+"prefs.general.language" = "App Language";
+"prefs.general.launch_at_login" = "Launch ScreenMark at login";
+"prefs.general.show_toolbar" = "Show floating toolbar by default when annotating";
+"prefs.general.auto_finish_after_region" = "Exit annotation and clear canvas after region capture";
+"prefs.general.clear_on_exit" = "Clear annotations automatically on manual exit";
+"prefs.general.section_screenshots" = "Screenshot Saving";
+"prefs.general.auto_save_screenshots" = "Auto-save PNG when ending an annotation session";
+"prefs.general.save_directory" = "Save Directory";
+"prefs.general.choose_directory" = "Choose…";
+"prefs.general.section_permissions" = "macOS Permissions";
+"prefs.general.screen_recording_title" = "Screen Recording";
+"prefs.general.screen_recording_desc" = "Required for region/full-screen screenshots and the Screen Magnifier. If still denied after an update, click Reset & Re-authorize.";
+"prefs.general.reset_and_reauthorize" = "Reset & Re-authorize";
+"prefs.general.granted" = "Granted";
+"prefs.general.open_system_settings" = "Open System Settings";
+"prefs.general.accessibility_title" = "Accessibility (Optional)";
+"prefs.general.accessibility_desc" = "Used for mouse click ripples and temporary Fn click-through while using other apps.";
+"prefs.general.refresh_permissions" = "Refresh Status";
+"prefs.general.relaunch_app" = "Relaunch ScreenMark";
+
+"prefs.annotate.section_colors" = "Colors & Gradients";
+"prefs.annotate.favorite_colors" = "Favorite Colors (Keys 1–5)";
+"prefs.annotate.random_gradient" = "Random Gradient Mode (Key 6)";
+"prefs.annotate.section_brush_text" = "Brush & Text";
+"prefs.annotate.default_tool" = "Default Tool";
+"prefs.annotate.tool_option" = "%@ (%@)";
+"prefs.annotate.stroke_width" = "Brush / Shape Stroke Width";
+"prefs.annotate.highlighter_width" = "Highlighter Width";
+"prefs.annotate.highlighter_opacity" = "Highlighter Opacity";
+"prefs.annotate.shape_fill_opacity" = "Filled Shape Opacity (Hold Option)";
+"prefs.annotate.text_font_size" = "Text Font Size";
+"prefs.annotate.section_auto_erase" = "Auto-Erase & Click-Through";
+"prefs.annotate.auto_erase_toggle" = "Fade out strokes automatically";
+"prefs.annotate.auto_erase_delay" = "Auto-Erase Delay";
+"prefs.annotate.seconds_suffix" = "s";
+"prefs.annotate.pass_through_modifier" = "Click-Through Trigger Key";
+
+"prefs.cursor.section_highlight" = "Cursor Highlight Halo";
+"prefs.cursor.shape" = "Halo Shape";
+"prefs.cursor.trigger_mode" = "Display Mode";
+"prefs.cursor.fill_color" = "Fill Color";
+"prefs.cursor.border_color" = "Border Color";
+"prefs.cursor.diameter" = "Halo Diameter";
+"prefs.cursor.fill_opacity" = "Fill Opacity";
+"prefs.cursor.border_width" = "Border Width";
+"prefs.cursor.click_ripple" = "Mouse Click Ripple Animation";
+"prefs.cursor.section_spotlight" = "Spotlight";
+"prefs.cursor.spotlight_shape" = "Aperture Shape";
+"prefs.cursor.spotlight_radius" = "Spotlight Radius";
+"prefs.cursor.spotlight_dim" = "Background Dimming";
+"prefs.cursor.spotlight_feather" = "Edge Feather";
+"prefs.cursor.section_zoom" = "Screen Magnifier";
+"prefs.cursor.lens_shape" = "Lens Shape";
+"prefs.cursor.zoom_level" = "Magnification";
+"prefs.cursor.lens_size" = "Lens Size";
+"prefs.cursor.show_crosshair" = "Show Center Crosshair";
+
+"prefs.whiteboard.section_appearance" = "Canvas Appearance";
+"prefs.whiteboard.theme" = "Whiteboard Theme";
+"prefs.whiteboard.custom_color" = "Custom Background Color";
+"prefs.whiteboard.pattern" = "Background Pattern";
+"prefs.whiteboard.opacity" = "Canvas Opacity";
+"prefs.whiteboard.section_preview" = "Live Preview";
+"prefs.whiteboard.preview_text" = "Whiteboard Preview — %@ (%@)";
+
+"prefs.shortcuts.section_global" = "Global Shortcuts (Click to record)";
+"prefs.shortcuts.conflict_badge" = "In use — click to rebind";
+"prefs.shortcuts.inline_hint" = "In-annotation keys: V Move · F/H/L/A/R/C/M/T/E Tools · S Full Shot · X Region · 1–6 Colors · W Whiteboard";
+"prefs.shortcuts.reset_defaults" = "Reset Defaults";
+"prefs.shortcuts.press_keys" = "Press shortcut…";
+
+/* Self-check UI preview samples */
+"selfcheck.tooltip_sample" = "Adjustable region capture & copy to clipboard (⌃⇧X)";
+"selfcheck.pinned_card_sample" = "Native macOS Floating Card";
+"selfcheck.text_box_sample" = "Native macOS Frosted Glass Text";

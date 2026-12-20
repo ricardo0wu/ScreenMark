@@ -9,6 +9,13 @@ import UniformTypeIdentifiers
 public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     @Published public var settings: AppSettings {
         didSet {
+            if L10n.language != settings.language {
+                L10n.language = settings.language
+                preferencesWindow?.title = L10n.string("preferences.window.title")
+                ocrResultController.refreshLocalization()
+                pinnedScreenshotManager.refreshLocalization()
+                overlayManager.refreshAnnotationCanvases()
+            }
             settings.save()
             hotKeyConflicts = hotKeyService.registerAll(from: settings)
             PermissionsService.shared.setLaunchAtLogin(settings.launchAtLogin)
@@ -52,7 +59,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     public var currentState: PresentationCoordinatorState { state }
 
     public init() {
-        self.settings = AppSettings.load()
+        let loadedSettings = AppSettings.load()
+        L10n.language = loadedSettings.language
+        self.settings = loadedSettings
         self.overlayManager = OverlayWindowManager(canvasDelegate: self)
         self.overlayManager.onScreensChanged = { [weak self] in
             self?.syncAllOverlays()
@@ -242,7 +251,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         let turningOn = !state.isZoomActive
         if turningOn && !PermissionsService.shared.hasScreenRecordingPermission {
             PermissionsService.shared.requestScreenRecordingPermission()
-            showBanner("放大镜需要「录屏与系统录音」权限，可在「设置 → 通用」中开启")
+            showBanner(L10n.string("banner.zoom_permission_required"))
         }
         state.isZoomActive = turningOn
         if !turningOn {
@@ -286,8 +295,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         }
         showBanner(
             state.isInteractivePassThrough
-                ? "已开启穿透模式（可直接操作底层页面 · 再按 Esc 恢复绘制）"
-                : "已恢复屏幕标注绘制（按 Esc 可切换穿透模式）"
+                ? L10n.string("banner.pass_through_enabled")
+                : L10n.string("banner.pass_through_disabled")
         )
     }
 
@@ -333,7 +342,11 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func toggleAutoErase() {
         settings.autoEraseEnabled.toggle()
-        showBanner(settings.autoEraseEnabled ? "自动擦除已开启（\(String(format: "%.1f 秒", settings.autoEraseDelaySeconds))）" : "自动擦除已关闭")
+        showBanner(
+            settings.autoEraseEnabled
+                ? L10n.format("banner.auto_erase_enabled", settings.autoEraseDelaySeconds)
+                : L10n.string("banner.auto_erase_disabled")
+        )
     }
 
     public func saveScreenshot(silent: Bool = false) {
@@ -382,10 +395,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 guard !silent else { return }
                 switch result {
                 case .success(let info):
-                    let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
-                    self.showBanner("已复制全屏截图到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）\(suffix)")
+                    let key = info.savedURL != nil ? "banner.full_screenshot_copied_and_saved" : "banner.full_screenshot_copied"
+                    self.showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
                 case .failure(let error):
-                    self.showBanner("全屏截图失败：\(error.localizedDescription)")
+                    self.showBanner(L10n.format("banner.full_screenshot_failed", error.localizedDescription))
                 }
             }
         }
@@ -449,8 +462,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                     self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
                 }
                 if !wasAnnotating { self.restorePreviousAppFocus() }
-                let msg = firstError?.localizedDescription ?? "无法获取屏幕画面"
-                self.showBanner("区域截图失败：\(msg)")
+                let msg = firstError?.localizedDescription ?? L10n.string("banner.region_capture_unavailable")
+                self.showBanner(L10n.format("banner.region_capture_failed", msg))
                 return
             }
 
@@ -557,13 +570,13 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                     screen: screen,
                     restoreFocusWhenDone: true
                 )
-                let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
-                showBanner("已复制区域截图到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）\(suffix)")
+                let key = info.savedURL != nil ? "banner.region_copied_and_saved" : "banner.region_copied"
+                showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
             } catch {
                 if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
                 if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
                 if !wasAnnotating { restorePreviousAppFocus() }
-                showBanner("区域截图失败：\(error.localizedDescription)")
+                showBanner(L10n.format("banner.region_capture_failed", error.localizedDescription))
             }
 
         case .pin(let screen, let rect, let snapshot, let items):
@@ -599,13 +612,13 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 ) { [weak self] msg in
                     self?.showBanner(msg)
                 }
-                let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
-                showBanner("已原位悬浮并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight) · 拖拽移动 / 双击关闭）\(suffix)")
+                let key = info.savedURL != nil ? "banner.region_pinned_and_saved" : "banner.region_pinned"
+                showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
             } catch {
                 if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
                 if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
                 if !wasAnnotating { restorePreviousAppFocus() }
-                showBanner("区域贴图失败：\(error.localizedDescription)")
+                showBanner(L10n.format("banner.region_pin_failed", error.localizedDescription))
             }
 
         case .save(let screen, let rect, let snapshot, let items):
@@ -638,9 +651,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                         screen: screen,
                         restoreFocusWhenDone: true
                     )
-                    showBanner("已保存 PNG 并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）")
+                    showBanner(L10n.format("banner.png_saved_and_copied", info.pixelWidth, info.pixelHeight))
                 } catch {
-                    showBanner("保存 PNG 失败：\(error.localizedDescription)")
+                    showBanner(L10n.format("banner.png_save_failed", error.localizedDescription))
                 }
             } else {
                 if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
@@ -664,7 +677,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             )
             guard pixelRect.width >= 2, pixelRect.height >= 2,
                   let cropped = snapshot.cropping(to: pixelRect) else {
-                showBanner("OCR 失败：选区无效")
+                showBanner(L10n.string("banner.ocr_invalid_region"))
                 return
             }
             let anchorScreenRect = NSRect(
@@ -673,13 +686,13 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 width: rect.width,
                 height: rect.height
             )
-            showBanner("正在离线识别选区内文字…")
+            showBanner(L10n.string("banner.ocr_recognizing"))
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
                     let result = try await OCRService.recognizeText(in: cropped)
                     self.ocrResultController.show(result: result, nearScreenRect: anchorScreenRect, on: screen)
-                    self.showBanner("OCR 识别完成（共 \(result.characterCount) 字，已自动复制到剪贴板）")
+                    self.showBanner(L10n.format("banner.ocr_completed", result.characterCount))
                 } catch {
                     self.showBanner(error.localizedDescription)
                 }
@@ -689,16 +702,16 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func closeAllPinnedScreenshots() {
         pinnedScreenshotManager.closeAll()
-        showBanner("已关闭全部悬浮截图（可按 \(settings.shortcut(for: .restoreClosedPin).displayString) 恢复）")
+        showBanner(L10n.format("banner.closed_all_pins", settings.shortcut(for: .restoreClosedPin).displayString))
     }
 
     public func restoreLastClosedPinnedScreenshot() {
         if pinnedScreenshotManager.restoreLastClosed(onStatusMessage: { [weak self] msg in
             self?.showBanner(msg)
         }) {
-            showBanner("已恢复刚关闭的悬浮截图")
+            showBanner(L10n.string("banner.restored_pin"))
         } else {
-            showBanner("暂无可恢复的已关闭悬浮截图")
+            showBanner(L10n.string("banner.no_closed_pins"))
         }
     }
 
@@ -706,9 +719,9 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if preferencesWindow == nil {
             let hosting = NSHostingController(rootView: PreferencesView(controller: self))
             let window = NSWindow(contentViewController: hosting)
-            window.title = "ScreenMark 设置"
+            window.title = L10n.string("preferences.window.title")
             window.styleMask = [.titled, .closable, .miniaturizable]
-            window.setContentSize(NSSize(width: 700, height: 600))
+            window.setContentSize(NSSize(width: 700, height: 675))
             window.center()
             window.isReleasedWhenClosed = false
             preferencesWindow = window
@@ -734,7 +747,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func resetShortcutsToDefaults() {
         settings.shortcuts = AppSettings.defaultShortcuts
-        showBanner("已恢复默认快捷键")
+        showBanner(L10n.string("banner.shortcuts_reset"))
     }
 
     public func showBanner(_ message: String) {

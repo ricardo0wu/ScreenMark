@@ -30,6 +30,7 @@ public final class MenuBarController: NSObject {
         controller.$settings
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                self?.updateStatusIcon()
                 self?.rebuildMenu()
             }
             .store(in: &cancellables)
@@ -55,7 +56,7 @@ public final class MenuBarController: NSObject {
         let icon = Self.makeTechMenuBarIcon(active: isActive)
         icon.isTemplate = !isActive
         button.image = icon
-        button.toolTip = isActive ? "ScreenMark（运行中）" : "ScreenMark 屏幕标注"
+        button.toolTip = isActive ? L10n.string("menubar.tooltip.active") : L10n.string("menubar.tooltip.idle")
     }
 
     private static func makeTechMenuBarIcon(active: Bool) -> NSImage {
@@ -125,19 +126,19 @@ public final class MenuBarController: NSObject {
         let state = controller.state
 
         addItem(
-            title: state.isAnnotating ? "结束屏幕标注" : "开始屏幕标注",
+            title: state.isAnnotating ? L10n.string("menubar.stop_annotate") : L10n.string("menubar.start_annotate"),
             hint: settings.shortcut(for: .toggleAnnotate).displayString,
             state: state.isAnnotating,
             action: #selector(toggleAnnotate)
         )
         addItem(
-            title: "纯净标注（隐藏控制条）",
+            title: L10n.string("menubar.clean_annotate"),
             hint: settings.shortcut(for: .toggleAnnotateWithoutControls).displayString,
             state: state.isAnnotating && !state.showFloatingToolbar,
             action: #selector(toggleAnnotateClean)
         )
         addItem(
-            title: "白板模式",
+            title: L10n.string("menubar.whiteboard"),
             hint: settings.shortcut(for: .toggleWhiteboard).displayString,
             state: state.isWhiteboardActive,
             action: #selector(toggleWhiteboard)
@@ -146,19 +147,19 @@ public final class MenuBarController: NSObject {
         menu.addItem(.separator())
 
         addItem(
-            title: "鼠标高亮光环",
+            title: L10n.string("menubar.cursor_highlight"),
             hint: settings.shortcut(for: .toggleCursorHighlight).displayString,
             state: state.isCursorHighlightActive,
             action: #selector(toggleCursorHighlight)
         )
         addItem(
-            title: "聚光灯模式",
+            title: L10n.string("menubar.spotlight"),
             hint: settings.shortcut(for: .toggleSpotlight).displayString,
             state: state.isSpotlightActive,
             action: #selector(toggleSpotlight)
         )
         addItem(
-            title: "屏幕放大镜",
+            title: L10n.string("menubar.zoom"),
             hint: settings.shortcut(for: .toggleZoom).displayString,
             state: state.isZoomActive,
             action: #selector(toggleZoom)
@@ -167,38 +168,38 @@ public final class MenuBarController: NSObject {
         menu.addItem(.separator())
 
         addItem(
-            title: "交互穿透模式",
+            title: L10n.string("menubar.pass_through"),
             hint: settings.shortcut(for: .toggleInteractivePassThrough).displayString,
             state: state.effectivePassThrough,
             action: #selector(togglePassThrough)
         )
         addItem(
-            title: "笔迹自动擦除",
+            title: L10n.string("menubar.auto_erase"),
             hint: "",
             state: settings.autoEraseEnabled,
             action: #selector(toggleAutoErase)
         )
         addItem(
-            title: "清空当前标注",
+            title: L10n.string("menubar.clear_annotations"),
             hint: "⌫",
             state: false,
             action: #selector(clearAnnotations)
         )
         addItem(
-            title: "全屏截图到剪贴板",
+            title: L10n.string("menubar.capture_full_screen"),
             hint: settings.shortcut(for: .captureFullScreen).displayString,
             state: false,
             action: #selector(captureFullScreen)
         )
         addItem(
-            title: "框选区域截图（原位悬浮 + 复制）",
+            title: L10n.string("menubar.capture_region"),
             hint: settings.shortcut(for: .captureRegion).displayString,
             state: false,
             action: #selector(captureRegion)
         )
         if controller.pinnedScreenshotCount > 0 {
             addItem(
-                title: "关闭全部悬浮截图（\(controller.pinnedScreenshotCount)）",
+                title: L10n.format("menubar.close_all_pins", controller.pinnedScreenshotCount),
                 hint: "",
                 state: false,
                 action: #selector(closeAllPinnedScreenshots)
@@ -206,14 +207,14 @@ public final class MenuBarController: NSObject {
         }
         if controller.closedPinnedScreenshotCount > 0 {
             addItem(
-                title: "恢复刚关闭的悬浮截图",
+                title: L10n.string("menubar.restore_closed_pin"),
                 hint: settings.shortcut(for: .restoreClosedPin).displayString,
                 state: false,
                 action: #selector(restoreLastClosedPin)
             )
         }
         addItem(
-            title: "保存当前标注截图到文件…",
+            title: L10n.string("menubar.save_screenshot"),
             hint: "",
             state: false,
             action: #selector(saveScreenshot)
@@ -221,14 +222,27 @@ public final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        addItem(title: "使用指南与快捷键速查", hint: "/", state: state.isShortcutsCheatsheetVisible, action: #selector(toggleShortcuts))
-        let prefsItem = NSMenuItem(title: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ",")
+        addItem(title: L10n.string("menubar.shortcuts_guide"), hint: "/", state: state.isShortcutsCheatsheetVisible, action: #selector(toggleShortcuts))
+
+        let languageItem = NSMenuItem(title: L10n.string("menubar.language"), action: nil, keyEquivalent: "")
+        let languageMenu = NSMenu()
+        for lang in AppLanguage.allCases {
+            let item = NSMenuItem(title: lang.displayName, action: #selector(selectLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = lang.rawValue
+            item.state = (settings.language == lang) ? .on : .off
+            languageMenu.addItem(item)
+        }
+        languageItem.submenu = languageMenu
+        menu.addItem(languageItem)
+
+        let prefsItem = NSMenuItem(title: L10n.string("menubar.preferences"), action: #selector(openPreferences), keyEquivalent: ",")
         prefsItem.target = self
         menu.addItem(prefsItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 ScreenMark", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.string("menubar.quit"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
     }
@@ -299,6 +313,13 @@ public final class MenuBarController: NSObject {
 
     @objc private func toggleShortcuts() {
         controller.toggleShortcutsCheatsheet()
+    }
+
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String,
+           let lang = AppLanguage(rawValue: raw) {
+            controller.settings.language = lang
+        }
     }
 
     @objc private func openPreferences() {

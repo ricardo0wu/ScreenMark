@@ -1,4 +1,5 @@
 import AppKit
+import ScreenMarkCore
 import SwiftUI
 
 @MainActor
@@ -50,6 +51,11 @@ public final class OCRResultPanelController {
         panel?.orderOut(nil)
     }
 
+    public func refreshLocalization() {
+        panel?.title = L10n.string("ocr.window_title")
+        viewModel.localizationTick &+= 1
+    }
+
     private func makePanel() -> OCRResultNSPanel {
         let p = OCRResultNSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 340),
@@ -57,7 +63,7 @@ public final class OCRResultPanelController {
             backing: .buffered,
             defer: false
         )
-        p.title = "OCR 文字识别结果"
+        p.title = L10n.string("ocr.window_title")
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
         p.isMovableByWindowBackground = true
@@ -94,6 +100,7 @@ private final class OCRResultViewModel: ObservableObject {
     @Published var text: String = ""
     @Published var lineCount: Int = 0
     @Published var copiedRecently: Bool = false
+    @Published var localizationTick: Int = 0
 
     private var resetTask: Task<Void, Never>?
 
@@ -121,9 +128,9 @@ private struct OCRResultView: View {
                 Image(systemName: "text.viewfinder")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color(nsColor: .systemCyan))
-                Text("OCR 识别结果")
+                Text(L10n.string("ocr.header_title"))
                     .font(.system(size: 14, weight: .semibold))
-                Text("\(viewModel.text.count) 字 · \(viewModel.lineCount) 行")
+                Text(L10n.format("ocr.stats_badge", viewModel.text.count, viewModel.lineCount))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
@@ -133,11 +140,12 @@ private struct OCRResultView: View {
                 Spacer()
 
                 if viewModel.copiedRecently {
-                    Label("已自动复制全文", systemImage: "checkmark.circle.fill")
+                    Label(L10n.string("ocr.auto_copied_badge"), systemImage: "checkmark.circle.fill")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.green)
                 }
             }
+            .id(viewModel.localizationTick)
             .padding(.top, 2)
 
             TextEditor(text: $viewModel.text)
@@ -151,11 +159,11 @@ private struct OCRResultView: View {
                 )
 
             HStack {
-                Text("可直接框选局部文字复制或编辑后点击右侧复制全文")
+                Text(L10n.string("ocr.footer_hint"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("关闭") {
+                Button(L10n.string("ocr.close_button")) {
                     onClose()
                 }
                 .keyboardShortcut(.escape, modifiers: [])
@@ -163,7 +171,10 @@ private struct OCRResultView: View {
                 Button {
                     viewModel.copyAll()
                 } label: {
-                    Label(viewModel.copiedRecently ? "已复制" : "复制全部", systemImage: viewModel.copiedRecently ? "checkmark" : "doc.on.doc")
+                    Label(
+                        viewModel.copiedRecently ? L10n.string("ocr.copied_button") : L10n.string("ocr.copy_all_button"),
+                        systemImage: viewModel.copiedRecently ? "checkmark" : "doc.on.doc"
+                    )
                 }
                 .buttonStyle(.borderedProminent)
             }
