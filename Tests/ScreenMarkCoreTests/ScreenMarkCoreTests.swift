@@ -327,9 +327,9 @@ struct ScreenMarkCoreTests {
         #expect(abs(cropPx.width - 800) < 0.01)
         #expect(abs(cropPx.height - 400) < 0.01)
 
-        // Default screenshot & restore shortcuts + workflow default
+        // Default screenshot & restore shortcuts + workflow default (keep canvas intact after capture)
         let settings = AppSettings()
-        #expect(settings.autoFinishAnnotationAfterRegionCapture == true)
+        #expect(settings.autoFinishAnnotationAfterRegionCapture == false)
         #expect(settings.shortcut(for: .captureFullScreen).displayString == "⌃⇧S")
         #expect(settings.shortcut(for: .captureRegion).displayString == "⌃⇧X")
         #expect(settings.shortcut(for: .restoreClosedPin).displayString == "⌃⇧R")

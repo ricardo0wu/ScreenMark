@@ -94,7 +94,7 @@ private struct GeneralSettingsTab: View {
             Section("常规行为") {
                 Toggle("开机自动启动 ScreenMark", isOn: $controller.settings.launchAtLogin)
                 Toggle("进入标注时默认显示顶部悬浮工具条", isOn: $controller.settings.showFloatingToolbarByDefault)
-                Toggle("框选截图原位悬浮后，自动退出标注并清空临时画布", isOn: $controller.settings.autoFinishAnnotationAfterRegionCapture)
+                Toggle("框选截图完成后自动退出标注并清空画布", isOn: $controller.settings.autoFinishAnnotationAfterRegionCapture)
                 Toggle("手动退出屏幕标注时自动清空画布内容", isOn: $controller.settings.clearAnnotationsOnExit)
             }
 

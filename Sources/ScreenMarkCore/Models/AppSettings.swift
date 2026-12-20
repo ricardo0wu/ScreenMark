@@ -128,7 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var screenshotDirectoryPath: String
 
     public var autoFinishAnnotationAfterRegionCapture: Bool {
-        get { autoFinishAnnotationAfterRegionCaptureStorage ?? true }
+        get { autoFinishAnnotationAfterRegionCaptureStorage ?? false }
         set { autoFinishAnnotationAfterRegionCaptureStorage = newValue }
     }
 
@@ -182,7 +182,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         launchAtLogin: Bool = false,
         showFloatingToolbarByDefault: Bool = true,
         clearAnnotationsOnExit: Bool = false,
-        autoFinishAnnotationAfterRegionCapture: Bool = true,
+        autoFinishAnnotationAfterRegionCapture: Bool = false,
         autoSaveSessionScreenshots: Bool = false,
         screenshotDirectoryPath: String = "~/Desktop/ScreenMark",
         favoriteColors: [RGBAColor] = RGBAColor.defaultFavoriteColors,

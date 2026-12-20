@@ -478,7 +478,14 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 if wasShortcutsVisible {
                     self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
                 }
-                if !wasAnnotating { self.restorePreviousAppFocus() }
+                if !wasAnnotating {
+                    self.restorePreviousAppFocus()
+                } else if self.state.shouldCaptureMouseForAnnotation {
+                    NSApp.activate(ignoringOtherApps: true)
+                    self.overlayManager.focusActiveAnnotationPanel()
+                } else {
+                    self.restorePreviousAppFocus()
+                }
             }
         }
     }
@@ -507,7 +514,18 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         } else {
             if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
             if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
-            if !wasAnnotating && restoreFocusWhenDone { restorePreviousAppFocus() }
+            if wasAnnotating {
+                if restoreFocusWhenDone {
+                    if state.shouldCaptureMouseForAnnotation {
+                        NSApp.activate(ignoringOtherApps: true)
+                        overlayManager.focusActiveAnnotationPanel()
+                    } else {
+                        restorePreviousAppFocus()
+                    }
+                }
+            } else if restoreFocusWhenDone {
+                restorePreviousAppFocus()
+            }
         }
     }
 
