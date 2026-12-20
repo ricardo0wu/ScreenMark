@@ -2,150 +2,164 @@
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-007AFF.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138.svg)](https://swift.org)
+[![Language](https://img.shields.io/badge/UI-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-38B6FF.svg)](README.zh-CN.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-原生 macOS 屏幕标注、演示聚光灯与悬浮贴图工具，基于 **Swift 6、AppKit、CoreGraphics、SwiftUI 与 ScreenCaptureKit** 构建，轻量常驻菜单栏（`LSUIElement`），专为屏幕演示、教学录制、代码评审与日常截图标注打造。
+**English** | [简体中文](README.zh-CN.md)
 
-> A native macOS screen annotation, cursor spotlight, and pinned screenshot app built with Swift 6, AppKit, CoreGraphics, SwiftUI, and ScreenCaptureKit.
+A native macOS screen annotation, cursor spotlight, and pinned screenshot app built with **Swift 6, AppKit, CoreGraphics, SwiftUI, and ScreenCaptureKit**. Lightweight and resident in the menu bar (`LSUIElement`), with full **English & Simplified Chinese** UI support, designed for live demos, screen recordings, code reviews, and everyday screenshot markup.
 
----
-
-## 核心工作流
-
-1. **桌面标注（`⌃A`）**：直接在任意应用窗口之上画箭头、方框、圆圈、荧光笔或输入磨砂底纹文字；使用选择工具 `V`（或按住 `Space`）随时拖拽调整位置，点击选中框右上角半透明 `×` 精准删除。
-2. **穿透切换（`Esc`）**：画完按 `Esc` 立即进入**交互穿透模式**操作底层页面（滚动、切标签、点按钮），再按 `Esc` 立刻切回绘制模式继续标注。
-3. **可微调框选截图（`X` / `⌘S` / `⌃⇧X`）**：拖拽划出选区后不直接结束，支持拖动内部平移、8 方向边角手柄精调或方向键逐像素微调；底部悬浮工具条内置**矩形、圆形、直线、箭头、画笔、像素马赛克（涂抹/矩形块）、文字、撤销**以及 **`OCR` 离线中英文识字**、**`↓` 保存 PNG**、**`📌` 原位悬浮贴图**、**`✓`（或回车/双击选区）直接复制到剪贴板结束**。
-4. **悬浮贴图操作**：点击框选工具条上的 **`📌` 贴图**即在屏幕原位弹出悬浮贴图并复制剪贴板；可自由拖动摆位、滚轮缩放、悬停底部极细滑块调节透明度、右上角一键复制，支持在贴图上二次标注后再截图；用完双击或按 `Esc` 关闭，手滑误关可按 `⌃⇧R` 一键恢复最近关闭的 5 张贴图。
+![ScreenMark screen annotation with floating capsule toolbar, arrows, frosted multiline text, and Esc click-through](docs/images/en/hero-annotation.png)
 
 ---
 
-## 主要特性
+## Core Workflow
 
-### 屏幕标注与交互穿透
-- **全套绘图工具**：自由画笔（`F`，按住 `Shift` 画直线）、荧光笔（`H`）、直线（`L`）、箭头（`A`）、矩形（`R`）、圆形（`C`，按住 `Option` 半透明填充、`Shift` 锁定 1:1 正方/正圆）、**真像素马赛克（`M`，默认画笔涂抹、按住 `Option` 拉矩形马赛克块）**、原地磨砂文字输入框（`T`，单击已有文字原地编辑，兼容中文 IME 选词）、笔画橡皮擦（`E`）。
-- **精细编辑与选择**：选择工具（`V`）或任意工具下按住 `Space` 拖拽移动线条与文字；相邻线条优先选中后画对象，支持边缘宽松拖拽与方向键微调；选中框右上角半透明磨砂白 `×` 按钮精准删除；`⌘` 点击或框选批量删除。
-- **字号与粗细联动**：工具条 `-` / `+` 与 `[` / `]` 同步调节画笔粗细和文字字号，并实时预览正在输入或选中的文字。
-- **色彩与自动擦除**：5 个可自定义常用色（`1`–`5`）+ 随机渐变色（`6`）；可开启自动擦除淡出效果，绘制时按住 `Control` 临时反转当前笔画的自动擦除行为。
-- **一键穿透 / 绘制切换**：标注状态下按 **`Esc`** 可在**交互穿透模式**与**绘制模式**间自由来回切换（同时支持按住 `Fn` 临时穿透、Caps Lock 或 `⌃⌥I` / 工具条按钮切换）。
-- **多显示器隔离与历史管理**：每个屏幕独立画布坐标与渲染，支持撤销/重做（`⌘Z` / `⌘⇧Z`）与清空画布（`⌫`）。
-
-### 截图与原位悬浮贴图
-- **全屏截图（`S` / `⌃⇧S`）**：含桌面标注一键复制到剪贴板（可选自动保存 PNG）。
-- **可二次微调区域框选（`X` / `⌘S` / `⌃⇧X`）**：划完选区后保持编辑状态，可拖动内部平移或拖 8 个边角手柄精调；底部悬浮工具条支持框内画图形/箭头/马赛克/文字、**离线中英文 OCR（自动全文复制并弹出可局部选字的悬浮结果窗）**、`↓` 保存 PNG、`📌` 原位悬浮贴图、`✓`（或回车/双击）仅复制到剪贴板结束。
-- **悬浮贴图交互**：拖拽移动、滚轮缩放、悬停底部极细不透明度滑块实时调透明度、右键菜单保存 PNG/还原 100%、双击或 `Esc` 关闭、`⌃⇧R` 恢复最近关闭的贴图。
-
-### 演示辅助工具
-- **光标高亮（`⌃S`）**：支持圆形、超椭圆、菱形光环，常亮 / 移动时显示 / 点击时触发三种模式，自带点击波纹扩散动画，支持 `⌃-` / `⌃=` 实时缩放。
-- **聚光灯（`⌃L`）**：全屏压暗背景并羽化高亮光标周围区域（圆形/超椭圆/矩形），支持实时缩放。
-- **屏幕放大镜（`⌃Z`）**：基于 `ScreenCaptureKit` 实时采集并自动排除 ScreenMark 自身覆盖窗口（避免无限套娃），可自定义倍率、形状与尺寸。
-- **独立白板（`W` / `⌃⌥W`）**：纯白、黑板、暖纸或自定义底色，支持无网格 / 点阵 / 方格背景，与桌面标注独立存储。
-
-### 悬浮工具条与设置
-- 顶部悬浮控制条（可拖拽、支持 2 秒延迟气泡提示），也提供无工具条的纯净标注模式（`⌃⌥A`）。
-- 按 `/` 随时唤出中文使用指南与快捷键速查面板。
-- 5 标签页中文偏好设置（通用与权限、标注、光标与聚光灯、白板、快捷键自定义与冲突检测），内置 `ScreenCaptureKit` 实时权限探测与一键清理旧签名 TCC 权限缓存。
+1. **Annotate on Screen (`⌃A`)**: Draw arrows, boxes, circles, highlighter strokes, pixel mosaic, or frosted-glass text directly over any application window. Use the Select tool (`V`) or hold `Space` to reposition drawings and text at any time, and click the translucent `×` button at the top-right corner of the selection box for one-click deletion.
+2. **Toggle Click-Through (`Esc`)**: Press `Esc` while annotating to switch immediately into **interactive click-through mode** so you can scroll, switch tabs, or click underlying apps; press `Esc` again to return to drawing mode.
+3. **Adjustable Region Capture (`X` / `⌘S` / `⌃⇧X`)**: Dragging a selection keeps it editable—move the region by dragging inside it, refine edges with 8 resize handles, or nudge pixel-by-pixel with arrow keys. The floating capture toolbar includes **rectangle, circle, line, arrow, freehand pen, pixel mosaic (brush / rectangle block), text, undo**, **offline Chinese/English `OCR`**, **`↓` save PNG**, **`📌` pin floating screenshot in place**, and **`✓` (or Return / double-click selection) to copy to clipboard and finish**.
+4. **Floating Pinned Screenshots**: Clicking **`📌`** on the capture toolbar pins the region directly in place on screen and copies it to the clipboard. Drag to reposition, scroll to zoom, hover near the bottom edge for a slim opacity slider, or click the top-right copy button; you can even annotate over pinned screenshots and recapture them. Double-click or press `Esc` to close a pin, and press `⌃⇧R` to restore the last 5 closed pins.
 
 ---
 
-## 快捷键速查
+## Key Features
 
-### 全局快捷键（可在偏好设置中自定义）
+### Screen Annotation & Interactive Click-Through
+- **Full Drawing Toolset**: Freehand pen (`F`, hold `Shift` for straight lines), highlighter (`H`), line (`L`), arrow (`A`), rectangle (`R`), circle (`C`, hold `Option` for translucent fill, `Shift` to lock 1:1 square/circle), **true pixel mosaic (`M`, brush by default, hold `Option` for rectangular mosaic blocks)**, inline frosted-glass text box (`T`, click existing text to edit in place, supports `Shift+Enter` multiline input and CJK IME composition), and stroke eraser (`E`).
+- **Precision Selection & Editing**: Use the Select tool (`V`) or hold `Space` from any tool to move strokes and text; overlapping shapes prioritize the most recently drawn item, with forgiving edge hit-testing and arrow-key nudging. Click the translucent frosted-white `×` at the top-right corner of a selected item to delete it, or `⌘`-click / marquee-select for batch deletion.
+- **Linked Stroke Width & Font Size**: Toolbar `-` / `+` buttons and `[` / `]` keys adjust both stroke width and text font size together, with live preview while typing or when text is selected.
+- **Colors & Auto-Erase**: 5 customizable preset colors (`1`–`5`) plus random gradient colors (`6`). Optional auto-erase fade-out mode, with `Control` held during drawing to temporarily invert auto-erase for the current stroke.
+- **One-Key Click-Through / Draw Toggle**: While annotating, press **`Esc`** to toggle freely between **interactive click-through mode** and **drawing mode** (also supports holding `Fn` for temporary click-through, Caps Lock, `⌃⌥I`, or the toolbar button).
+- **Multi-Display Isolation & History**: Each display maintains its own canvas coordinate space and rendering, with Undo/Redo (`⌘Z` / `⌘⇧Z`) and Clear Canvas (`⌫`).
 
-| 功能 | 默认快捷键 |
+### Screenshots, Pixel Mosaic, Offline OCR & Pinned Windows
+- **Full-Screen Capture (`S` / `⌃⇧S`)**: Copies the full screen including on-screen annotations directly to the clipboard (with optional auto-save to PNG).
+- **Editable Region Capture (`X` / `⌘S` / `⌃⇧X`)**: Keeps the selection interactive after dragging—drag inside to pan or adjust via 8 corner/edge handles. The bottom HUD toolbar supports drawing shapes, arrows, mosaic, and text inside the selection, **offline Chinese/English Vision OCR (auto-copies full text and opens a floating panel for partial text selection)**, `↓` save PNG, `📌` pin in place, and `✓` (or Return / double-click) to copy and finish.
+
+![Adjustable region capture HUD with 8-handle resize, true pixel mosaic redaction, and offline Vision OCR result panel](docs/images/en/region-capture-ocr.png)
+
+- **Pinned Screenshot Controls**: Drag to move, scroll wheel to zoom, hover the bottom edge for a slim real-time opacity slider, right-click menu to save PNG or reset to 100%, annotate directly on top of pinned cards, double-click or `Esc` to close, and `⌃⇧R` to restore recently closed pins.
+
+![Floating pinned screenshot cards with scroll zoom badge, slim opacity slider, and secondary annotation](docs/images/en/pinned-screenshots.png)
+
+### Presentation Aids & Bilingual UI
+- **Cursor Highlight (`⌃S`)**: Circular, squircle, or diamond halo with Always On / On Move / On Click modes, click ripple animation, and live resizing via `⌃-` / `⌃=`.
+- **Spotlight (`⌃L`)**: Dims the entire screen while softly spotlighting the area around the cursor (circle / squircle / rectangle), with live resizing.
+- **Screen Magnifier (`⌃Z`)**: Real-time magnification powered by `ScreenCaptureKit` that automatically excludes ScreenMark's own overlays (preventing infinite recursion), with configurable zoom level, shape, and size.
+- **Standalone Whiteboard (`W` / `⌃⌥W`)**: Pure white, blackboard, warm paper, or custom background color with none / dot-grid / square-grid patterns, stored separately from desktop annotations.
+
+![Presentation aids overview: Spotlight, Cursor Highlight with click ripple, Screen Magnifier loupe, and Standalone Whiteboard](docs/images/en/presentation-aids.png)
+
+### Floating Toolbar, Preferences & Bilingual Language Switching
+- Draggable top floating control bar with 2-second delayed tooltips, plus a toolbar-free clean annotation mode (`⌃⌥A`).
+- Press `/` anytime to open the in-app usage guide and keyboard shortcuts cheatsheet.
+- **Native English & Simplified Chinese UI**: Automatically follows your macOS system language (`en` / `zh-Hans`), and lets you switch live at any time without restarting via **Menu Bar → Language / 语言** or **Preferences → General → App Language** (`Follow System` / `English` / `简体中文`).
+- 5-tab Preferences window (General, Annotation, Cursor & Zoom, Whiteboard, and Shortcuts customization with conflict detection), featuring live `ScreenCaptureKit` permission status checks and a one-click reset for stale TCC permissions.
+
+---
+
+## Keyboard Shortcuts
+
+### Global Shortcuts (Customizable in Preferences)
+
+| Action | Default Shortcut |
 | --- | --- |
-| 开始 / 结束屏幕标注 | `⌃A` |
-| 纯净标注（隐藏悬浮工具条） | `⌃⌥A` |
-| 切换交互穿透模式 | `⌃⌥I`（标注中可直接按 `Esc` 切换） |
-| 切换白板画布 | `⌃⌥W` |
-| 光标高亮 / 聚光灯 / 屏幕放大镜 | `⌃S` / `⌃L` / `⌃Z` |
-| 缩小 / 放大光标与镜头尺寸 | `⌃-` / `⌃=` |
-| 全屏截图 / 框选悬浮截图 | `⌃⇧S` / `⌃⇧X` |
-| 恢复最近关闭的悬浮截图 | `⌃⇧R` |
+| Start / Stop Screen Annotation | `⌃A` |
+| Clean Annotation (Hide Floating Toolbar) | `⌃⌥A` |
+| Toggle Interactive Click-Through Mode | `⌃⌥I` (or press `Esc` directly while annotating) |
+| Toggle Whiteboard Canvas | `⌃⌥W` |
+| Cursor Highlight / Spotlight / Screen Magnifier | `⌃S` / `⌃L` / `⌃Z` |
+| Decrease / Increase Cursor & Lens Size | `⌃-` / `⌃=` |
+| Full-Screen Capture / Region Capture | `⌃⇧S` / `⌃⇧X` |
+| Restore Recently Closed Pinned Screenshot | `⌃⇧R` |
 
-### 标注模式内快捷键
+### In-Annotation Shortcuts
 
-| 快捷键 | 说明 |
+| Shortcut | Action |
 | --- | --- |
-| `Esc` | 在**交互穿透模式**与**绘制模式**间一键切换（速查面板打开时优先关闭面板） |
-| `按住 Fn` | 临时交互穿透操作底层窗口 |
-| `V` / `按住 Space` | 选择并拖拽移动任意线条或文字（方向键微调） |
-| `F` / `H` / `L` / `A` | 自由画笔 / 荧光笔 / 直线 / 箭头 |
-| `R` / `C` / `M` / `T` / `E` | 矩形 / 圆形 / 马赛克（`Option` 矩形块） / 文字 / 橡皮擦 |
-| `1` – `5` / `6` | 常用色 1–5 / 随机渐变色 |
-| `[` / `]` | 减小 / 增大线条粗细与文字字号 |
-| `S` / `X`（或 `⌘S`） | 全屏复制截图 / 框选原位悬浮并复制 |
-| `W` / `/` | 切换白板 / 打开使用指南与快捷键速查 |
-| `⌘Z` / `⌘⇧Z` / `⌫` | 撤销 / 重做 / 删除选中项或清空画布 |
+| `Esc` | Toggle between **interactive click-through mode** and **drawing mode** (closes the shortcuts panel first if open) |
+| Hold `Fn` | Temporary interactive click-through to operate underlying windows |
+| `V` / Hold `Space` | Select and drag any stroke or text (nudge with arrow keys) |
+| `F` / `H` / `L` / `A` | Freehand Pen / Highlighter / Line / Arrow |
+| `R` / `C` / `M` / `T` / `E` | Rectangle / Circle / Mosaic (`Option` for rectangle block) / Text / Eraser |
+| `1` – `5` / `6` | Preset colors 1–5 / Random gradient color |
+| `[` / `]` | Decrease / Increase stroke width and text font size |
+| `S` / `X` (or `⌘S`) | Full-screen copy capture / Adjustable region capture |
+| `W` / `/` | Toggle whiteboard / Open usage guide & shortcuts cheatsheet |
+| `⌘Z` / `⌘⇧Z` / `⌫` | Undo / Redo / Delete selection or clear canvas |
 
 ---
 
-## 安装与运行
+## Installation & Usage
 
-### 方式一：直接下载预编译压缩包（推荐）
+### Option 1: Download Prebuilt Release (Recommended)
 
-前往本仓库的 [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases) 页面下载最新的 `ScreenMark-v1.0.0-macOS-arm64.zip`：
+Download the latest `ScreenMark-v1.0.0-macOS-arm64.zip` from the repository's [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases) page:
 
-1. 解压后将 `ScreenMark.app` 拖入 `/Applications`（应用程序）文件夹。
-2. 由于安装包采用本地 Ad-hoc 签名（无 Apple Developer ID 公证），首次打开若提示「无法验证开发者」或「已损坏」，请在终端执行一次以下命令解除隔离属性后即可正常打开：
+1. Unzip the archive and drag `ScreenMark.app` into `/Applications`.
+2. Because the prebuilt bundle uses local ad-hoc signing (not notarized with an Apple Developer ID), if macOS warns that the developer cannot be verified or the app is damaged on first launch, remove the quarantine attribute once in Terminal:
    ```bash
    xattr -cr /Applications/ScreenMark.app
    open /Applications/ScreenMark.app
    ```
 
-### 方式二：从源码编译打包
+### Option 2: Build from Source
 
-环境要求：**macOS 14.0+**、**Swift 6.0+**（Xcode 16+ 或 Swift Toolchain）。
+Requirements: **macOS 14.0+** and **Swift 6.0+** (Xcode 16+ or Swift Toolchain).
 
 ```bash
-# 克隆仓库
+# Clone the repository
 git clone https://github.com/ricardo0wu/ScreenMark.git
 cd ScreenMark
 
-# 运行单元测试与离屏渲染测试
+# Run unit tests, localization parity tests & offscreen rendering tests
 swift test
 
-# 编译 Release 版本并打包为 ScreenMark.app
+# Build Release binary and package ScreenMark.app
 chmod +x scripts/package-app.sh
 ./scripts/package-app.sh
 
-# 启动应用
+# Launch the app
 open build/ScreenMark.app
 ```
 
 ---
 
-## 系统权限说明
+## macOS Permissions
 
-- **录屏与系统录音（Screen Recording）**：用于**全屏/框选截图**以及**屏幕放大镜**的实时画面采集。
-- **辅助功能（Accessibility，可选）**：用于在其他应用窗口处于前台时检测鼠标点击波纹以及按住 `Fn` / `Caps Lock` 临时穿透。
-- 如果重新编译覆盖应用后录屏权限出现缓存失效，可在菜单栏打开 **设置 → 通用** 点击内置的重置权限并重启按钮。
+- **Screen Recording**: Required for **full-screen / region screenshots** and real-time capture in the **Screen Magnifier**.
+- **Accessibility (Optional)**: Used to detect mouse click ripples and temporary click-through via `Fn` / `Caps Lock` while other apps are in the foreground.
+- If Screen Recording permissions become stale after rebuilding and replacing the app, open **Preferences → General** from the menu bar and use the built-in reset permissions & relaunch button.
 
 ---
 
-## 项目结构
+## Project Structure
 
 ```text
 ScreenMark/
-├── Package.swift                 # Swift Package 清单（macOS 14+ / Swift 6）
+├── Package.swift                 # Swift Package manifest (macOS 14+ / Swift 6 / defaultLocalization: en)
 ├── Sources/
-│   ├── ScreenMarkCore/           # 无 AppKit 依赖的核心引擎（可独立单元测试）
-│   │   ├── Geometry/             # 图形几何计算、吸附与命中测试
-│   │   ├── Models/               # 标注数据模型、颜色、快捷键与设置
-│   │   ├── Rendering/            # CoreGraphics 离屏与实时渲染器
-│   │   └── State/                # 文档撤销栈与演示模式状态机
-│   └── ScreenMarkApp/            # macOS 原生应用层
-│       ├── App/                  # AppDelegate、AppController 与菜单栏
-│       ├── Overlays/             # 多屏画布、悬浮工具条、贴图、框选与速查面板
-│       ├── Preferences/          # 5 标签 SwiftUI 偏好设置界面
-│       └── Services/             # Carbon 全局热键、截图、放大镜、鼠标与权限服务
-├── Tests/ScreenMarkCoreTests/    # 核心几何、状态与离屏渲染单元测试
+│   ├── ScreenMarkCore/           # AppKit-free core engine (independently unit-testable)
+│   │   ├── Geometry/             # Shape geometry, snapping, and hit-testing
+│   │   ├── Localization/         # Thread-safe bilingual L10n engine & AppLanguage model
+│   │   ├── Models/               # Annotation models, colors, shortcuts, and settings
+│   │   ├── Rendering/            # CoreGraphics offscreen and real-time renderer
+│   │   ├── Resources/            # en.lproj & zh-Hans.lproj Localizable.strings tables
+│   │   └── State/                # Document undo stack and presentation state machine
+│   └── ScreenMarkApp/            # Native macOS application layer
+│       ├── App/                  # AppDelegate, AppController, and menu bar controller
+│       ├── Overlays/             # Multi-display canvases, floating toolbar, pins, region capture, OCR & cheatsheet panels
+│       ├── Preferences/          # 5-tab SwiftUI Preferences UI
+│       └── Services/             # Carbon global hotkeys, screenshots, OCR, magnifier, mouse tracking & permissions
+├── Tests/ScreenMarkCoreTests/    # Core geometry, state, localization parity, and offscreen rendering tests
+├── docs/images/                  # Bilingual Retina product showcase screenshots (en/ & zh/)
 └── scripts/
-    ├── generate-icon.swift       # 程序化生成应用图标
-    └── package-app.sh            # 一键构建、签名与打包 ScreenMark.app
+    ├── generate-icon.swift       # Programmatic app icon generator
+    └── package-app.sh            # Build, codesign, localize, and bundle ScreenMark.app
 ```
 
 ---
 
-## 开源许可
+## License
 
-本项目采用 [MIT License](LICENSE) 开源许可协议。
+This project is licensed under the [MIT License](LICENSE).
