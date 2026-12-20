@@ -632,6 +632,66 @@ struct ScreenMarkCoreTests {
         }
     }
 
+    @Test("Mosaic brush and block geometry support hit testing, translation, and real-pixel block rendering")
+    func mosaicGeometryAndPixelationRendering() throws {
+        let stroke = AnnotationItem(
+            geometry: .mosaicStroke(
+                points: [Point2D(x: 20, y: 20), Point2D(x: 120, y: 20)],
+                pixelSize: 12.0
+            ),
+            style: .solid(.presentifyBlack),
+            lineWidth: 24.0
+        )
+        #expect(GeometryEngine.hitTest(item: stroke, at: Point2D(x: 70, y: 20)))
+        #expect(!GeometryEngine.hitTest(item: stroke, at: Point2D(x: 70, y: 90)))
+
+        let block = AnnotationItem(
+            geometry: .mosaicRect(rect: Rect2D(x: 40, y: 50, width: 100, height: 60), pixelSize: 14.0),
+            style: .solid(.presentifyBlack),
+            lineWidth: 4.0
+        )
+        #expect(GeometryEngine.hitTest(item: block, at: Point2D(x: 90, y: 80)))
+        #expect(!GeometryEngine.hitTest(item: block, at: Point2D(x: 10, y: 10)))
+
+        let movedGeo = block.geometry.translated(dx: 25, dy: -10)
+        if case .mosaicRect(let movedRect, let px) = movedGeo {
+            #expect(abs(movedRect.x - 65) < 0.001)
+            #expect(abs(movedRect.y - 40) < 0.001)
+            #expect(abs(px - 14.0) < 0.001)
+        } else {
+            Issue.record("Expected mosaicRect after translation")
+        }
+
+        // Render a crisp two-color source image and verify pixelation + mosaic compositing succeeds
+        let ctx = try #require(makeBitmapContext(width: 240, height: 160))
+        ctx.setFillColor(RGBAColor(hex: 0xFF3B30).cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 160))
+        ctx.setFillColor(RGBAColor(hex: 0x0A84FF).cgColor)
+        ctx.fill(CGRect(x: 120, y: 0, width: 120, height: 160))
+        let sourceImg = try #require(ctx.makeImage())
+
+        let pixelated = try #require(CanvasRenderer.makePixelatedImage(from: sourceImg, blockSizePx: 12.0))
+        #expect(pixelated.width == 20)
+        #expect(pixelated.height == 13)
+
+        let outCtx = try #require(makeBitmapContext(width: 240, height: 160))
+        let bounds = CGRect(x: 0, y: 0, width: 240, height: 160)
+        outCtx.draw(sourceImg, in: bounds)
+        CanvasRenderer.renderAnnotations(
+            in: outCtx,
+            items: [stroke, block],
+            draftItem: nil,
+            selectionRect: nil,
+            settings: AppSettings(),
+            now: Date().timeIntervalSinceReferenceDate,
+            mosaicSourceImage: sourceImg,
+            canvasBounds: bounds
+        )
+        let composed = try #require(outCtx.makeImage())
+        let png = try encodePNG(composed)
+        #expect(png.count > 500)
+    }
+
     private func makeBitmapContext(width: Int, height: Int) -> CGContext? {
         CGContext(
             data: nil,

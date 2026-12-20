@@ -100,7 +100,10 @@ public enum CanvasRenderer {
         hoveredMovableID: UUID? = nil,
         selectedItemID: UUID? = nil,
         isDeleteBadgeHovered: Bool = false,
-        hiddenItemID: UUID? = nil
+        hiddenItemID: UUID? = nil,
+        mosaicSourceImage: CGImage? = nil,
+        precomputedMosaicImages: [Int: CGImage] = [:],
+        canvasBounds: CGRect = .zero
     ) {
         for item in items {
             if item.id == hiddenItemID { continue }
@@ -152,7 +155,15 @@ public enum CanvasRenderer {
                 }
                 ctx.restoreGState()
             }
-            renderItem(item, alpha: alpha, settings: settings, in: ctx)
+            renderItem(
+                item,
+                alpha: alpha,
+                settings: settings,
+                mosaicSourceImage: mosaicSourceImage,
+                precomputedMosaicImages: precomputedMosaicImages,
+                canvasBounds: canvasBounds,
+                in: ctx
+            )
 
             // Draw the top-right circular delete (`×`) badge above the rendered artwork when selected
             if item.id == selectedItemID {
@@ -160,7 +171,15 @@ public enum CanvasRenderer {
             }
         }
         if let draft = draftItem {
-            renderItem(draft, alpha: draft.opacity, settings: settings, in: ctx)
+            renderItem(
+                draft,
+                alpha: draft.opacity,
+                settings: settings,
+                mosaicSourceImage: mosaicSourceImage,
+                precomputedMosaicImages: precomputedMosaicImages,
+                canvasBounds: canvasBounds,
+                in: ctx
+            )
         }
         if let sel = selectionRect {
             ctx.saveGState()
@@ -219,10 +238,94 @@ public enum CanvasRenderer {
         ctx.restoreGState()
     }
 
+    /// Downscales a source CGImage by `blockSizePx` so drawing it back with `.none` interpolation
+    /// yields crisp, real-pixel mosaic blocks at 60fps.
+    public static func makePixelatedImage(from source: CGImage, blockSizePx: CGFloat) -> CGImage? {
+        let clampedBlock = max(4.0, blockSizePx)
+        let smallW = max(1, Int(round(CGFloat(source.width) / clampedBlock)))
+        let smallH = max(1, Int(round(CGFloat(source.height) / clampedBlock)))
+        guard let ctx = CGContext(
+            data: nil,
+            width: smallW,
+            height: smallH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: smallW, height: smallH))
+        return ctx.makeImage()
+    }
+
+    private static func renderMosaic(
+        clipPath: CGPath,
+        boundingRect: CGRect,
+        pixelSize: Double,
+        mosaicSourceImage: CGImage?,
+        precomputedMosaicImages: [Int: CGImage],
+        canvasBounds: CGRect,
+        in ctx: CGContext
+    ) {
+        let cellPt = max(6.0, CGFloat(pixelSize))
+        ctx.saveGState()
+        ctx.addPath(clipPath)
+        ctx.clip()
+
+        let cacheKey = max(4, Int(round(cellPt)))
+        let pixelated: CGImage? = {
+            if let cached = precomputedMosaicImages[cacheKey] {
+                return cached
+            }
+            if let source = mosaicSourceImage, canvasBounds.width > 0 {
+                let backingScale = max(1.0, CGFloat(source.width) / canvasBounds.width)
+                return makePixelatedImage(from: source, blockSizePx: cellPt * backingScale)
+            }
+            return nil
+        }()
+
+        if let pixelated, canvasBounds.width > 0, canvasBounds.height > 0 {
+            ctx.interpolationQuality = .none
+            ctx.draw(pixelated, in: canvasBounds)
+        } else {
+            // Fallback frosted monochrome pixel-grid mosaic when no background image is available
+            let startX = floor(boundingRect.minX / cellPt) * cellPt
+            let startY = floor(boundingRect.minY / cellPt) * cellPt
+            let endX = boundingRect.maxX + cellPt
+            let endY = boundingRect.maxY + cellPt
+            var y = startY
+            var row = Int(floor(startY / cellPt))
+            while y < endY {
+                var x = startX
+                var col = Int(floor(startX / cellPt))
+                while x < endX {
+                    let hash = abs((row &* 73856093) ^ (col &* 19349663)) % 4
+                    let shade: CGFloat
+                    switch hash {
+                    case 0: shade = 0.24
+                    case 1: shade = 0.36
+                    case 2: shade = 0.48
+                    default: shade = 0.30
+                    }
+                    ctx.setFillColor(RGBAColor(red: shade, green: shade + 0.01, blue: shade + 0.03, alpha: 0.94).cgColor)
+                    ctx.fill(CGRect(x: x, y: y, width: cellPt, height: cellPt))
+                    x += cellPt
+                    col += 1
+                }
+                y += cellPt
+                row += 1
+            }
+        }
+        ctx.restoreGState()
+    }
+
     public static func renderItem(
         _ item: AnnotationItem,
         alpha: Double,
         settings: AppSettings,
+        mosaicSourceImage: CGImage? = nil,
+        precomputedMosaicImages: [Int: CGImage] = [:],
+        canvasBounds: CGRect = .zero,
         in ctx: CGContext
     ) {
         ctx.saveGState()
@@ -297,6 +400,39 @@ public enum CanvasRenderer {
                 ctx.restoreGState()
             }
             strokePath(path, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
+        case .mosaicStroke(let points, let pixelSize):
+            let rawPath = GeometryEngine.smoothPath(for: points)
+            let stroked = rawPath.copy(
+                strokingWithWidth: CGFloat(max(8.0, item.lineWidth)),
+                lineCap: .round,
+                lineJoin: .round,
+                miterLimit: 4.0
+            )
+            renderMosaic(
+                clipPath: stroked,
+                boundingRect: stroked.boundingBoxOfPath,
+                pixelSize: pixelSize,
+                mosaicSourceImage: mosaicSourceImage,
+                precomputedMosaicImages: precomputedMosaicImages,
+                canvasBounds: canvasBounds,
+                in: ctx
+            )
+
+        case .mosaicRect(let rect, let pixelSize):
+            let cgRect = rect.cgRect
+            guard cgRect.width >= 1 && cgRect.height >= 1 else { break }
+            let corner = min(4.0, min(cgRect.width, cgRect.height) * 0.08)
+            let path = CGPath(roundedRect: cgRect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+            renderMosaic(
+                clipPath: path,
+                boundingRect: cgRect,
+                pixelSize: pixelSize,
+                mosaicSourceImage: mosaicSourceImage,
+                precomputedMosaicImages: precomputedMosaicImages,
+                canvasBounds: canvasBounds,
+                in: ctx
+            )
 
         case .text(let origin, let content, let fontSize):
             renderText(content, at: origin, fontSize: fontSize, color: item.style.primaryColor, in: ctx)
@@ -703,10 +839,11 @@ public enum CanvasRenderer {
         in ctx: CGContext,
         bounds: CGRect,
         selectionRect: Rect2D?,
-        scale: Double = 2.0
+        scale: Double = 2.0,
+        isAdjusting: Bool = false
     ) {
         ctx.saveGState()
-        let dimColor = RGBAColor(red: 0.02, green: 0.04, blue: 0.08, alpha: 0.42).cgColor
+        let dimColor = RGBAColor(red: 0.02, green: 0.04, blue: 0.08, alpha: 0.44).cgColor
 
         if let sel = selectionRect, sel.width >= 2, sel.height >= 2 {
             let fullPath = CGMutablePath()
@@ -716,33 +853,64 @@ public enum CanvasRenderer {
             ctx.setFillColor(dimColor)
             ctx.fillPath(using: .evenOdd)
 
-            // Refined macOS-style hairline border (subtle dark outer + crisp translucent white inner)
+            // Crisp sky-blue selection frame matching the precision screenshot HUD style
+            let borderBlue = RGBAColor(hex: 0x38B6FF, alpha: 0.96)
             ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.35).cgColor)
-            ctx.setLineWidth(2.0)
+            ctx.setLineWidth(2.4)
             ctx.stroke(sel.cgRect.insetBy(dx: -0.5, dy: -0.5))
 
-            ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.92).cgColor)
-            ctx.setLineWidth(1.2)
+            ctx.setStrokeColor(borderBlue.cgColor)
+            ctx.setLineWidth(1.5)
             ctx.stroke(sel.cgRect)
 
-            // 4 subtle circular corner dots
-            let hs: CGFloat = 6.0
-            let corners = [
-                CGPoint(x: sel.minX, y: sel.minY),
-                CGPoint(x: sel.maxX, y: sel.minY),
-                CGPoint(x: sel.minX, y: sel.maxY),
-                CGPoint(x: sel.maxX, y: sel.maxY)
-            ]
-            ctx.setFillColor(RGBAColor.presentifyWhite.cgColor)
-            ctx.setStrokeColor(RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.32).cgColor)
-            ctx.setLineWidth(1.0)
-            for corner in corners {
-                let r = CGRect(x: corner.x - hs / 2, y: corner.y - hs / 2, width: hs, height: hs)
-                ctx.fillEllipse(in: r)
-                ctx.strokeEllipse(in: r)
+            // 4 bold L-shaped corner brackets for effortless visual anchoring & resize grabbing
+            let arm = min(14.0, min(sel.cgRect.width, sel.cgRect.height) * 0.28)
+            let bracketColor = RGBAColor(hex: 0x24A8FF, alpha: 1.0)
+            ctx.saveGState()
+            ctx.setStrokeColor(bracketColor.cgColor)
+            ctx.setLineWidth(3.0)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            let r = sel.cgRect
+            // Bottom-left
+            ctx.move(to: CGPoint(x: r.minX, y: r.minY + arm))
+            ctx.addLine(to: CGPoint(x: r.minX, y: r.minY))
+            ctx.addLine(to: CGPoint(x: r.minX + arm, y: r.minY))
+            // Bottom-right
+            ctx.move(to: CGPoint(x: r.maxX - arm, y: r.minY))
+            ctx.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+            ctx.addLine(to: CGPoint(x: r.maxX, y: r.minY + arm))
+            // Top-left
+            ctx.move(to: CGPoint(x: r.minX, y: r.maxY - arm))
+            ctx.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+            ctx.addLine(to: CGPoint(x: r.minX + arm, y: r.maxY))
+            // Top-right
+            ctx.move(to: CGPoint(x: r.maxX - arm, y: r.maxY))
+            ctx.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+            ctx.addLine(to: CGPoint(x: r.maxX, y: r.maxY - arm))
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            // Subtle midpoint resize dots on all 4 edges when in adjusting phase
+            if isAdjusting && r.width >= 36 && r.height >= 36 {
+                let hs: CGFloat = 6.0
+                let midpoints = [
+                    CGPoint(x: r.midX, y: r.minY),
+                    CGPoint(x: r.midX, y: r.maxY),
+                    CGPoint(x: r.minX, y: r.midY),
+                    CGPoint(x: r.maxX, y: r.midY)
+                ]
+                ctx.setFillColor(RGBAColor.presentifyWhite.cgColor)
+                ctx.setStrokeColor(bracketColor.cgColor)
+                ctx.setLineWidth(1.2)
+                for pt in midpoints {
+                    let dot = CGRect(x: pt.x - hs / 2, y: pt.y - hs / 2, width: hs, height: hs)
+                    ctx.fillEllipse(in: dot)
+                    ctx.strokeEllipse(in: dot)
+                }
             }
 
-            // Live pixel size badge above top-left corner of selection (Apple dark glass pill)
+            // Live pixel size badge above top-left corner of selection (frosted sky-blue/dark glass pill)
             let pxW = Int(round(sel.width * max(1.0, scale)))
             let pxH = Int(round(sel.height * max(1.0, scale)))
             let label = "\(pxW) × \(pxH)"
@@ -757,12 +925,12 @@ public enum CanvasRenderer {
                 pillX = bounds.maxX - pillW - 8
             }
             let pillRect = CGRect(x: max(8, pillX), y: max(8, pillY), width: pillW, height: pillH)
-            let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 8, cornerHeight: 8, transform: nil)
-            ctx.setFillColor(RGBAColor(red: 0.11, green: 0.11, blue: 0.13, alpha: 0.84).cgColor)
+            let pillPath = CGPath(roundedRect: pillRect, cornerWidth: 7, cornerHeight: 7, transform: nil)
+            ctx.setFillColor(RGBAColor(red: 0.10, green: 0.14, blue: 0.20, alpha: 0.88).cgColor)
             ctx.addPath(pillPath)
             ctx.fillPath()
-            ctx.setStrokeColor(RGBAColor(red: 1, green: 1, blue: 1, alpha: 0.22).cgColor)
-            ctx.setLineWidth(0.75)
+            ctx.setStrokeColor(RGBAColor(hex: 0x38B6FF, alpha: 0.55).cgColor)
+            ctx.setLineWidth(0.9)
             ctx.addPath(pillPath)
             ctx.strokePath()
             renderText(
@@ -777,8 +945,8 @@ public enum CanvasRenderer {
             ctx.fill(bounds)
 
             // Centered top instruction pill
-            let hint = "拖拽框选区域（按住 Space 平移选区）· 松手原位悬浮并复制 · Esc / 右键取消"
-            let pillW: CGFloat = 530
+            let hint = "拖拽框选区域 · 松手可拖边角微调、标注、打马赛克或 OCR · Esc / 右键取消"
+            let pillW: CGFloat = 560
             let pillH: CGFloat = 34
             let pillRect = CGRect(
                 x: bounds.midX - pillW / 2,
@@ -790,13 +958,13 @@ public enum CanvasRenderer {
             ctx.setFillColor(RGBAColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 0.88).cgColor)
             ctx.addPath(pillPath)
             ctx.fillPath()
-            ctx.setStrokeColor(RGBAColor(hex: 0x00E5FF, alpha: 0.45).cgColor)
+            ctx.setStrokeColor(RGBAColor(hex: 0x38B6FF, alpha: 0.50).cgColor)
             ctx.setLineWidth(1.0)
             ctx.addPath(pillPath)
             ctx.strokePath()
             renderText(
                 hint,
-                at: Point2D(x: Double(pillRect.minX) + 22, y: Double(pillRect.minY) + 11),
+                at: Point2D(x: Double(pillRect.minX) + 20, y: Double(pillRect.minY) + 11),
                 fontSize: 13,
                 color: .presentifyWhite,
                 in: ctx

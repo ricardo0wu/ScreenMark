@@ -57,7 +57,7 @@ public final class FloatingToolbarPanel: NSPanel {
         self.hostingView = hosting
 
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 1020, height: 104),
+            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 104),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -86,7 +86,7 @@ public final class FloatingToolbarPanel: NSPanel {
         if visible {
             hostingView.layoutSubtreeIfNeeded()
             let fit = hostingView.fittingSize
-            let targetWidth = max(980, ceil(fit.width) + 24)
+            let targetWidth = max(1020, ceil(fit.width) + 24)
             let targetHeight: CGFloat = 104
             if !hasUserPositioned, let screen = screen ?? NSScreen.main {
                 let x = screen.visibleFrame.midX - targetWidth / 2.0

@@ -93,6 +93,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
     case arrow
     case rectangle
     case circle
+    case mosaic
     case text
     case eraser
 
@@ -107,6 +108,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .arrow: return "箭头"
         case .rectangle: return "矩形"
         case .circle: return "圆形"
+        case .mosaic: return "马赛克"
         case .text: return "文字"
         case .eraser: return "橡皮擦"
         }
@@ -121,6 +123,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .arrow: return "A"
         case .rectangle: return "R"
         case .circle: return "C"
+        case .mosaic: return "M"
         case .text: return "T"
         case .eraser: return "E"
         }
@@ -135,6 +138,7 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .arrow: return "arrow.up.right"
         case .rectangle: return "rectangle"
         case .circle: return "circle"
+        case .mosaic: return "squareshape.split.2x2"
         case .text: return "character.textbox"
         case .eraser: return "eraser"
         }
@@ -148,6 +152,8 @@ public enum AnnotationGeometry: Codable, Equatable, Hashable, Sendable {
     case arrow(start: Point2D, end: Point2D)
     case rectangle(rect: Rect2D, filled: Bool)
     case circle(rect: Rect2D, filled: Bool)
+    case mosaicStroke(points: [Point2D], pixelSize: Double)
+    case mosaicRect(rect: Rect2D, pixelSize: Double)
     case text(origin: Point2D, content: String, fontSize: Double)
 
     public func translated(dx: Double, dy: Double) -> AnnotationGeometry {
@@ -175,6 +181,16 @@ public enum AnnotationGeometry: Codable, Equatable, Hashable, Sendable {
             return .circle(
                 rect: Rect2D(x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height),
                 filled: filled
+            )
+        case .mosaicStroke(let pts, let pixelSize):
+            return .mosaicStroke(
+                points: pts.map { Point2D(x: $0.x + dx, y: $0.y + dy) },
+                pixelSize: pixelSize
+            )
+        case .mosaicRect(let rect, let pixelSize):
+            return .mosaicRect(
+                rect: Rect2D(x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height),
+                pixelSize: pixelSize
             )
         case .text(let origin, let content, let fontSize):
             return .text(

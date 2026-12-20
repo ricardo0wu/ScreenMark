@@ -397,7 +397,7 @@ private struct ShortcutsSettingsTab: View {
 
             Section {
                 HStack {
-                    Text("画屏中单键：V 移动 · F/H/L/A/R/C/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板")
+                    Text("画屏中单键：V 移动 · F/H/L/A/R/C/M/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()

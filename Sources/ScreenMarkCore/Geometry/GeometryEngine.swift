@@ -145,7 +145,7 @@ public enum GeometryEngine {
     public static func boundingBox(of item: AnnotationItem) -> Rect2D {
         let pad = max(item.lineWidth * 0.6, 6.0)
         switch item.geometry {
-        case .freehand(let pts), .highlighter(let pts):
+        case .freehand(let pts), .highlighter(let pts), .mosaicStroke(let pts, _):
             guard let first = pts.first else { return Rect2D(x: 0, y: 0, width: 0, height: 0) }
             var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
             for p in pts {
@@ -159,7 +159,7 @@ public enum GeometryEngine {
         case .line(let start, let end), .arrow(let start, let end):
             return Rect2D(from: start, to: end).expanded(by: max(pad, 14.0))
 
-        case .rectangle(let rect, _), .circle(let rect, _):
+        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _):
             return rect.expanded(by: pad)
 
         case .text(let origin, let content, let fontSize):
@@ -205,7 +205,7 @@ public enum GeometryEngine {
     public static func hitTest(item: AnnotationItem, at point: Point2D, tolerance: Double = 10.0) -> Bool {
         let threshold = max(tolerance, item.lineWidth * 0.75 + 6.0)
         switch item.geometry {
-        case .freehand(let pts), .highlighter(let pts):
+        case .freehand(let pts), .highlighter(let pts), .mosaicStroke(let pts, _):
             guard !pts.isEmpty else { return false }
             if pts.count == 1 {
                 return point.distance(to: pts[0]) <= threshold
@@ -247,6 +247,9 @@ public enum GeometryEngine {
             }
             let insideInner = pow((point.x - cx) / innerRx, 2) + pow((point.y - cy) / innerRy, 2) < 1.0
             return insideOuter && !insideInner
+
+        case .mosaicRect(let rect, _):
+            return rect.expanded(by: 4.0).contains(point)
 
         case .text:
             return boundingBox(of: item).expanded(by: 6.0).contains(point)

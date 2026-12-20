@@ -3,6 +3,7 @@ import Combine
 import Foundation
 import ScreenMarkCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 public final class AppController: ObservableObject, AnnotationCanvasDelegate {
@@ -34,6 +35,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     private let magnifierCapture = MagnifierCaptureService()
     private let regionCaptureController = RegionCaptureController()
     private let pinnedScreenshotManager = PinnedScreenshotManager()
+    private let ocrResultController = OCRResultPanelController()
     private var overlayManager: OverlayWindowManager!
     private var floatingToolbar: FloatingToolbarPanel?
     private var shortcutsPanel: ShortcutsOverlayPanel?
@@ -216,6 +218,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
                 saveScreenshot(silent: true)
             }
             state.toggleAnnotation(showControls: showControls, settings: settings)
+            overlayManager.clearLiveMosaicSnapshots()
             restorePreviousAppFocus()
         } else {
             capturePreviousAppFocus()
@@ -406,80 +409,263 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         isRegionCaptureActive = true
         syncDynamicEscapeHotKey()
 
-        regionCaptureController.begin { [weak self] capturedScreen, selectionRect in
-            guard let self else { return }
-            self.isRegionCaptureActive = false
-            self.syncDynamicEscapeHotKey()
-            let shouldSave = self.settings.autoSaveSessionScreenshots
-            let snapshotDoc = self.state.activeDocument
-            let snapshotWhiteboard = self.state.isWhiteboardActive
+        let snapshotDoc = self.state.activeDocument
+        let snapshotWhiteboard = self.state.isWhiteboardActive
+        let snapshotSettings = self.settings
+        let excludedNums = self.excludedControlWindowNumbers()
+        let screens = NSScreen.screens
 
-            ScreenshotService.shared.capture(
-                screen: capturedScreen,
-                cropRectInView: selectionRect,
-                document: snapshotDoc,
-                isWhiteboard: snapshotWhiteboard,
-                settings: self.settings,
-                excludedWindowNumbers: self.excludedControlWindowNumbers(),
-                copyToClipboard: true,
-                saveToDisk: shouldSave
-            ) { [weak self] result in
-                guard let self else { return }
-                switch result {
-                case .success(let info):
-                    // Auto-finish annotation & clear temporary canvas so user can immediately
-                    // drag/double-click the newly pinned floating screenshot without ghost overlays!
-                    if wasAnnotating && self.settings.autoFinishAnnotationAfterRegionCapture {
-                        if snapshotWhiteboard {
-                            self.state.whiteboardDocument.clear()
-                        } else {
-                            self.state.screenDocument.clear()
-                        }
-                        self.state.isAnnotating = false
-                        self.state.isWhiteboardActive = false
-                        self.state.isInteractivePassThrough = false
-                        self.state.isTemporaryPassThroughHeld = false
-                        self.state.isShortcutsCheatsheetVisible = false
-                        self.restorePreviousAppFocus()
-                    } else {
-                        if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: capturedScreen) }
-                        if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: capturedScreen) }
-                        if !wasAnnotating { self.restorePreviousAppFocus() }
-                    }
+        Task { @MainActor [weak self] in
+            if wasToolbarVisible || wasShortcutsVisible {
+                try? await Task.sleep(for: .milliseconds(35))
+            }
+            guard let self, self.isRegionCaptureActive else { return }
 
-                    let pinScreenRect = NSRect(
-                        x: capturedScreen.frame.origin.x + selectionRect.minX,
-                        y: capturedScreen.frame.origin.y + selectionRect.minY,
-                        width: selectionRect.width,
-                        height: selectionRect.height
+            var snapshots: [CGDirectDisplayID: CGImage] = [:]
+            var firstError: Error?
+            for screen in screens {
+                do {
+                    let img = try await ScreenshotService.shared.captureDisplaySnapshot(
+                        for: screen,
+                        document: snapshotDoc,
+                        isWhiteboard: snapshotWhiteboard,
+                        settings: snapshotSettings,
+                        excludedWindowNumbers: excludedNums
                     )
-                    self.pinnedScreenshotManager.pin(
-                        cgImage: info.cgImage,
-                        pngData: info.pngData,
-                        atScreenRect: pinScreenRect
-                    ) { [weak self] msg in
-                        self?.showBanner(msg)
-                    }
-                    let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
-                    self.showBanner("已原位悬浮并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight) · 拖拽移动 / 双击关闭）\(suffix)")
-                case .failure(let error):
-                    if wasToolbarVisible { self.floatingToolbar?.setVisible(true, on: capturedScreen) }
-                    if wasShortcutsVisible { self.shortcutsPanel?.setVisible(true, on: capturedScreen) }
-                    if !wasAnnotating { self.restorePreviousAppFocus() }
-                    self.showBanner("区域截图失败：\(error.localizedDescription)")
+                    snapshots[screen.displayID] = img
+                } catch {
+                    if firstError == nil { firstError = error }
                 }
             }
-        } onCancelled: { [weak self] in
-            guard let self else { return }
-            self.isRegionCaptureActive = false
-            self.syncDynamicEscapeHotKey()
-            if wasToolbarVisible {
-                self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: self.mouseTracker.currentGlobalLocation))
+
+            guard self.isRegionCaptureActive else { return }
+            guard !snapshots.isEmpty else {
+                self.isRegionCaptureActive = false
+                self.syncDynamicEscapeHotKey()
+                if wasToolbarVisible {
+                    self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
+                }
+                if wasShortcutsVisible {
+                    self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
+                }
+                if !wasAnnotating { self.restorePreviousAppFocus() }
+                let msg = firstError?.localizedDescription ?? "无法获取屏幕画面"
+                self.showBanner("区域截图失败：\(msg)")
+                return
             }
-            if wasShortcutsVisible {
-                self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: self.mouseTracker.currentGlobalLocation))
+
+            self.regionCaptureController.begin(
+                snapshots: snapshots,
+                settings: snapshotSettings
+            ) { [weak self] action in
+                guard let self else { return }
+                self.isRegionCaptureActive = false
+                self.syncDynamicEscapeHotKey()
+                self.handleRegionCaptureAction(
+                    action,
+                    wasAnnotating: wasAnnotating,
+                    wasToolbarVisible: wasToolbarVisible,
+                    wasShortcutsVisible: wasShortcutsVisible,
+                    snapshotWhiteboard: snapshotWhiteboard
+                )
+            } onCancelled: { [weak self] in
+                guard let self else { return }
+                self.isRegionCaptureActive = false
+                self.syncDynamicEscapeHotKey()
+                if wasToolbarVisible {
+                    self.floatingToolbar?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
+                }
+                if wasShortcutsVisible {
+                    self.shortcutsPanel?.setVisible(true, on: self.overlayManager.screenContaining(globalPoint: Point2D(NSEvent.mouseLocation)))
+                }
+                if !wasAnnotating { self.restorePreviousAppFocus() }
             }
-            if !wasAnnotating { self.restorePreviousAppFocus() }
+        }
+    }
+
+    private func finishAnnotationAfterCaptureIfNeeded(
+        wasAnnotating: Bool,
+        wasToolbarVisible: Bool,
+        wasShortcutsVisible: Bool,
+        snapshotWhiteboard: Bool,
+        screen: NSScreen,
+        restoreFocusWhenDone: Bool
+    ) {
+        if wasAnnotating && settings.autoFinishAnnotationAfterRegionCapture {
+            if snapshotWhiteboard {
+                state.whiteboardDocument.clear()
+            } else {
+                state.screenDocument.clear()
+            }
+            state.isAnnotating = false
+            state.isWhiteboardActive = false
+            state.isInteractivePassThrough = false
+            state.isTemporaryPassThroughHeld = false
+            state.isShortcutsCheatsheetVisible = false
+            overlayManager.clearLiveMosaicSnapshots()
+            if restoreFocusWhenDone { restorePreviousAppFocus() }
+        } else {
+            if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
+            if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
+            if !wasAnnotating && restoreFocusWhenDone { restorePreviousAppFocus() }
+        }
+    }
+
+    private func handleRegionCaptureAction(
+        _ action: RegionCaptureAction,
+        wasAnnotating: Bool,
+        wasToolbarVisible: Bool,
+        wasShortcutsVisible: Bool,
+        snapshotWhiteboard: Bool
+    ) {
+        switch action {
+        case .copy(let screen, let rect, let snapshot, let items):
+            do {
+                let info = try ScreenshotService.shared.composeFromSnapshot(
+                    snapshotImage: snapshot,
+                    screenSize: screen.frame.size,
+                    scale: screen.backingScaleFactor,
+                    cropRectInView: rect,
+                    items: items,
+                    settings: settings,
+                    copyToClipboard: true,
+                    saveToDisk: settings.autoSaveSessionScreenshots
+                )
+                finishAnnotationAfterCaptureIfNeeded(
+                    wasAnnotating: wasAnnotating,
+                    wasToolbarVisible: wasToolbarVisible,
+                    wasShortcutsVisible: wasShortcutsVisible,
+                    snapshotWhiteboard: snapshotWhiteboard,
+                    screen: screen,
+                    restoreFocusWhenDone: true
+                )
+                let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
+                showBanner("已复制区域截图到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）\(suffix)")
+            } catch {
+                if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
+                if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
+                if !wasAnnotating { restorePreviousAppFocus() }
+                showBanner("区域截图失败：\(error.localizedDescription)")
+            }
+
+        case .pin(let screen, let rect, let snapshot, let items):
+            do {
+                let info = try ScreenshotService.shared.composeFromSnapshot(
+                    snapshotImage: snapshot,
+                    screenSize: screen.frame.size,
+                    scale: screen.backingScaleFactor,
+                    cropRectInView: rect,
+                    items: items,
+                    settings: settings,
+                    copyToClipboard: true,
+                    saveToDisk: settings.autoSaveSessionScreenshots
+                )
+                finishAnnotationAfterCaptureIfNeeded(
+                    wasAnnotating: wasAnnotating,
+                    wasToolbarVisible: wasToolbarVisible,
+                    wasShortcutsVisible: wasShortcutsVisible,
+                    snapshotWhiteboard: snapshotWhiteboard,
+                    screen: screen,
+                    restoreFocusWhenDone: true
+                )
+                let pinScreenRect = NSRect(
+                    x: screen.frame.origin.x + rect.minX,
+                    y: screen.frame.origin.y + rect.minY,
+                    width: rect.width,
+                    height: rect.height
+                )
+                pinnedScreenshotManager.pin(
+                    cgImage: info.cgImage,
+                    pngData: info.pngData,
+                    atScreenRect: pinScreenRect
+                ) { [weak self] msg in
+                    self?.showBanner(msg)
+                }
+                let suffix = info.savedURL != nil ? "并已保存 PNG" : ""
+                showBanner("已原位悬浮并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight) · 拖拽移动 / 双击关闭）\(suffix)")
+            } catch {
+                if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
+                if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
+                if !wasAnnotating { restorePreviousAppFocus() }
+                showBanner("区域贴图失败：\(error.localizedDescription)")
+            }
+
+        case .save(let screen, let rect, let snapshot, let items):
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.png]
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+            panel.nameFieldStringValue = "ScreenMark_\(formatter.string(from: Date())).png"
+            let dirPath = (settings.screenshotDirectoryPath as NSString).expandingTildeInPath
+            panel.directoryURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+            NSApp.activate(ignoringOtherApps: true)
+            if panel.runModal() == .OK, let url = panel.url {
+                do {
+                    let info = try ScreenshotService.shared.composeFromSnapshot(
+                        snapshotImage: snapshot,
+                        screenSize: screen.frame.size,
+                        scale: screen.backingScaleFactor,
+                        cropRectInView: rect,
+                        items: items,
+                        settings: settings,
+                        copyToClipboard: true,
+                        saveToDisk: false,
+                        explicitSaveURL: url
+                    )
+                    finishAnnotationAfterCaptureIfNeeded(
+                        wasAnnotating: wasAnnotating,
+                        wasToolbarVisible: wasToolbarVisible,
+                        wasShortcutsVisible: wasShortcutsVisible,
+                        snapshotWhiteboard: snapshotWhiteboard,
+                        screen: screen,
+                        restoreFocusWhenDone: true
+                    )
+                    showBanner("已保存 PNG 并复制到剪贴板（\(info.pixelWidth)×\(info.pixelHeight)）")
+                } catch {
+                    showBanner("保存 PNG 失败：\(error.localizedDescription)")
+                }
+            } else {
+                if wasToolbarVisible { floatingToolbar?.setVisible(true, on: screen) }
+                if wasShortcutsVisible { shortcutsPanel?.setVisible(true, on: screen) }
+                if !wasAnnotating { restorePreviousAppFocus() }
+            }
+
+        case .ocr(let screen, let rect, let snapshot):
+            finishAnnotationAfterCaptureIfNeeded(
+                wasAnnotating: wasAnnotating,
+                wasToolbarVisible: wasToolbarVisible,
+                wasShortcutsVisible: wasShortcutsVisible,
+                snapshotWhiteboard: snapshotWhiteboard,
+                screen: screen,
+                restoreFocusWhenDone: false
+            )
+            let pixelRect = GeometryEngine.pixelCropRect(
+                forAppKitRect: rect,
+                inScreenSize: screen.frame.size,
+                scale: Double(screen.backingScaleFactor)
+            )
+            guard pixelRect.width >= 2, pixelRect.height >= 2,
+                  let cropped = snapshot.cropping(to: pixelRect) else {
+                showBanner("OCR 失败：选区无效")
+                return
+            }
+            let anchorScreenRect = NSRect(
+                x: screen.frame.origin.x + rect.minX,
+                y: screen.frame.origin.y + rect.minY,
+                width: rect.width,
+                height: rect.height
+            )
+            showBanner("正在离线识别选区内文字…")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    let result = try await OCRService.recognizeText(in: cropped)
+                    self.ocrResultController.show(result: result, nearScreenRect: anchorScreenRect, on: screen)
+                    self.showBanner("OCR 识别完成（共 \(result.characterCount) 字，已自动复制到剪贴板）")
+                } catch {
+                    self.showBanner(error.localizedDescription)
+                }
+            }
         }
     }
 
@@ -651,6 +837,29 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             NSApp.activate(ignoringOtherApps: true)
             state.isInteractivePassThrough = false
             overlayManager.focusActiveAnnotationPanel()
+        }
+        if tool == .mosaic && !state.isWhiteboardActive {
+            refreshLiveMosaicSnapshots()
+        }
+    }
+
+    private func refreshLiveMosaicSnapshots() {
+        let excludedNums = excludedControlWindowNumbers()
+        let screens = NSScreen.screens
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var snapshots: [CGDirectDisplayID: CGImage] = [:]
+            for screen in screens {
+                if let img = try? await ScreenshotService.shared.captureDisplaySnapshot(
+                    for: screen,
+                    excludedWindowNumbers: excludedNums
+                ) {
+                    snapshots[screen.displayID] = img
+                }
+            }
+            if !snapshots.isEmpty {
+                self.overlayManager.setLiveMosaicSnapshots(snapshots)
+            }
         }
     }
 

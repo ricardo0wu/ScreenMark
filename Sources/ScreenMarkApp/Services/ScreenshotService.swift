@@ -224,9 +224,133 @@ public final class ScreenshotService {
             draftItem: nil,
             selectionRect: nil,
             settings: settings,
-            now: now
+            now: now,
+            mosaicSourceImage: backgroundImage,
+            canvasBounds: bounds
         )
 
         return ctx.makeImage()
+    }
+
+    /// Captures a frozen display snapshot (compositing any live desktop annotations if provided)
+    /// for interactive region capture (live pixel mosaic + instant OCR/copy/pin/save) and live desktop mosaic.
+    public func captureDisplaySnapshot(
+        for screen: NSScreen,
+        document: AnnotationDocument? = nil,
+        isWhiteboard: Bool = false,
+        settings: AppSettings? = nil,
+        excludedWindowNumbers: Set<Int> = []
+    ) async throws -> CGImage {
+        let screenSize = screen.frame.size
+        let scale = screen.backingScaleFactor
+        var bg: CGImage? = nil
+        if !isWhiteboard {
+            do {
+                bg = try await captureDisplayBackground(for: screen, excludedWindowNumbers: excludedWindowNumbers)
+            } catch {
+                let nsErr = error as NSError
+                if (nsErr.domain == SCStreamErrorDomain && nsErr.code == -3801) || !PermissionsService.shared.hasScreenRecordingPermission {
+                    _ = PermissionsService.shared.requestScreenRecordingPermission()
+                    throw ScreenshotError.screenRecordingPermissionRequired
+                }
+                throw ScreenshotError.captureFailed(error.localizedDescription)
+            }
+        }
+        guard let document, let settings else {
+            if let bg { return bg }
+            throw ScreenshotError.captureFailed("无法获取屏幕画面")
+        }
+        let items = document.items(forDisplay: screen.displayID)
+        let now = Date().timeIntervalSinceReferenceDate
+        guard let composite = renderCompositeImage(
+            size: screenSize,
+            scale: scale,
+            backgroundImage: bg,
+            isWhiteboard: isWhiteboard,
+            items: items,
+            settings: settings,
+            now: now
+        ) else {
+            throw ScreenshotError.encodeFailed
+        }
+        return composite
+    }
+
+    /// Composites region-capture annotations (including real pixel mosaic) onto a frozen display snapshot,
+    /// crops to `cropRectInView`, optionally copies to clipboard and/or writes to `saveURL`.
+    public func composeFromSnapshot(
+        snapshotImage: CGImage,
+        screenSize: CGSize,
+        scale: CGFloat,
+        cropRectInView: Rect2D,
+        items: [AnnotationItem],
+        settings: AppSettings,
+        copyToClipboard: Bool,
+        saveToDisk: Bool = false,
+        explicitSaveURL: URL? = nil
+    ) throws -> ScreenshotResult {
+        let now = Date().timeIntervalSinceReferenceDate
+        guard let fullImage = renderCompositeImage(
+            size: screenSize,
+            scale: scale,
+            backgroundImage: snapshotImage,
+            isWhiteboard: false,
+            items: items,
+            settings: settings,
+            now: now
+        ) else {
+            throw ScreenshotError.encodeFailed
+        }
+
+        let pixelRect = GeometryEngine.pixelCropRect(
+            forAppKitRect: cropRectInView,
+            inScreenSize: screenSize,
+            scale: Double(scale)
+        )
+        guard pixelRect.width >= 2, pixelRect.height >= 2,
+              let cropped = fullImage.cropping(to: pixelRect) else {
+            throw ScreenshotError.cropOutOfBounds
+        }
+
+        let bitmap = NSBitmapImageRep(cgImage: cropped)
+        guard let pngData = bitmap.representation(using: .png, properties: [:]) else {
+            throw ScreenshotError.encodeFailed
+        }
+
+        if copyToClipboard {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            let pbItem = NSPasteboardItem()
+            pbItem.setData(pngData, forType: .png)
+            if let tiffData = bitmap.tiffRepresentation {
+                pbItem.setData(tiffData, forType: .tiff)
+            }
+            pasteboard.writeObjects([pbItem])
+            playShutterSound()
+        }
+
+        var savedURL: URL? = nil
+        if let explicitSaveURL {
+            try pngData.write(to: explicitSaveURL)
+            savedURL = explicitSaveURL
+        } else if saveToDisk {
+            let dirPath = (settings.screenshotDirectoryPath as NSString).expandingTildeInPath
+            let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
+            try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+            let fileURL = dirURL.appendingPathComponent("ScreenMark_Region_\(formatter.string(from: Date())).png")
+            try pngData.write(to: fileURL)
+            savedURL = fileURL
+        }
+
+        return ScreenshotResult(
+            cgImage: cropped,
+            pngData: pngData,
+            pixelWidth: cropped.width,
+            pixelHeight: cropped.height,
+            copiedToClipboard: copyToClipboard,
+            savedURL: savedURL
+        )
     }
 }

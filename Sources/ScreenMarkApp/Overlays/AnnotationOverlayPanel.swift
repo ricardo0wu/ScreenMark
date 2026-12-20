@@ -91,6 +91,20 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var activeTextFontSize: Double = 28.0
     private var editingExistingItem: AnnotationItem?
     private var trackingAreaRef: NSTrackingArea?
+    private var liveMosaicSourceImage: CGImage?
+    private var liveMosaicCache: [Int: CGImage] = [:]
+
+    public func setLiveMosaicSourceImage(_ image: CGImage?) {
+        liveMosaicSourceImage = image
+        liveMosaicCache.removeAll()
+        if let image {
+            let backingScale = max(1.0, CGFloat(image.width) / max(1.0, bounds.width))
+            if let pre = CanvasRenderer.makePixelatedImage(from: image, blockSizePx: 12.0 * backingScale) {
+                liveMosaicCache[12] = pre
+            }
+        }
+        needsDisplay = true
+    }
 
     public init(frame frameRect: NSRect, displayID: UInt32) {
         self.displayID = displayID
@@ -149,7 +163,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             (hoveredMovableID != nil ? NSCursor.openHand : NSCursor.iBeam).set()
         case .eraser:
             Self.eraserCursor.set()
-        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle:
+        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle, .mosaic:
             NSCursor.crosshair.set()
         }
     }
@@ -209,7 +223,10 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             hoveredMovableID: hoveredMovableID,
             selectedItemID: draggingHasMoved ? nil : selectedItemID,
             isDeleteBadgeHovered: isDeleteBadgeHovered,
-            hiddenItemID: hiddenID
+            hiddenItemID: hiddenID,
+            mosaicSourceImage: state.isWhiteboardActive ? nil : liveMosaicSourceImage,
+            precomputedMosaicImages: state.isWhiteboardActive ? [:] : liveMosaicCache,
+            canvasBounds: bounds
         )
     }
 
@@ -438,7 +455,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
             }
             return
 
-        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle:
+        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle, .mosaic:
             selectedItemID = nil
             dragStartPoint = point
             dragCurrentPoints = [point]
@@ -630,6 +647,32 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 lineWidth: settings.strokeWidth,
                 opacity: 1.0
             )
+
+        case .mosaic:
+            let pixelSize = max(8.0, min(22.0, round(settings.strokeWidth * 2.2)))
+            let key = Int(pixelSize)
+            if liveMosaicCache[key] == nil, let src = liveMosaicSourceImage, bounds.width > 0 {
+                let backingScale = max(1.0, CGFloat(src.width) / bounds.width)
+                if let pre = CanvasRenderer.makePixelatedImage(from: src, blockSizePx: CGFloat(key) * backingScale) {
+                    liveMosaicCache[key] = pre
+                }
+            }
+            if option {
+                let rect = shift ? GeometryEngine.constrainedSquareRect(from: start, to: current) : Rect2D(from: start, to: current)
+                draftItem = AnnotationItem(
+                    geometry: .mosaicRect(rect: rect, pixelSize: pixelSize),
+                    style: draftStyle,
+                    lineWidth: settings.strokeWidth,
+                    opacity: 1.0
+                )
+            } else {
+                draftItem = AnnotationItem(
+                    geometry: .mosaicStroke(points: dragCurrentPoints, pixelSize: pixelSize),
+                    style: draftStyle,
+                    lineWidth: settings.highlighterWidth,
+                    opacity: 1.0
+                )
+            }
 
         case .select, .text, .eraser:
             break
@@ -827,6 +870,13 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
                 case .line where existing.opacity < 0.99:
                     // Straight-line highlighter stroke created while holding Shift
                     existing.lineWidth = settings.highlighterWidth
+                case .mosaicStroke(let pts, _):
+                    let pixelSize = max(8.0, min(22.0, round(settings.strokeWidth * 2.2)))
+                    existing.geometry = .mosaicStroke(points: pts, pixelSize: pixelSize)
+                    existing.lineWidth = settings.highlighterWidth
+                case .mosaicRect(let rect, _):
+                    let pixelSize = max(8.0, min(22.0, round(settings.strokeWidth * 2.2)))
+                    existing.geometry = .mosaicRect(rect: rect, pixelSize: pixelSize)
                 case .freehand, .line, .arrow, .rectangle, .circle:
                     existing.lineWidth = settings.strokeWidth
                 }
@@ -980,6 +1030,7 @@ public final class AnnotationCanvasView: NSView, NSTextFieldDelegate {
         case "a": delegate.selectTool(.arrow)
         case "r": delegate.selectTool(.rectangle)
         case "c": delegate.selectTool(.circle)
+        case "m": delegate.selectTool(.mosaic)
         case "t": delegate.selectTool(.text)
         case "e": delegate.selectTool(.eraser)
         case "w": delegate.toggleWhiteboard()

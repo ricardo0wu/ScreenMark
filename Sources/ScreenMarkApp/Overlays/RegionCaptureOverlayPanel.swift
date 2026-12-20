@@ -2,22 +2,32 @@ import AppKit
 import CoreGraphics
 import Foundation
 import ScreenMarkCore
+import SwiftUI
+
+public enum RegionCaptureAction {
+    case copy(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
+    case pin(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
+    case save(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
+    case ocr(screen: NSScreen, rect: Rect2D, snapshot: CGImage)
+}
 
 @MainActor
 public final class RegionCaptureController {
     private var panels: [RegionCapturePanel] = []
     private var isActive = false
-    private var onCaptured: ((NSScreen, Rect2D) -> Void)?
+    private var onAction: ((RegionCaptureAction) -> Void)?
     private var onCancelled: (() -> Void)?
 
     public init() {}
 
     public func begin(
-        onCaptured: @escaping @MainActor (NSScreen, Rect2D) -> Void,
+        snapshots: [CGDirectDisplayID: CGImage],
+        settings: AppSettings,
+        onAction: @escaping @MainActor (RegionCaptureAction) -> Void,
         onCancelled: @escaping @MainActor () -> Void
     ) {
         cancel(notify: false)
-        self.onCaptured = onCaptured
+        self.onAction = onAction
         self.onCancelled = onCancelled
         self.isActive = true
 
@@ -28,11 +38,21 @@ public final class RegionCaptureController {
         var keyPanel: RegionCapturePanel?
 
         for screen in NSScreen.screens {
-            let panel = RegionCapturePanel(screen: screen) { [weak self] capturedScreen, rect in
-                self?.finish(screen: capturedScreen, rect: rect)
-            } onCancel: { [weak self] in
-                self?.cancel(notify: true)
-            }
+            guard let snapshot = snapshots[screen.displayID] else { continue }
+            let panel = RegionCapturePanel(
+                screen: screen,
+                snapshot: snapshot,
+                settings: settings,
+                onAction: { [weak self] action in
+                    self?.complete(action: action)
+                },
+                onCancel: { [weak self] in
+                    self?.cancel(notify: true)
+                },
+                onSelectionStartedOnScreen: { [weak self] activeDisplayID in
+                    self?.clearSelectionOnOtherScreens(except: activeDisplayID)
+                }
+            )
             panel.orderFrontRegardless()
             panels.append(panel)
             if screen.frame.contains(mousePt) {
@@ -43,8 +63,6 @@ public final class RegionCaptureController {
         if let target = keyPanel ?? panels.first {
             target.makeKeyAndOrderFront(nil)
             target.makeFirstResponder(target.selectionView)
-            // Re-assert activation & crosshair on next runloop tick so global triggers from other apps
-            // immediately deliver Esc/Space keyboard events and show the crosshair cursor.
             DispatchQueue.main.async { [weak target] in
                 guard let target, target.isVisible else { return }
                 target.makeKeyAndOrderFront(nil)
@@ -58,53 +76,64 @@ public final class RegionCaptureController {
         guard isActive || !panels.isEmpty else { return }
         isActive = false
         for panel in panels {
+            panel.selectionView.commitActiveTextIfNeeded()
             panel.orderOut(nil)
         }
         panels.removeAll()
         NSCursor.arrow.set()
         let callback = onCancelled
-        onCaptured = nil
+        onAction = nil
         onCancelled = nil
         if notify {
             callback?()
         }
     }
 
-    private func finish(screen: NSScreen, rect: Rect2D) {
+    private func clearSelectionOnOtherScreens(except displayID: CGDirectDisplayID) {
+        for panel in panels where panel.displayID != displayID {
+            panel.selectionView.resetSelection()
+        }
+    }
+
+    private func complete(action: RegionCaptureAction) {
         guard isActive else { return }
         isActive = false
         for panel in panels {
+            panel.selectionView.commitActiveTextIfNeeded()
             panel.orderOut(nil)
         }
         panels.removeAll()
         NSCursor.arrow.set()
 
-        let callback = onCaptured
-        onCaptured = nil
+        let callback = onAction
+        onAction = nil
         onCancelled = nil
-
-        // Wait briefly so WindowServer removes the dimmed overlay before ScreenCaptureKit captures
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(45))
-            callback?(screen, rect)
-        }
+        callback?(action)
     }
 }
 
 @MainActor
 private final class RegionCapturePanel: NSPanel {
+    let displayID: CGDirectDisplayID
     let selectionView: RegionCaptureView
 
     init(
         screen: NSScreen,
-        onComplete: @escaping @MainActor (NSScreen, Rect2D) -> Void,
-        onCancel: @escaping @MainActor () -> Void
+        snapshot: CGImage,
+        settings: AppSettings,
+        onAction: @escaping @MainActor (RegionCaptureAction) -> Void,
+        onCancel: @escaping @MainActor () -> Void,
+        onSelectionStartedOnScreen: @escaping @MainActor (CGDirectDisplayID) -> Void
     ) {
+        self.displayID = screen.displayID
         self.selectionView = RegionCaptureView(
             frame: CGRect(origin: .zero, size: screen.frame.size),
             screen: screen,
-            onComplete: onComplete,
-            onCancel: onCancel
+            snapshot: snapshot,
+            settings: settings,
+            onAction: onAction,
+            onCancel: onCancel,
+            onSelectionStartedOnScreen: onSelectionStartedOnScreen
         )
         super.init(
             contentRect: screen.frame,
@@ -127,27 +156,418 @@ private final class RegionCapturePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+// MARK: - Toolbar State & SwiftUI HUD
+
+private enum RegionEditTool: String, CaseIterable, Identifiable {
+    case rectangle
+    case circle
+    case line
+    case arrow
+    case freehand
+    case mosaic
+    case text
+
+    var id: String { rawValue }
+
+    var sfSymbol: String {
+        switch self {
+        case .rectangle: return "rectangle"
+        case .circle: return "circle"
+        case .line: return "line.diagonal"
+        case .arrow: return "arrow.up.right"
+        case .freehand: return "pencil.tip"
+        case .mosaic: return "squareshape.split.2x2"
+        case .text: return "textformat"
+        }
+    }
+
+    var tooltip: String {
+        switch self {
+        case .rectangle: return "矩形框"
+        case .circle: return "圆形框"
+        case .line: return "直线"
+        case .arrow: return "箭头"
+        case .freehand: return "画笔"
+        case .mosaic: return "马赛克（画笔涂抹 / 矩形块）"
+        case .text: return "文字标注"
+        }
+    }
+}
+
+private enum MosaicDrawMode: String, CaseIterable {
+    case brush
+    case block
+}
+
 @MainActor
-private final class RegionCaptureView: NSView {
+private final class RegionToolbarModel: ObservableObject {
+    @Published var activeTool: RegionEditTool? = nil
+    @Published var selectedColorIndex: Int
+    @Published var strokeSizeTier: Int = 1 // 0: thin, 1: medium, 2: thick
+    @Published var mosaicMode: MosaicDrawMode = .brush
+    @Published var mosaicPixelTier: Int = 1 // 0: 8pt, 1: 12pt, 2: 18pt
+    @Published var canUndo: Bool = false
+    @Published var isVisible: Bool = false
+
+    let colors: [RGBAColor]
+
+    var activeColor: RGBAColor {
+        guard !colors.isEmpty else { return .presentifyRed }
+        let idx = min(max(selectedColorIndex, 0), colors.count - 1)
+        return colors[idx]
+    }
+
+    var currentLineWidth: Double {
+        switch strokeSizeTier {
+        case 0: return 2.5
+        case 2: return 7.5
+        default: return 4.5
+        }
+    }
+
+    var currentFontSize: Double {
+        switch strokeSizeTier {
+        case 0: return 18.0
+        case 2: return 32.0
+        default: return 24.0
+        }
+    }
+
+    var currentMosaicBrushWidth: Double {
+        switch mosaicPixelTier {
+        case 0: return 18.0
+        case 2: return 34.0
+        default: return 26.0
+        }
+    }
+
+    var currentMosaicPixelSize: Double {
+        switch mosaicPixelTier {
+        case 0: return 8.0
+        case 2: return 18.0
+        default: return 12.0
+        }
+    }
+
+    init(settings: AppSettings) {
+        self.colors = settings.favoriteColors.isEmpty ? AppSettings().favoriteColors : settings.favoriteColors
+        self.selectedColorIndex = settings.selectedColorIndex
+    }
+}
+
+private struct RegionCaptureToolbarView: View {
+    @ObservedObject var model: RegionToolbarModel
+    let onSelectTool: (RegionEditTool) -> Void
+    let onUndo: () -> Void
+    let onPin: () -> Void
+    let onOCR: () -> Void
+    let onCancel: () -> Void
+    let onSave: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            // Main floating dark glass bar matching reference UX
+            HStack(spacing: 4) {
+                ForEach(RegionEditTool.allCases) { tool in
+                    RegionBarIconButton(
+                        systemName: tool.sfSymbol,
+                        helpText: tool.tooltip,
+                        isSelected: model.activeTool == tool,
+                        tint: model.activeTool == tool ? Color(hex: 0x38B6FF) : .white
+                    ) {
+                        onSelectTool(tool)
+                    }
+                }
+
+                Divider()
+                    .frame(height: 18)
+                    .overlay(Color.white.opacity(0.22))
+                    .padding(.horizontal, 2)
+
+                RegionBarIconButton(
+                    systemName: "arrow.uturn.backward",
+                    helpText: "撤销上一步标注（⌘Z）",
+                    isSelected: false,
+                    disabled: !model.canUndo,
+                    tint: .white
+                ) {
+                    onUndo()
+                }
+
+                RegionBarIconButton(
+                    systemName: "pin",
+                    helpText: "原位悬浮贴图并复制",
+                    isSelected: false,
+                    tint: .white
+                ) {
+                    onPin()
+                }
+
+                // Crisp OCR badge button
+                Button(action: onOCR) {
+                    Text("OCR")
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(white: 0.10))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3.5)
+                        .background(Color.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("识别选区内中英文文字并自动复制")
+                .padding(.horizontal, 2)
+
+                Divider()
+                    .frame(height: 18)
+                    .overlay(Color.white.opacity(0.22))
+                    .padding(.horizontal, 2)
+
+                RegionBarIconButton(
+                    systemName: "xmark",
+                    helpText: "取消截图（Esc）",
+                    isSelected: false,
+                    tint: Color.white.opacity(0.88)
+                ) {
+                    onCancel()
+                }
+
+                RegionBarIconButton(
+                    systemName: "arrow.down.to.line",
+                    helpText: "保存为 PNG 文件",
+                    isSelected: false,
+                    tint: .white
+                ) {
+                    onSave()
+                }
+
+                RegionBarIconButton(
+                    systemName: "checkmark",
+                    helpText: "完成并复制到剪贴板（Enter / 双击选区）",
+                    isSelected: false,
+                    tint: Color(hex: 0x4CD964)
+                ) {
+                    onConfirm()
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(white: 0.12, opacity: 0.90), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.9)
+            )
+            .shadow(color: .black.opacity(0.38), radius: 12, y: 4)
+
+            // Secondary tool options sub-bar (only shown while an annotation tool is selected)
+            if let tool = model.activeTool {
+                HStack(spacing: 8) {
+                    if tool == .mosaic {
+                        HStack(spacing: 4) {
+                            subPill("画笔涂抹", active: model.mosaicMode == .brush) {
+                                model.mosaicMode = .brush
+                            }
+                            subPill("矩形马赛克", active: model.mosaicMode == .block) {
+                                model.mosaicMode = .block
+                            }
+                        }
+                        Divider().frame(height: 14).overlay(Color.white.opacity(0.2))
+                        HStack(spacing: 4) {
+                            Text("颗粒")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.75))
+                            subPill("细", active: model.mosaicPixelTier == 0) { model.mosaicPixelTier = 0 }
+                            subPill("中", active: model.mosaicPixelTier == 1) { model.mosaicPixelTier = 1 }
+                            subPill("粗", active: model.mosaicPixelTier == 2) { model.mosaicPixelTier = 2 }
+                        }
+                    } else {
+                        HStack(spacing: 6) {
+                            ForEach(0..<3, id: \.self) { tier in
+                                let dotSize: CGFloat = tier == 0 ? 5.5 : (tier == 1 ? 8.5 : 11.5)
+                                Button {
+                                    model.strokeSizeTier = tier
+                                } label: {
+                                    Circle()
+                                        .fill(model.strokeSizeTier == tier ? Color(hex: 0x38B6FF) : Color.white.opacity(0.65))
+                                        .frame(width: dotSize, height: dotSize)
+                                        .frame(width: 20, height: 20)
+                                        .background(
+                                            Circle().fill(model.strokeSizeTier == tier ? Color.white.opacity(0.16) : Color.clear)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Divider().frame(height: 14).overlay(Color.white.opacity(0.2))
+                        HStack(spacing: 5) {
+                            ForEach(Array(model.colors.enumerated()), id: \.offset) { idx, rgba in
+                                let selected = model.selectedColorIndex == idx
+                                Button {
+                                    model.selectedColorIndex = idx
+                                } label: {
+                                    Circle()
+                                        .fill(rgba.swiftUIColor)
+                                        .frame(width: 15, height: 15)
+                                        .overlay(
+                                            Circle().strokeBorder(selected ? Color.white : Color.white.opacity(0.25), lineWidth: selected ? 2.2 : 0.8)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color(white: 0.12, opacity: 0.90), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                )
+                .shadow(color: .black.opacity(0.32), radius: 8, y: 3)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func subPill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? .white : .white.opacity(0.75))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(active ? Color(hex: 0x38B6FF).opacity(0.78) : Color.white.opacity(0.08))
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct RegionBarIconButton: View {
+    let systemName: String
+    let helpText: String
+    let isSelected: Bool
+    var disabled: Bool = false
+    let tint: Color
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(disabled ? Color.white.opacity(0.30) : tint)
+                .frame(width: 28, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(
+                            isSelected
+                                ? Color(hex: 0x38B6FF).opacity(0.24)
+                                : (isHovered && !disabled ? Color.white.opacity(0.14) : Color.clear)
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .help(helpText)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(
+            red: Double((hex >> 16) & 0xFF) / 255.0,
+            green: Double((hex >> 8) & 0xFF) / 255.0,
+            blue: Double(hex & 0xFF) / 255.0
+        )
+    }
+}
+
+// MARK: - Interactive Region Capture Canvas View
+
+@MainActor
+private final class RegionCaptureView: NSView, NSTextFieldDelegate {
+    private enum DragOperation {
+        case creating(anchor: Point2D)
+        case movingSelection(startMouse: Point2D, originalRect: Rect2D)
+        case resizing(handle: ResizeHandle, startMouse: Point2D, originalRect: Rect2D)
+        case drawingAnnotation(start: Point2D, points: [Point2D])
+    }
+
+    private enum ResizeHandle {
+        case topLeft, topRight, bottomLeft, bottomRight
+        case top, bottom, left, right
+    }
+
     private let screen: NSScreen
-    private let onComplete: @MainActor (NSScreen, Rect2D) -> Void
+    private let snapshot: CGImage
+    private let settings: AppSettings
+    private let onAction: @MainActor (RegionCaptureAction) -> Void
     private let onCancel: @MainActor () -> Void
-    private var startPoint: Point2D?
-    private var currentRect: Rect2D?
+    private let onSelectionStartedOnScreen: @MainActor (CGDirectDisplayID) -> Void
+
+    private var selectionRect: Rect2D?
+    private var isAdjusting: Bool = false
+    private var dragOp: DragOperation?
     private var isSpacePanning = false
     private var lastPanPoint: Point2D?
+
+    private var document = AnnotationDocument()
+    private var draftItem: AnnotationItem?
+    private var pixelatedCache: [Int: CGImage] = [:]
+
+    private let toolbarModel: RegionToolbarModel
+    private var toolbarHostingView: NSHostingView<RegionCaptureToolbarView>!
     private var trackingAreaRef: NSTrackingArea?
+
+    // Inline text editor inside region capture
+    private var activeTextContainer: NSView?
+    private var activeTextField: NSTextField?
+    private var activeTextOrigin: Point2D?
+    private var activeTextFontSize: Double = 24.0
+    private var activeTextStyle: StrokeColorStyle = .solid(.presentifyRed)
 
     init(
         frame: NSRect,
         screen: NSScreen,
-        onComplete: @escaping @MainActor (NSScreen, Rect2D) -> Void,
-        onCancel: @escaping @MainActor () -> Void
+        snapshot: CGImage,
+        settings: AppSettings,
+        onAction: @escaping @MainActor (RegionCaptureAction) -> Void,
+        onCancel: @escaping @MainActor () -> Void,
+        onSelectionStartedOnScreen: @escaping @MainActor (CGDirectDisplayID) -> Void
     ) {
         self.screen = screen
-        self.onComplete = onComplete
+        self.snapshot = snapshot
+        self.settings = settings
+        self.onAction = onAction
         self.onCancel = onCancel
+        self.onSelectionStartedOnScreen = onSelectionStartedOnScreen
+        self.toolbarModel = RegionToolbarModel(settings: settings)
         super.init(frame: frame)
+
+        // Precompute default medium mosaic image once for instant 60fps painting
+        let backingScale = max(1.0, CGFloat(snapshot.width) / max(1.0, frame.width))
+        if let pre = CanvasRenderer.makePixelatedImage(from: snapshot, blockSizePx: 12.0 * backingScale) {
+            pixelatedCache[12] = pre
+        }
+
+        let toolbarView = RegionCaptureToolbarView(
+            model: toolbarModel,
+            onSelectTool: { [weak self] tool in self?.toggleTool(tool) },
+            onUndo: { [weak self] in self?.undoRegionAnnotation() },
+            onPin: { [weak self] in self?.triggerAction(.pin) },
+            onOCR: { [weak self] in self?.triggerAction(.ocr) },
+            onCancel: { [weak self] in self?.onCancel() },
+            onSave: { [weak self] in self?.triggerAction(.save) },
+            onConfirm: { [weak self] in self?.triggerAction(.copy) }
+        )
+        let hosting = NSHostingView(rootView: toolbarView)
+        hosting.isHidden = true
+        self.toolbarHostingView = hosting
+        addSubview(hosting)
     }
 
     required init?(coder: NSCoder) {
@@ -155,7 +575,109 @@ private final class RegionCaptureView: NSView {
     }
 
     override var acceptsFirstResponder: Bool { true }
-    override var isOpaque: Bool { false }
+    override var isOpaque: Bool { true }
+
+    func resetSelection() {
+        commitActiveTextIfNeeded()
+        selectionRect = nil
+        isAdjusting = false
+        dragOp = nil
+        document.clear()
+        draftItem = nil
+        toolbarModel.activeTool = nil
+        toolbarModel.canUndo = false
+        toolbarModel.isVisible = false
+        toolbarHostingView.isHidden = true
+        needsDisplay = true
+    }
+
+    private func toggleTool(_ tool: RegionEditTool) {
+        commitActiveTextIfNeeded()
+        if toolbarModel.activeTool == tool {
+            toolbarModel.activeTool = nil
+        } else {
+            toolbarModel.activeTool = tool
+            if tool == .mosaic {
+                ensurePixelatedCache(pixelSize: toolbarModel.currentMosaicPixelSize)
+            }
+        }
+        layoutToolbar()
+        updateCursorForCurrentMouse()
+        window?.makeFirstResponder(self)
+    }
+
+    private func ensurePixelatedCache(pixelSize: Double) {
+        let key = max(4, Int(round(pixelSize)))
+        guard pixelatedCache[key] == nil else { return }
+        let backingScale = max(1.0, CGFloat(snapshot.width) / max(1.0, bounds.width))
+        if let img = CanvasRenderer.makePixelatedImage(from: snapshot, blockSizePx: CGFloat(key) * backingScale) {
+            pixelatedCache[key] = img
+        }
+    }
+
+    private func undoRegionAnnotation() {
+        commitActiveTextIfNeeded()
+        if document.undo() {
+            toolbarModel.canUndo = document.canUndo
+            needsDisplay = true
+        }
+    }
+
+    private enum ActionKind { case copy, pin, save, ocr }
+
+    private func triggerAction(_ kind: ActionKind) {
+        commitActiveTextIfNeeded()
+        guard let rect = selectionRect, rect.width >= 4, rect.height >= 4 else {
+            onCancel()
+            return
+        }
+        switch kind {
+        case .copy:
+            onAction(.copy(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
+        case .pin:
+            onAction(.pin(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
+        case .save:
+            onAction(.save(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
+        case .ocr:
+            onAction(.ocr(screen: screen, rect: rect, snapshot: snapshot))
+        }
+    }
+
+    private func layoutToolbar() {
+        guard isAdjusting, let sel = selectionRect, sel.width >= 8, sel.height >= 8 else {
+            toolbarHostingView.isHidden = true
+            toolbarModel.isVisible = false
+            return
+        }
+        // Hide momentarily while actively creating/moving/resizing the selection box so it stays out of the way
+        if case .creating = dragOp { toolbarHostingView.isHidden = true; return }
+        if case .movingSelection = dragOp { toolbarHostingView.isHidden = true; return }
+        if case .resizing = dragOp { toolbarHostingView.isHidden = true; return }
+
+        toolbarHostingView.isHidden = false
+        toolbarModel.isVisible = true
+        toolbarHostingView.layoutSubtreeIfNeeded()
+        let size = toolbarHostingView.fittingSize
+        let pad: CGFloat = 10
+
+        var x = CGFloat(sel.maxX) - size.width
+        if x < pad { x = max(pad, CGFloat(sel.minX)) }
+        if x + size.width > bounds.maxX - pad {
+            x = max(pad, bounds.maxX - size.width - pad)
+        }
+
+        // Prefer directly below selection box; flip above if near bottom edge; place inside bottom if selection fills screen
+        var y = CGFloat(sel.minY) - size.height - 10
+        if y < pad {
+            let aboveY = CGFloat(sel.maxY) + 10
+            if aboveY + size.height <= bounds.maxY - pad {
+                y = aboveY
+            } else {
+                y = max(pad, CGFloat(sel.minY) + 12)
+            }
+        }
+        toolbarHostingView.frame = NSRect(x: round(x), y: round(y), width: ceil(size.width), height: ceil(size.height))
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -173,83 +695,478 @@ private final class RegionCaptureView: NSView {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        NSCursor.crosshair.set()
+        updateCursorForCurrentMouse()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let pt = Point2D(convert(event.locationInWindow, from: nil))
+        updateCursor(at: pt)
+    }
+
+    private func updateCursorForCurrentMouse() {
+        guard let win = window else { return }
+        let pt = Point2D(convert(win.mouseLocationOutsideOfEventStream, from: nil))
+        updateCursor(at: pt)
+    }
+
+    private func updateCursor(at pt: Point2D) {
+        if !toolbarHostingView.isHidden && toolbarHostingView.frame.contains(pt.cgPoint) {
+            NSCursor.arrow.set()
+            return
+        }
+        guard isAdjusting, let sel = selectionRect else {
+            NSCursor.crosshair.set()
+            return
+        }
+        if let tool = toolbarModel.activeTool {
+            if tool == .text && sel.contains(pt) {
+                NSCursor.iBeam.set()
+            } else {
+                NSCursor.crosshair.set()
+            }
+            return
+        }
+        if let handle = hitTestHandle(at: pt, in: sel) {
+            switch handle {
+            case .left, .right:
+                NSCursor.resizeLeftRight.set()
+            case .top, .bottom:
+                NSCursor.resizeUpDown.set()
+            case .topLeft, .topRight, .bottomLeft, .bottomRight:
+                NSCursor.crosshair.set()
+            }
+            return
+        }
+        if sel.contains(pt) {
+            NSCursor.openHand.set()
+        } else {
+            NSCursor.crosshair.set()
+        }
+    }
+
+    private func hitTestHandle(at pt: Point2D, in rect: Rect2D) -> ResizeHandle? {
+        let cornerTol = 12.0
+        let edgeTol = 9.0
+        if pt.distance(to: Point2D(x: rect.minX, y: rect.maxY)) <= cornerTol { return .topLeft }
+        if pt.distance(to: Point2D(x: rect.maxX, y: rect.maxY)) <= cornerTol { return .topRight }
+        if pt.distance(to: Point2D(x: rect.minX, y: rect.minY)) <= cornerTol { return .bottomLeft }
+        if pt.distance(to: Point2D(x: rect.maxX, y: rect.minY)) <= cornerTol { return .bottomRight }
+
+        if abs(pt.x - rect.minX) <= edgeTol && pt.y >= rect.minY - edgeTol && pt.y <= rect.maxY + edgeTol { return .left }
+        if abs(pt.x - rect.maxX) <= edgeTol && pt.y >= rect.minY - edgeTol && pt.y <= rect.maxY + edgeTol { return .right }
+        if abs(pt.y - rect.maxY) <= edgeTol && pt.x >= rect.minX - edgeTol && pt.x <= rect.maxX + edgeTol { return .top }
+        if abs(pt.y - rect.minY) <= edgeTol && pt.x >= rect.minX - edgeTol && pt.x <= rect.maxX + edgeTol { return .bottom }
+        return nil
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.clear(bounds)
+
+        // 1. Frozen crisp Retina display snapshot
+        ctx.draw(snapshot, in: bounds)
+
+        // 2. Render in-capture annotations (clipped to selectionRect so drawing stays clean inside selection)
+        if let sel = selectionRect, (!document.isEmpty || draftItem != nil) {
+            ctx.saveGState()
+            ctx.clip(to: sel.cgRect)
+            CanvasRenderer.renderAnnotations(
+                in: ctx,
+                items: document.items,
+                draftItem: draftItem,
+                selectionRect: nil,
+                settings: settings,
+                now: Date().timeIntervalSinceReferenceDate,
+                mosaicSourceImage: snapshot,
+                precomputedMosaicImages: pixelatedCache,
+                canvasBounds: bounds
+            )
+            ctx.restoreGState()
+        }
+
+        // 3. Dimmed surround + crisp blue selection border + L-brackets + live dimensions pill
         CanvasRenderer.renderRegionCaptureOverlay(
             in: ctx,
             bounds: bounds,
-            selectionRect: currentRect,
-            scale: Double(screen.backingScaleFactor)
+            selectionRect: selectionRect,
+            scale: Double(screen.backingScaleFactor),
+            isAdjusting: isAdjusting
         )
     }
 
+    // MARK: - Mouse Input
+
     override func mouseDown(with event: NSEvent) {
-        window?.makeKey()
-        window?.makeFirstResponder(self)
+        window?.makeKeyAndOrderFront(nil)
         let pt = Point2D(convert(event.locationInWindow, from: nil))
-        startPoint = pt
-        currentRect = Rect2D(from: pt, to: pt)
+
+        // Let SwiftUI toolbar handle its own clicks
+        if !toolbarHostingView.isHidden && toolbarHostingView.frame.contains(pt.cgPoint) {
+            return
+        }
+
+        // If an inline text field is open and user clicked outside it, commit it first
+        if let container = activeTextContainer, !container.frame.contains(pt.cgPoint) {
+            commitActiveTextIfNeeded()
+        }
+
+        window?.makeFirstResponder(self)
+
+        // Double-click inside selection while adjusting (no active drawing tool) confirms & copies immediately
+        if isAdjusting, toolbarModel.activeTool == nil, event.clickCount == 2,
+           let sel = selectionRect, sel.contains(pt) {
+            triggerAction(.copy)
+            return
+        }
+
+        // Phase 2 with an active annotation tool: draw inside selection
+        if isAdjusting, let tool = toolbarModel.activeTool, let sel = selectionRect {
+            if sel.contains(pt) {
+                if tool == .text {
+                    openInlineText(at: pt)
+                    return
+                }
+                if tool == .mosaic {
+                    ensurePixelatedCache(pixelSize: toolbarModel.currentMosaicPixelSize)
+                }
+                dragOp = .drawingAnnotation(start: pt, points: [pt])
+                updateAnnotationDraft(to: pt, modifierFlags: event.modifierFlags)
+                needsDisplay = true
+                return
+            }
+            // Clicking a resize handle even while a tool is active lets you adjust selection edges seamlessly!
+            if let handle = hitTestHandle(at: pt, in: sel) {
+                dragOp = .resizing(handle: handle, startMouse: pt, originalRect: sel)
+                layoutToolbar()
+                return
+            }
+            return
+        }
+
+        // Phase 2 without active tool: resize handle, move interior, or start a brand-new selection outside
+        if isAdjusting, let sel = selectionRect {
+            if let handle = hitTestHandle(at: pt, in: sel) {
+                dragOp = .resizing(handle: handle, startMouse: pt, originalRect: sel)
+                layoutToolbar()
+                return
+            }
+            if sel.contains(pt) {
+                NSCursor.closedHand.set()
+                dragOp = .movingSelection(startMouse: pt, originalRect: sel)
+                layoutToolbar()
+                return
+            }
+            // Clicked outside existing selection -> start fresh selection
+            document.clear()
+            toolbarModel.canUndo = false
+        }
+
+        // Phase 1: creating new selection
+        onSelectionStartedOnScreen(screen.displayID)
+        isAdjusting = false
+        selectionRect = Rect2D(from: pt, to: pt)
+        dragOp = .creating(anchor: pt)
+        layoutToolbar()
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = startPoint else { return }
-        let pt = Point2D(convert(event.locationInWindow, from: nil))
+        guard let op = dragOp else { return }
+        let rawPt = Point2D(convert(event.locationInWindow, from: nil))
+        let pt = Point2D(
+            x: min(max(0, rawPt.x), Double(bounds.width)),
+            y: min(max(0, rawPt.y), Double(bounds.height))
+        )
 
-        if isSpacePanning {
-            if let prev = lastPanPoint, let rect = currentRect {
-                let dx = pt.x - prev.x
-                let dy = pt.y - prev.y
-                let newX = min(max(0, rect.x + dx), Double(bounds.width) - rect.width)
-                let newY = min(max(0, rect.y + dy), Double(bounds.height) - rect.height)
-                let actualDX = newX - rect.x
-                let actualDY = newY - rect.y
-                currentRect = Rect2D(x: newX, y: newY, width: rect.width, height: rect.height)
-                startPoint = Point2D(x: start.x + actualDX, y: start.y + actualDY)
+        switch op {
+        case .creating(var anchor):
+            if isSpacePanning {
+                if let prev = lastPanPoint, let rect = selectionRect {
+                    let dx = pt.x - prev.x
+                    let dy = pt.y - prev.y
+                    let newX = min(max(0, rect.x + dx), Double(bounds.width) - rect.width)
+                    let newY = min(max(0, rect.y + dy), Double(bounds.height) - rect.height)
+                    anchor = Point2D(x: anchor.x + (newX - rect.x), y: anchor.y + (newY - rect.y))
+                    selectionRect = Rect2D(x: newX, y: newY, width: rect.width, height: rect.height)
+                    dragOp = .creating(anchor: anchor)
+                }
+                lastPanPoint = pt
+                needsDisplay = true
+                return
             }
             lastPanPoint = pt
+            selectionRect = Rect2D(from: anchor, to: pt)
             needsDisplay = true
-            return
-        }
 
-        lastPanPoint = pt
-        currentRect = Rect2D(from: start, to: pt)
-        needsDisplay = true
+        case .movingSelection(let startMouse, let original):
+            let dx = pt.x - startMouse.x
+            let dy = pt.y - startMouse.y
+            let newX = min(max(0, original.x + dx), Double(bounds.width) - original.width)
+            let newY = min(max(0, original.y + dy), Double(bounds.height) - original.height)
+            selectionRect = Rect2D(x: newX, y: newY, width: original.width, height: original.height)
+            needsDisplay = true
+
+        case .resizing(let handle, _, let orig):
+            var minX = orig.minX
+            var maxX = orig.maxX
+            var minY = orig.minY
+            var maxY = orig.maxY
+
+            switch handle {
+            case .left: minX = pt.x
+            case .right: maxX = pt.x
+            case .bottom: minY = pt.y
+            case .top: maxY = pt.y
+            case .topLeft: minX = pt.x; maxY = pt.y
+            case .topRight: maxX = pt.x; maxY = pt.y
+            case .bottomLeft: minX = pt.x; minY = pt.y
+            case .bottomRight: maxX = pt.x; minY = pt.y
+            }
+
+            let nx = min(minX, maxX)
+            let ny = min(minY, maxY)
+            let nw = max(12.0, abs(maxX - minX))
+            let nh = max(12.0, abs(maxY - minY))
+            selectionRect = Rect2D(x: nx, y: ny, width: nw, height: nh)
+            needsDisplay = true
+
+        case .drawingAnnotation(let start, var points):
+            if let sel = selectionRect {
+                let clamped = Point2D(
+                    x: min(max(sel.minX, pt.x), sel.maxX),
+                    y: min(max(sel.minY, pt.y), sel.maxY)
+                )
+                points.append(clamped)
+                dragOp = .drawingAnnotation(start: start, points: points)
+                updateAnnotationDraft(to: clamped, modifierFlags: event.modifierFlags)
+                needsDisplay = true
+            }
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let start = startPoint else { return }
-        let pt = Point2D(convert(event.locationInWindow, from: nil))
-        let finalRect = isSpacePanning ? (currentRect ?? Rect2D(from: start, to: pt)) : Rect2D(from: start, to: pt)
-        startPoint = nil
-        currentRect = nil
+        guard let op = dragOp else { return }
+        dragOp = nil
         isSpacePanning = false
         lastPanPoint = nil
 
-        if finalRect.width >= 8 && finalRect.height >= 8 {
-            onComplete(screen, finalRect)
-        } else {
-            onCancel()
+        switch op {
+        case .creating:
+            if let rect = selectionRect, rect.width >= 8 && rect.height >= 8 {
+                isAdjusting = true
+            } else {
+                selectionRect = nil
+                isAdjusting = false
+            }
+            layoutToolbar()
+            updateCursorForCurrentMouse()
+            needsDisplay = true
+
+        case .movingSelection, .resizing:
+            layoutToolbar()
+            updateCursorForCurrentMouse()
+            needsDisplay = true
+
+        case .drawingAnnotation:
+            if let item = draftItem {
+                document.append(item)
+                toolbarModel.canUndo = document.canUndo
+                draftItem = nil
+            }
+            needsDisplay = true
         }
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        onCancel()
+        if toolbarModel.activeTool != nil {
+            commitActiveTextIfNeeded()
+            toolbarModel.activeTool = nil
+            layoutToolbar()
+            updateCursorForCurrentMouse()
+        } else {
+            onCancel()
+        }
     }
 
+    // MARK: - In-Capture Annotation Drafting
+
+    private func updateAnnotationDraft(to current: Point2D, modifierFlags: NSEvent.ModifierFlags) {
+        guard case .drawingAnnotation(let start, let points) = dragOp,
+              let tool = toolbarModel.activeTool else { return }
+        let style: StrokeColorStyle = .solid(toolbarModel.activeColor)
+        let lw = toolbarModel.currentLineWidth
+        let shift = modifierFlags.contains(.shift)
+        let option = modifierFlags.contains(.option)
+
+        switch tool {
+        case .rectangle:
+            let rect = shift ? GeometryEngine.constrainedSquareRect(from: start, to: current) : Rect2D(from: start, to: current)
+            draftItem = AnnotationItem(geometry: .rectangle(rect: rect, filled: option), style: style, lineWidth: lw)
+        case .circle:
+            let rect = shift ? GeometryEngine.constrainedSquareRect(from: start, to: current) : Rect2D(from: start, to: current)
+            draftItem = AnnotationItem(geometry: .circle(rect: rect, filled: option), style: style, lineWidth: lw)
+        case .line:
+            let end = shift ? GeometryEngine.snapLine(from: start, to: current) : current
+            draftItem = AnnotationItem(geometry: .line(start: start, end: end), style: style, lineWidth: lw)
+        case .arrow:
+            let end = shift ? GeometryEngine.snapLine(from: start, to: current) : current
+            draftItem = AnnotationItem(geometry: .arrow(start: start, end: end), style: style, lineWidth: lw)
+        case .freehand:
+            if shift {
+                let end = GeometryEngine.snapLine(from: start, to: current)
+                draftItem = AnnotationItem(geometry: .line(start: start, end: end), style: style, lineWidth: lw)
+            } else {
+                draftItem = AnnotationItem(geometry: .freehand(points), style: style, lineWidth: lw)
+            }
+        case .mosaic:
+            let pixelSize = toolbarModel.currentMosaicPixelSize
+            ensurePixelatedCache(pixelSize: pixelSize)
+            if toolbarModel.mosaicMode == .block || option {
+                let rect = Rect2D(from: start, to: current)
+                draftItem = AnnotationItem(geometry: .mosaicRect(rect: rect, pixelSize: pixelSize), style: style, lineWidth: lw)
+            } else {
+                draftItem = AnnotationItem(
+                    geometry: .mosaicStroke(points: points, pixelSize: pixelSize),
+                    style: style,
+                    lineWidth: toolbarModel.currentMosaicBrushWidth
+                )
+            }
+        case .text:
+            break
+        }
+    }
+
+    // MARK: - Inline Text Input Inside Region Capture
+
+    private func openInlineText(at point: Point2D) {
+        commitActiveTextIfNeeded()
+        let fontSize = toolbarModel.currentFontSize
+        let style: StrokeColorStyle = .solid(toolbarModel.activeColor)
+        activeTextOrigin = point
+        activeTextFontSize = fontSize
+        activeTextStyle = style
+
+        let cgFontSize = CGFloat(fontSize)
+        let padX: CGFloat = 10
+        let padY: CGFloat = 6
+        let fieldHeight = ceil(cgFontSize * 1.38) + padY * 2
+        let width: CGFloat = 200
+        let rect = NSRect(
+            x: min(max(8, CGFloat(point.x) - padX), bounds.width - width - 8),
+            y: min(max(8, CGFloat(point.y) - padY), bounds.height - fieldHeight - 8),
+            width: width,
+            height: fieldHeight
+        )
+
+        let container = NSView(frame: rect)
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.78).cgColor
+        container.layer?.cornerRadius = 8
+        container.layer?.borderWidth = 1.0
+        container.layer?.borderColor = NSColor.white.withAlphaComponent(0.32).cgColor
+
+        let field = NSTextField(frame: NSRect(x: padX, y: padY - 1, width: width - padX * 2, height: fieldHeight - padY * 2 + 2))
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = NSFont.systemFont(ofSize: cgFontSize, weight: .semibold)
+        field.textColor = NSColor(cgColor: style.primaryColor.cgColor) ?? .white
+        field.placeholderAttributedString = NSAttributedString(
+            string: "输入文字…",
+            attributes: [.font: field.font!, .foregroundColor: NSColor.white.withAlphaComponent(0.45)]
+        )
+        field.delegate = self
+        field.autoresizingMask = [.width, .height]
+        container.addSubview(field)
+        addSubview(container)
+
+        activeTextContainer = container
+        activeTextField = field
+        window?.makeFirstResponder(field)
+    }
+
+    func commitActiveTextIfNeeded() {
+        guard let field = activeTextField, let origin = activeTextOrigin else { return }
+        let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeTextContainer?.removeFromSuperview()
+        activeTextContainer = nil
+        activeTextField = nil
+        activeTextOrigin = nil
+
+        guard !trimmed.isEmpty else { return }
+        let item = AnnotationItem(
+            geometry: .text(origin: origin, content: trimmed, fontSize: activeTextFontSize),
+            style: activeTextStyle,
+            lineWidth: toolbarModel.currentLineWidth
+        )
+        document.append(item)
+        toolbarModel.canUndo = document.canUndo
+        needsDisplay = true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if textView.hasMarkedText() { return false }
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) ||
+           commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            commitActiveTextIfNeeded()
+            window?.makeFirstResponder(self)
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Keyboard Handling
+
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { // Esc
+        if event.modifierFlags.contains(.command) {
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if key == "z" {
+                undoRegionAnnotation()
+                return
+            }
+            if key == "c" && isAdjusting {
+                triggerAction(.copy)
+                return
+            }
+            if key == "s" && isAdjusting {
+                triggerAction(.save)
+                return
+            }
+        }
+
+        switch event.keyCode {
+        case 53: // Esc
             onCancel()
-        } else if event.keyCode == 49 { // Space: hold to pan selection rect while dragging
+            return
+        case 36, 76: // Return / Enter -> Confirm & Copy to clipboard
+            if isAdjusting {
+                triggerAction(.copy)
+                return
+            }
+        case 49: // Space: pan while creating
             isSpacePanning = true
             lastPanPoint = nil
-        } else {
-            super.keyDown(with: event)
+            return
+        case 123, 124, 125, 126: // Arrow keys nudge selection rect
+            if isAdjusting, let sel = selectionRect {
+                let step: Double = event.modifierFlags.contains(.shift) ? 10.0 : 1.0
+                var nx = sel.x
+                var ny = sel.y
+                switch event.keyCode {
+                case 123: nx = max(0, sel.x - step)
+                case 124: nx = min(Double(bounds.width) - sel.width, sel.x + step)
+                case 125: ny = max(0, sel.y - step)
+                case 126: ny = min(Double(bounds.height) - sel.height, sel.y + step)
+                default: break
+                }
+                selectionRect = Rect2D(x: nx, y: ny, width: sel.width, height: sel.height)
+                layoutToolbar()
+                needsDisplay = true
+                return
+            }
+        default:
+            break
         }
+        super.keyDown(with: event)
     }
 
     override func keyUp(with event: NSEvent) {

@@ -120,6 +120,18 @@ public final class OverlayWindowManager {
         }
     }
 
+    public func setLiveMosaicSnapshots(_ snapshots: [CGDirectDisplayID: CGImage]) {
+        for (id, panel) in annotationPanels {
+            panel.canvasView.setLiveMosaicSourceImage(snapshots[id])
+        }
+    }
+
+    public func clearLiveMosaicSnapshots() {
+        for panel in annotationPanels.values {
+            panel.canvasView.setLiveMosaicSourceImage(nil)
+        }
+    }
+
     public func updateCursorEffects(
         state: PresentationCoordinatorState,
         settings: AppSettings,
