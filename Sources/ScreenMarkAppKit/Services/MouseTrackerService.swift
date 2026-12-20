@@ -11,15 +11,18 @@ public final class MouseTrackerService {
     public var onMouseTick: ((Point2D, TimeInterval) -> Void)?
     public var onClick: ((Point2D) -> Void)?
     public var onModifierFlagsChanged: ((NSEvent.ModifierFlags) -> Void)?
+    public var onKeystroke: ((String) -> Void)?
 
     private nonisolated(unsafe) var timer: Timer?
     private nonisolated(unsafe) var globalClickMonitor: Any?
     private nonisolated(unsafe) var localClickMonitor: Any?
     private nonisolated(unsafe) var globalFlagsMonitor: Any?
     private nonisolated(unsafe) var localFlagsMonitor: Any?
+    private nonisolated(unsafe) var localKeystrokeMonitor: Any?
     private var isTrackingHighFrequency = false
     private var isClickMonitoringEnabled = false
     private var isModifierMonitoringEnabled = false
+    private var isKeystrokeMonitoringEnabled = false
 
     public init() {}
 
@@ -29,6 +32,37 @@ public final class MouseTrackerService {
         if let m = localClickMonitor { NSEvent.removeMonitor(m) }
         if let m = globalFlagsMonitor { NSEvent.removeMonitor(m) }
         if let m = localFlagsMonitor { NSEvent.removeMonitor(m) }
+        if let m = localKeystrokeMonitor { NSEvent.removeMonitor(m) }
+    }
+
+    public func setKeystrokeMonitoringEnabled(_ enabled: Bool) {
+        guard enabled != isKeystrokeMonitoringEnabled else { return }
+        isKeystrokeMonitoringEnabled = enabled
+        if enabled {
+            localKeystrokeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+                guard let self else { return event }
+                if event.isARepeat { return event }
+                let label = Self.displayLabel(for: event)
+                Task { @MainActor in
+                    self.onKeystroke?(label)
+                }
+                return event
+            }
+        } else if let m = localKeystrokeMonitor {
+            NSEvent.removeMonitor(m)
+            localKeystrokeMonitor = nil
+        }
+    }
+
+    private static func displayLabel(for event: NSEvent) -> String {
+        var prefix = ""
+        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if flags.contains(.control) { prefix += "⌃" }
+        if flags.contains(.option) { prefix += "⌥" }
+        if flags.contains(.shift) { prefix += "⇧" }
+        if flags.contains(.command) { prefix += "⌘" }
+        let key = event.charactersIgnoringModifiers?.uppercased() ?? KeyCombo.keyName(for: UInt32(event.keyCode))
+        return prefix + key
     }
 
     public func setHighFrequencyTracking(_ enabled: Bool) {

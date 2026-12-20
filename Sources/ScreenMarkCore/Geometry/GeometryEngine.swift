@@ -245,8 +245,12 @@ public enum GeometryEngine {
         case .line(let start, let end), .arrow(let start, let end):
             return Rect2D(from: start, to: end).expanded(by: max(pad, 14.0))
 
-        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _):
+        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _), .blurRect(let rect, _):
             return rect.expanded(by: pad)
+
+        case .numberedBubble(let origin, _):
+            let size = 32.0
+            return Rect2D(x: origin.x - size / 2, y: origin.y - size / 2, width: size, height: size)
 
         case .text(let origin, let content, let fontSize):
             let font = systemSemiboldFont(ofSize: CGFloat(fontSize))
@@ -306,14 +310,14 @@ public enum GeometryEngine {
                 HandlePosition(handle: .startPoint, point: start),
                 HandlePosition(handle: .endPoint, point: end)
             ]
-        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _):
+        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _), .blurRect(let rect, _):
             return [
                 HandlePosition(handle: .bottomLeft, point: Point2D(x: rect.minX, y: rect.minY)),
                 HandlePosition(handle: .bottomRight, point: Point2D(x: rect.maxX, y: rect.minY)),
                 HandlePosition(handle: .topLeft, point: Point2D(x: rect.minX, y: rect.maxY)),
                 HandlePosition(handle: .topRight, point: Point2D(x: rect.maxX, y: rect.maxY))
             ]
-        case .freehand, .highlighter, .mosaicStroke, .text:
+        case .freehand, .highlighter, .mosaicStroke, .numberedBubble, .text:
             return []
         }
     }
@@ -331,7 +335,7 @@ public enum GeometryEngine {
             }
         }
         switch item.geometry {
-        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _):
+        case .rectangle(let rect, _), .circle(let rect, _), .mosaicRect(let rect, _), .blurRect(let rect, _):
             let edgeTol = min(tolerance, 8.0)
             if abs(point.x - rect.minX) <= edgeTol && point.y >= rect.minY + edgeTol && point.y <= rect.maxY - edgeTol {
                 return .left
@@ -395,6 +399,10 @@ public enum GeometryEngine {
         case .mosaicRect(let rect, let pixelSize):
             let updated = resizedBox(rect, handle: handle, to: currentPoint, lockAspect: preserveAspectOrSnap)
             return .mosaicRect(rect: updated, pixelSize: pixelSize)
+
+        case .blurRect(let rect, let radius):
+            let updated = resizedBox(rect, handle: handle, to: currentPoint, lockAspect: preserveAspectOrSnap)
+            return .blurRect(rect: updated, radius: radius)
 
         default:
             return geometry
@@ -492,8 +500,12 @@ public enum GeometryEngine {
             let insideInner = pow((point.x - cx) / innerRx, 2) + pow((point.y - cy) / innerRy, 2) < 1.0
             return insideOuter && !insideInner
 
-        case .mosaicRect(let rect, _):
+        case .mosaicRect(let rect, _), .blurRect(let rect, _):
             return rect.expanded(by: 4.0).contains(point)
+
+        case .numberedBubble(let origin, _):
+            let size = max(28.0, item.lineWidth * 5.0)
+            return origin.distance(to: point) <= size / 2.0 + tolerance
 
         case .text:
             return boundingBox(of: item).expanded(by: 6.0).contains(point)

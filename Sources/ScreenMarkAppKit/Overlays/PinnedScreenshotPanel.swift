@@ -27,6 +27,7 @@ public final class PinnedScreenshotManager {
     private let pasteboard: any PasteboardWriting
 
     public var onStateChanged: ((Int, Int) -> Void)?
+    public var onPanelCreated: ((PinnedScreenshotPanel) -> Void)?
 
     public init(pasteboard: any PasteboardWriting = LivePasteboardWriter()) {
         self.pasteboard = pasteboard
@@ -54,6 +55,7 @@ public final class PinnedScreenshotManager {
             self?.recordAndRemove(closedPanel)
         }
         panels.append(panel)
+        onPanelCreated?(panel)
         panel.orderFrontRegardless()
         panel.playLiftAppearanceAnimation()
         notifyChanged()
@@ -80,6 +82,27 @@ public final class PinnedScreenshotManager {
     public func refreshLocalization() {
         for panel in panels {
             panel.pinnedView.refreshLocalization()
+        }
+    }
+
+    public var allPinsHidden: Bool {
+        !panels.isEmpty && panels.allSatisfy { !$0.isVisible }
+    }
+
+    public func closeTopmost() -> Bool {
+        guard let panel = panels.last else { return false }
+        panel.pinnedView.onRequestClose?()
+        return true
+    }
+
+    public func toggleAllVisibility() {
+        let shouldShow = allPinsHidden || panels.contains(where: { !$0.isVisible })
+        for panel in panels {
+            if shouldShow {
+                panel.orderFrontRegardless()
+            } else {
+                panel.orderOut(nil)
+            }
         }
     }
 
@@ -417,9 +440,14 @@ public final class PinnedScreenshotContentView: NSView {
     private let onStatusMessage: @MainActor (String) -> Void
 
     public var onRequestClose: (() -> Void)?
+    public var onRequestReannotate: (() -> Void)?
+    public var onRequestOCR: (() -> Void)?
+    public var onRequestToggleClickThrough: (() -> Void)?
     public var onRequestScaleDelta: ((CGFloat) -> Void)?
     public var onRequestResetScale: (() -> Void)?
     public var onRequestOpacity: ((CGFloat) -> Void)?
+
+    public private(set) var isClickThroughEnabled = false
 
     private var isHovered = false
     private var isSlidingOpacity = false
@@ -664,11 +692,18 @@ public final class PinnedScreenshotContentView: NSView {
         needsDisplay = true
     }
 
+    public func setClickThroughEnabled(_ enabled: Bool) {
+        isClickThroughEnabled = enabled
+        window?.ignoresMouseEvents = enabled
+        onStatusMessage(enabled ? L10n.string("pin.status.click_through_on") : L10n.string("pin.status.click_through_off"))
+    }
+
     public override func mouseDown(with event: NSEvent) {
+        if isClickThroughEnabled { return }
         window?.makeKey()
         window?.makeFirstResponder(self)
         if event.clickCount >= 2 {
-            onRequestClose?()
+            onRequestReannotate?()
             return
         }
         window?.performDrag(with: event)
@@ -685,6 +720,9 @@ public final class PinnedScreenshotContentView: NSView {
         let menu = NSMenu()
         menu.addItem(makeMenuItem(L10n.string("pin.menu.copy"), action: #selector(copyToClipboard)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.save_png"), action: #selector(saveAsPNG)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.ocr"), action: #selector(runOCR)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.reannotate"), action: #selector(reannotate)))
+        menu.addItem(makeMenuItem(L10n.string("pin.menu.click_through"), action: #selector(toggleClickThrough)))
         menu.addItem(.separator())
         menu.addItem(makeMenuItem(L10n.string("pin.menu.reset_scale"), action: #selector(resetScale)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.opacity_100"), action: #selector(setOpacity100)))
@@ -747,6 +785,10 @@ public final class PinnedScreenshotContentView: NSView {
             }
         }
     }
+
+    @objc private func runOCR() { onRequestOCR?() }
+    @objc private func reannotate() { onRequestReannotate?() }
+    @objc private func toggleClickThrough() { onRequestToggleClickThrough?() }
 
     @objc private func resetScale() { onRequestResetScale?() }
     @objc private func setOpacity100() { onRequestOpacity?(1.0) }

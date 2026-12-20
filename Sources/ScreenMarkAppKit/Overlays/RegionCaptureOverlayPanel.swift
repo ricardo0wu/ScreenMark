@@ -197,6 +197,9 @@ private final class RegionCaptureView: NSView {
     private var selection = RegionSelectionSession()
     private var selectionRect: Rect2D? { selection.rect }
     private var isAdjusting: Bool { selection.isAdjusting }
+    private var windowFrames: [Rect2D] = []
+    private var sampledColor: SampledColor?
+    private var magnifierCursor: Point2D?
 
     private var document = AnnotationDocument()
     private var interaction = AnnotationInteractionSession(configuration: .regionCaptureDefault)
@@ -229,6 +232,10 @@ private final class RegionCaptureView: NSView {
         mosaicCache.prewarm(pixelSize: 12.0, canvasWidth: max(1.0, frame.width))
         syncInteractionConfiguration()
         bindTextEditor()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.windowFrames = await ShareableWindowService.windowFrames(on: screen)
+        }
 
         let toolbarView = RegionCaptureToolbarView(
             model: toolbarModel,
@@ -444,6 +451,18 @@ private final class RegionCaptureView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let pt = Point2D(convert(event.locationInWindow, from: nil))
+        magnifierCursor = pt
+        let hovered = WindowSnapEngine.hoveredWindow(at: pt, in: windowFrames)
+        selection.setHoveredWindow(hovered)
+        sampledColor = ColorSampler.sample(
+            from: snapshot,
+            atViewPoint: pt,
+            viewSize: bounds.size,
+            backingScale: Double(screen.backingScaleFactor)
+        )
+        if !isAdjusting || selectionRect == nil {
+            needsDisplay = true
+        }
         if isAdjusting, let tool = toolbarModel.activeTool, let sel = selectionRect, sel.contains(pt) {
             let needsRedraw = interaction.pointerMoved(
                 to: pt,
@@ -543,7 +562,10 @@ private final class RegionCaptureView: NSView {
             bounds: bounds,
             selectionRect: selectionRect,
             scale: Double(screen.backingScaleFactor),
-            isAdjusting: isAdjusting
+            isAdjusting: isAdjusting,
+            hoveredWindowRect: selection.hoveredWindowRect,
+            magnifierCursor: magnifierCursor,
+            sampledColor: sampledColor
         )
     }
 

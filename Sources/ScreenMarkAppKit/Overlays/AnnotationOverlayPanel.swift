@@ -47,6 +47,8 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     func selectFavoriteColor(index: Int)
     func toggleRandomGradient()
     func toggleWhiteboard()
+    func whiteboardPreviousPage()
+    func whiteboardNextPage()
     func toggleShortcutsCheatsheet()
     func undoAnnotation()
     func redoAnnotation()
@@ -452,6 +454,14 @@ public final class AnnotationCanvasView: NSView {
                 }
                 return
             }
+            if key == "[" {
+                delegate.whiteboardPreviousPage()
+                return
+            }
+            if key == "]" {
+                delegate.whiteboardNextPage()
+                return
+            }
         }
 
         switch event.keyCode {
@@ -512,6 +522,8 @@ public final class AnnotationCanvasView: NSView {
         case "r": delegate.selectTool(.rectangle)
         case "c": delegate.selectTool(.circle)
         case "m": delegate.selectTool(.mosaic)
+        case "b": delegate.selectTool(.gaussianBlur)
+        case "n": delegate.selectTool(.numberedBubble)
         case "t": delegate.selectTool(.text)
         case "e": delegate.selectTool(.eraser)
         case "w": delegate.toggleWhiteboard()

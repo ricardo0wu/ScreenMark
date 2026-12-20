@@ -12,12 +12,17 @@ public struct RegionSelectionSession: Sendable {
     }
 
     public private(set) var rect: Rect2D?
+    public private(set) var hoveredWindowRect: Rect2D?
     public private(set) var isAdjusting = false
     public var isDragging: Bool { drag != nil }
     public var isSpaceHeld = false
     private var drag: Drag?
 
     public init() {}
+
+    public mutating func setHoveredWindow(_ window: Rect2D?) {
+        hoveredWindowRect = window
+    }
 
     public func handle(at point: Point2D) -> Handle? {
         guard let rect, isAdjusting else { return nil }
@@ -64,7 +69,11 @@ public struct RegionSelectionSession: Sendable {
                 anchor = Point2D(x: anchor.x + moved.x - current.x, y: anchor.y + moved.y - current.y)
                 rect = moved
             } else {
-                rect = Rect2D(from: anchor, to: point)
+                rect = WindowSnapEngine.rectFromDrag(
+                    anchor: anchor,
+                    current: point,
+                    hoveredWindow: hoveredWindowRect
+                )
             }
             self.drag = .creating(anchor: anchor, previous: point)
         case .moving(let start, let original):
@@ -82,8 +91,11 @@ public struct RegionSelectionSession: Sendable {
             case .bottomLeft: x1 = point.x; y1 = point.y
             case .bottomRight: x2 = point.x; y1 = point.y
             }
-            let resized = Rect2D(x: min(x1, x2), y: min(y1, y2),
+            var resized = Rect2D(x: min(x1, x2), y: min(y1, y2),
                                  width: max(12, abs(x2 - x1)), height: max(12, abs(y2 - y1)))
+            if let window = hoveredWindowRect {
+                resized = WindowSnapEngine.snapRect(resized, to: window)
+            }
             rect = GeometryEngine.clampRect(resized, intoVisibleFrames: [bounds], margin: 0)
         }
     }

@@ -17,17 +17,20 @@ public final class PresentationEffectsCoordinator {
     private let getState: () -> PresentationCoordinatorState
     private let getSettings: () -> AppSettings
     private let setTemporaryPassThroughHeld: (Bool) -> Void
+    private let onMutateState: (((inout PresentationCoordinatorState) -> Void) -> Void)?
 
     public init(
         overlayManager: OverlayWindowManager,
         getState: @escaping () -> PresentationCoordinatorState,
         getSettings: @escaping () -> AppSettings,
-        setTemporaryPassThroughHeld: @escaping (Bool) -> Void
+        setTemporaryPassThroughHeld: @escaping (Bool) -> Void,
+        onMutateState: (((inout PresentationCoordinatorState) -> Void) -> Void)? = nil
     ) {
         self.overlayManager = overlayManager
         self.getState = getState
         self.getSettings = getSettings
         self.setTemporaryPassThroughHeld = setTemporaryPassThroughHeld
+        self.onMutateState = onMutateState
 
         mouseTracker.onMouseTick = { [weak self] loc, now in
             self?.handleMouseTick(globalCursor: loc, now: now)
@@ -39,6 +42,16 @@ public final class PresentationEffectsCoordinator {
         mouseTracker.onModifierFlagsChanged = { [weak self] flags in
             self?.handleModifierFlagsChanged(flags)
         }
+        mouseTracker.onKeystroke = { [weak self] label in
+            self?.recordKeystroke(label)
+        }
+    }
+
+    private func recordKeystroke(_ label: String) {
+        let now = Date().timeIntervalSinceReferenceDate
+        self.onMutateState?({ state in
+            state.keystrokeVisualizer.push(label: label, at: now)
+        })
     }
 
     public func syncTrackingAndMonitors(state: PresentationCoordinatorState, settings: AppSettings) {
@@ -50,6 +63,7 @@ public final class PresentationEffectsCoordinator {
         mouseTracker.setClickMonitoringEnabled(needsClickMonitor)
         let needsModifierMonitor = (state.isAnnotating || state.isWhiteboardActive) && settings.passThroughModifier != .disabled
         mouseTracker.setModifierMonitoringEnabled(needsModifierMonitor)
+        mouseTracker.setKeystrokeMonitoringEnabled(state.isAnnotating || state.isWhiteboardActive || state.anyCursorEffectActive)
     }
 
     public func resetMagnifier() {
@@ -100,9 +114,16 @@ public final class PresentationEffectsCoordinator {
     }
 
     private func handleMouseTick(globalCursor: Point2D, now: TimeInterval) {
-        let state = getState()
+        var state = getState()
         guard state.anyCursorEffectActive else { return }
         let settings = getSettings()
+
+        if state.isLaserPointerActive {
+            self.onMutateState?({ s in
+                s.laserTrail.append(location: globalCursor, at: now)
+            })
+            state = getState()
+        }
 
         if state.isZoomActive, let screen = overlayManager.screenContaining(globalPoint: globalCursor) {
             magnifierCapture.requestFrame(

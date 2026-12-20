@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import CoreText
 import Foundation
 import os
@@ -456,10 +457,104 @@ public enum AnnotationRenderer {
                 in: ctx
             )
 
+        case .blurRect(let rect, let radius):
+            let cgRect = rect.cgRect
+            guard cgRect.width >= 1 && cgRect.height >= 1 else { break }
+            let path = CGPath(roundedRect: cgRect, cornerWidth: 4, cornerHeight: 4, transform: nil)
+            renderGaussianBlur(
+                clipPath: path,
+                rect: cgRect,
+                radius: radius,
+                sourceImage: mosaicSourceImage,
+                canvasBounds: canvasBounds,
+                in: ctx
+            )
+
+        case .numberedBubble(let origin, let number):
+            renderNumberedBubble(at: origin, number: number, style: item.style, lineWidth: item.lineWidth, in: ctx)
+
         case .text(let origin, let content, let fontSize):
             renderText(content, at: origin, fontSize: fontSize, color: item.style.primaryColor, in: ctx)
         }
 
+        ctx.restoreGState()
+    }
+
+    private static func renderGaussianBlur(
+        clipPath: CGPath,
+        rect: CGRect,
+        radius: Double,
+        sourceImage: CGImage?,
+        canvasBounds: CGRect,
+        in ctx: CGContext
+    ) {
+        ctx.saveGState()
+        ctx.addPath(clipPath)
+        ctx.clip()
+        guard let source = sourceImage, canvasBounds.width > 0, canvasBounds.height > 0 else {
+            ctx.setFillColor(RGBAColor(red: 0.5, green: 0.5, blue: 0.52, alpha: 0.65).cgColor)
+            ctx.fill(rect)
+            ctx.restoreGState()
+            return
+        }
+        let backingScale = CGFloat(source.width) / canvasBounds.width
+        let crop = GeometryEngine.pixelCropRect(
+            forAppKitRect: Rect2D(rect),
+            inScreenSize: canvasBounds.size,
+            scale: Double(backingScale)
+        ).intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
+        guard crop.width >= 1, crop.height >= 1,
+              let cropped = source.cropping(to: crop) else {
+            ctx.restoreGState()
+            return
+        }
+        let ciImage = CIImage(cgImage: cropped)
+        let blurred = ciImage
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: CGFloat(radius) * backingScale * 0.35])
+            .cropped(to: ciImage.extent)
+        let ciCtx = CIContext(options: [.useSoftwareRenderer: false])
+        guard let out = ciCtx.createCGImage(blurred, from: ciImage.extent) else {
+            ctx.restoreGState()
+            return
+        }
+        ctx.interpolationQuality = .medium
+        ctx.draw(out, in: rect)
+        ctx.restoreGState()
+    }
+
+    private static func renderNumberedBubble(
+        at origin: Point2D,
+        number: Int,
+        style: StrokeColorStyle,
+        lineWidth: Double,
+        in ctx: CGContext
+    ) {
+        let diameter = max(28.0, lineWidth * 5.6)
+        let center = origin.cgPoint
+        let badgeRect = CGRect(
+            x: center.x - diameter / 2,
+            y: center.y - diameter / 2,
+            width: diameter,
+            height: diameter
+        )
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -1.5), blur: 4, color: RGBAColor(red: 0, green: 0, blue: 0, alpha: 0.28).cgColor)
+        ctx.setFillColor(style.primaryColor.cgColor)
+        ctx.fillEllipse(in: badgeRect)
+        ctx.setStrokeColor(RGBAColor.presentifyWhite.cgColor)
+        ctx.setLineWidth(2.0)
+        ctx.strokeEllipse(in: badgeRect.insetBy(dx: 1, dy: 1))
+        let label = NumberedBubbleCounter.displayLabel(for: number)
+        let fontSize = diameter * 0.46
+        let font = GeometryEngine.systemSemiboldFont(ofSize: fontSize)
+        let attrs: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: RGBAColor.presentifyWhite.cgColor]
+        let attrStr = CFAttributedStringCreate(nil, label as CFString, attrs as CFDictionary)!
+        let ctLine = CTLineCreateWithAttributedString(attrStr)
+        let w = CTLineGetTypographicBounds(ctLine, nil, nil, nil)
+        let textOrigin = CGPoint(x: badgeRect.midX - w / 2, y: badgeRect.midY - fontSize * 0.36)
+        ctx.textPosition = textOrigin
+        CTLineDraw(ctLine, ctx)
         ctx.restoreGState()
     }
 

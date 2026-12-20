@@ -9,8 +9,12 @@ APP_BUNDLE="$BUILD_DIR/${APP_NAME}.app"
 ICONSET_DIR="$BUILD_DIR/AppIcon.iconset"
 INSTALL_TO_APPS=false
 FORCE_AD_HOC=false
+BUILD_UNIVERSAL=false
+RUN_SELF_CHECK_UI=false
+SELF_CHECK_DIR=""
 APP_VERSION=""
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
+SPARKLE_FEED_URL="${SPARKLE_FEED_URL:-https://github.com/ricardo0wu/ScreenMark/releases/latest/download/appcast.xml}"
 
 if [[ -f "$ROOT_DIR/VERSION" ]]; then
   APP_VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
@@ -28,6 +32,20 @@ while [[ $# -gt 0 ]]; do
     --ad-hoc)
       FORCE_AD_HOC=true
       shift
+      ;;
+    --universal)
+      BUILD_UNIVERSAL=true
+      shift
+      ;;
+    --self-check-ui)
+      RUN_SELF_CHECK_UI=true
+      if [[ $# -gt 1 && "$2" != --* ]]; then
+        SELF_CHECK_DIR="$2"
+        shift 2
+      else
+        SELF_CHECK_DIR="$BUILD_DIR/selfcheck-ui"
+        shift
+      fi
       ;;
     --version)
       if [[ $# -lt 2 ]]; then
@@ -54,22 +72,24 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: $0 [--install] [--ad-hoc] [--version <ver>] [--build <num>]"
+      echo "Usage: $0 [--install] [--ad-hoc] [--universal] [--self-check-ui [dir]] [--version <ver>] [--build <num>]"
       exit 0
       ;;
     *)
       echo "Error: Unknown argument: $1" >&2
-      echo "Usage: $0 [--install] [--ad-hoc] [--version <ver>] [--build <num>]" >&2
+      echo "Usage: $0 [--install] [--ad-hoc] [--universal] [--self-check-ui [dir]] [--version <ver>] [--build <num>]" >&2
       exit 1
       ;;
   esac
 done
 
-# Resolve persistent signing identity so macOS TCC permissions (Screen Recording / Accessibility)
-# survive rebuilds instead of breaking on every ad-hoc cdhash change.
 resolve_signing_identity() {
   if [[ "$FORCE_AD_HOC" == "true" ]]; then
     echo "-"
+    return
+  fi
+  if [[ -n "${DEVELOPER_ID:-}" ]]; then
+    echo "$DEVELOPER_ID"
     return
   fi
   if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
@@ -90,11 +110,20 @@ resolve_signing_identity() {
 }
 
 SIGN_IDENTITY="$(resolve_signing_identity)"
+USE_HARDENED_RUNTIME=false
+if [[ "$SIGN_IDENTITY" != "-" && "$FORCE_AD_HOC" != "true" ]]; then
+  USE_HARDENED_RUNTIME=true
+fi
 
 cd "$ROOT_DIR"
 
-echo "[1/5] Building release binary..."
-swift build -c release
+if [[ "$BUILD_UNIVERSAL" == "true" ]]; then
+  echo "[1/6] Building universal release binary (arm64 + x86_64)..."
+  swift build -c release --arch arm64 --arch x86_64
+else
+  echo "[1/6] Building release binary (host architecture)..."
+  swift build -c release
+fi
 
 BIN_PATH="$ROOT_DIR/.build/release/${APP_NAME}"
 if [[ ! -f "$BIN_PATH" ]]; then
@@ -102,18 +131,17 @@ if [[ ! -f "$BIN_PATH" ]]; then
   exit 1
 fi
 
-echo "[2/5] Generating AppIcon.icns..."
+echo "[2/6] Generating AppIcon.icns..."
 rm -rf "$ICONSET_DIR" "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 swift "$ROOT_DIR/scripts/generate-icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET_DIR"
 
-echo "[3/5] Assembling ${APP_NAME}.app bundle..."
+echo "[3/6] Assembling ${APP_NAME}.app bundle..."
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 chmod +x "$APP_BUNDLE/Contents/MacOS/${APP_NAME}"
 
-# Bundle SwiftPM localization resource bundle & native macOS .lproj directories
 RESOURCE_BUNDLE_PATH="$ROOT_DIR/.build/release/ScreenMark_ScreenMarkCore.bundle"
 if [[ -d "$RESOURCE_BUNDLE_PATH" ]]; then
   cp -R "$RESOURCE_BUNDLE_PATH" "$APP_BUNDLE/Contents/Resources/"
@@ -175,18 +203,39 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
     <string>ScreenMark needs Screen Recording permission for full-screen/region screenshots and the real-time Screen Magnifier.</string>
+    <key>SUFeedURL</key>
+    <string>${SPARKLE_FEED_URL}</string>
+    <key>SUEnableAutomaticChecks</key>
+    <false/>
 </dict>
 </plist>
 EOF
 
-echo "[4/5] Applying codesign (identity: ${SIGN_IDENTITY})..."
-codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+echo "[4/6] Applying codesign (identity: ${SIGN_IDENTITY}, hardened: ${USE_HARDENED_RUNTIME})..."
+CODESIGN_ARGS=(--force --deep --sign "$SIGN_IDENTITY")
+if [[ "$USE_HARDENED_RUNTIME" == "true" ]]; then
+  CODESIGN_ARGS+=(--options runtime --timestamp)
+  if [[ -f "$ROOT_DIR/scripts/ScreenMark.entitlements" ]]; then
+    CODESIGN_ARGS+=(--entitlements "$ROOT_DIR/scripts/ScreenMark.entitlements")
+  fi
+fi
+codesign "${CODESIGN_ARGS[@]}" "$APP_BUNDLE"
 
-echo "[5/5] Verifying bundle signature & refreshing macOS icon cache..."
+echo "[5/6] Verifying bundle signature & refreshing macOS icon cache..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 codesign -d -r- "$APP_BUNDLE" 2>&1 || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP_BUNDLE" >/dev/null 2>&1 || true
 touch "$APP_BUNDLE"
+
+if [[ "$RUN_SELF_CHECK_UI" == "true" ]]; then
+  echo "[6/6] Running --self-check-ui snapshots to ${SELF_CHECK_DIR}..."
+  mkdir -p "$SELF_CHECK_DIR"
+  "$APP_BUNDLE/Contents/MacOS/${APP_NAME}" --self-check-ui "$SELF_CHECK_DIR"
+  rm -rf "$SELF_CHECK_DIR"
+  echo "Self-check UI snapshots OK (artifacts cleaned)."
+else
+  echo "[6/6] Skipping self-check UI (pass --self-check-ui to validate)."
+fi
 
 if [[ "$INSTALL_TO_APPS" == "true" ]]; then
   echo "Installing to /Applications/${APP_NAME}.app..."
@@ -198,3 +247,6 @@ if [[ "$INSTALL_TO_APPS" == "true" ]]; then
 fi
 
 echo "Built and verified: $APP_BUNDLE"
+if [[ "$BUILD_UNIVERSAL" == "true" ]]; then
+  echo "Architectures: $(lipo -archs "$APP_BUNDLE/Contents/MacOS/${APP_NAME}" 2>/dev/null || echo 'single')"
+fi

@@ -29,8 +29,8 @@ jobs:
       - name: Run unit tests
         run: swift test
 
-      - name: Package .app bundle (ad-hoc signing)
-        run: ./scripts/package-app.sh --ad-hoc
+      - name: Package .app bundle (ad-hoc signing + self-check UI)
+        run: ./scripts/package-app.sh --ad-hoc --self-check-ui
 
       - name: Verify bundle metadata
         run: |

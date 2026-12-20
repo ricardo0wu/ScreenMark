@@ -154,9 +154,23 @@ ScreenMark/
 ├── Tests/ScreenMarkCoreTests/    # Core geometry, state, localization parity, and offscreen rendering tests
 ├── docs/images/                  # Bilingual Retina product showcase screenshots (en/ & zh/)
 └── scripts/
-    ├── generate-icon.swift       # Programmatic app icon generator
-    └── package-app.sh            # Build, codesign, localize, and bundle ScreenMark.app
+    ├── generate-icon.swift           # Programmatic app icon generator
+    ├── package-app.sh                # Build, codesign, localize, and bundle ScreenMark.app (--universal, --self-check-ui)
+    ├── create-dmg.sh                 # DMG packaging for releases
+    ├── notarize-app.sh               # Apple notarization + stapling (requires NOTARY_* env vars)
+    ├── generate-appcast.sh           # Sparkle 2 placeholder appcast stub
+    └── generate-readme-showcase.sh   # Regenerate EN/zh README UI showcase PNGs
 ```
+
+### Regenerating README showcase images
+
+After building the app bundle, run:
+
+```bash
+./scripts/generate-readme-showcase.sh
+```
+
+This drives `--self-check-ui` and writes PNGs under `build/selfcheck-readme/` for copy into `docs/images/en` and `docs/images/zh`.
 
 ---
 

@@ -19,6 +19,9 @@ let package = Package(
             path: "Sources/ScreenMarkCore",
             resources: [
                 .process("Resources")
+            ],
+            linkerSettings: [
+                .linkedFramework("CoreImage")
             ]
         ),
         .target(

@@ -8,10 +8,22 @@ public enum RegionSelectionHUDRenderer {
         bounds: CGRect,
         selectionRect: Rect2D?,
         scale: Double = 2.0,
-        isAdjusting: Bool = false
+        isAdjusting: Bool = false,
+        hoveredWindowRect: Rect2D? = nil,
+        magnifierCursor: Point2D? = nil,
+        sampledColor: SampledColor? = nil
     ) {
         ctx.saveGState()
         let dimColor = RGBAColor(red: 0.02, green: 0.04, blue: 0.08, alpha: 0.44).cgColor
+
+        if let hovered = hoveredWindowRect {
+            ctx.saveGState()
+            ctx.setStrokeColor(RGBAColor(hex: 0x38B6FF, alpha: 0.72).cgColor)
+            ctx.setLineWidth(1.8)
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+            ctx.stroke(hovered.cgRect)
+            ctx.restoreGState()
+        }
 
         if let sel = selectionRect, sel.width >= 2, sel.height >= 2 {
             let fullPath = CGMutablePath()
@@ -104,6 +116,31 @@ public enum RegionSelectionHUDRenderer {
                 color: .presentifyWhite,
                 in: ctx
             )
+
+            if let cursor = magnifierCursor, let color = sampledColor {
+                let colorLabel = "\(color.rgbString)  \(color.hexString)"
+                let colorPillW: CGFloat = max(156, CGFloat(colorLabel.count) * 6.6 + 20)
+                let colorPillH: CGFloat = 22
+                var colorX = CGFloat(cursor.x) + 14
+                var colorY = CGFloat(cursor.y) + 14
+                if colorX + colorPillW > bounds.maxX - 8 { colorX = CGFloat(cursor.x) - colorPillW - 14 }
+                if colorY + colorPillH > bounds.maxY - 8 { colorY = CGFloat(cursor.y) - colorPillH - 14 }
+                let colorRect = CGRect(x: colorX, y: colorY, width: colorPillW, height: colorPillH)
+                let swatch = CGRect(x: colorRect.minX + 6, y: colorRect.minY + 5, width: 12, height: 12)
+                ctx.setFillColor(RGBAColor(red: Double(color.red) / 255, green: Double(color.green) / 255, blue: Double(color.blue) / 255, alpha: 1).cgColor)
+                ctx.fillEllipse(in: swatch)
+                let colorPath = CGPath(roundedRect: colorRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+                ctx.setFillColor(RGBAColor(red: 0.08, green: 0.10, blue: 0.14, alpha: 0.90).cgColor)
+                ctx.addPath(colorPath)
+                ctx.fillPath()
+                AnnotationRenderer.renderText(
+                    colorLabel,
+                    at: Point2D(x: Double(colorRect.minX) + 22, y: Double(colorRect.minY) + 5),
+                    fontSize: 11,
+                    color: .presentifyWhite,
+                    in: ctx
+                )
+            }
         } else {
             ctx.setFillColor(dimColor)
             ctx.fill(bounds)

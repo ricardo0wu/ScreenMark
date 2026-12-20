@@ -119,7 +119,7 @@ public enum PassThroughModifier: String, Codable, CaseIterable, Identifiable, Se
 }
 
 public struct AppSettings: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public let schemaVersion: Int
 
@@ -175,6 +175,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var whiteboardOpacity: Double
     public var whiteboardPattern: WhiteboardPattern
 
+    // Quick Beautify export
+    public var beautifyPadding: Double
+    public var beautifyCornerRadius: Double
+    public var beautifyShadowOpacity: Double
+
     // Shortcuts
     public var shortcuts: [GlobalHotKeyAction: KeyCombo]
 
@@ -225,6 +230,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case whiteboardCustomColor
         case whiteboardOpacity
         case whiteboardPattern
+        case beautifyPadding
+        case beautifyCornerRadius
+        case beautifyShadowOpacity
         case shortcuts
     }
 
@@ -269,6 +277,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         whiteboardCustomColor: RGBAColor = RGBAColor(hex: 0xF5F7FA),
         whiteboardOpacity: Double = 0.98,
         whiteboardPattern: WhiteboardPattern = .dots,
+        beautifyPadding: Double = 48.0,
+        beautifyCornerRadius: Double = 16.0,
+        beautifyShadowOpacity: Double = 0.32,
         shortcuts: [GlobalHotKeyAction: KeyCombo] = AppSettings.defaultShortcuts
     ) {
         self.schemaVersion = Self.currentSchemaVersion
@@ -312,7 +323,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.whiteboardCustomColor = whiteboardCustomColor
         self.whiteboardOpacity = whiteboardOpacity
         self.whiteboardPattern = whiteboardPattern
+        self.beautifyPadding = beautifyPadding
+        self.beautifyCornerRadius = beautifyCornerRadius
+        self.beautifyShadowOpacity = beautifyShadowOpacity
         self.shortcuts = shortcuts
+    }
+
+    public var beautifySettings: BeautifySettings {
+        BeautifySettings(
+            padding: beautifyPadding,
+            cornerRadius: beautifyCornerRadius,
+            shadowOpacity: beautifyShadowOpacity
+        )
     }
 
     /// Fault-tolerant decoder that migrates v1.0.0 keys (`languageStorage`,
@@ -385,6 +407,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.whiteboardCustomColor = decodeLossy(RGBAColor.self, forKey: .whiteboardCustomColor, default: defaults.whiteboardCustomColor)
         self.whiteboardOpacity = decodeLossy(Double.self, forKey: .whiteboardOpacity, default: defaults.whiteboardOpacity)
         self.whiteboardPattern = decodeLossy(WhiteboardPattern.self, forKey: .whiteboardPattern, default: defaults.whiteboardPattern)
+        self.beautifyPadding = decodeLossy(Double.self, forKey: .beautifyPadding, default: defaults.beautifyPadding)
+        self.beautifyCornerRadius = decodeLossy(Double.self, forKey: .beautifyCornerRadius, default: defaults.beautifyCornerRadius)
+        self.beautifyShadowOpacity = decodeLossy(Double.self, forKey: .beautifyShadowOpacity, default: defaults.beautifyShadowOpacity)
 
         var mergedShortcuts = defaults.shortcuts
         // Codable stores enum-keyed dictionaries as alternating keys/values. Consume both

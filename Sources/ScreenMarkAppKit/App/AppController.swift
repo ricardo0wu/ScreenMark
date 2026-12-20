@@ -78,7 +78,11 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             overlayManager: overlayManager,
             getState: { [weak self] in self?.state ?? PresentationCoordinatorState() },
             getSettings: { [weak self] in self?.settings ?? AppSettings() },
-            setTemporaryPassThroughHeld: { [weak self] held in self?.state.isTemporaryPassThroughHeld = held }
+            setTemporaryPassThroughHeld: { [weak self] held in self?.state.isTemporaryPassThroughHeld = held },
+            onMutateState: { [weak self] (apply: (inout PresentationCoordinatorState) -> Void) in
+                guard let self else { return }
+                apply(&self.state)
+            }
         )
 
         self.captureCoordinator = CaptureWorkflowCoordinator(
@@ -87,7 +91,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             pasteboard: dependencies.pasteboard,
             overlayManager: overlayManager,
             getState: { [weak self] in self?.state ?? PresentationCoordinatorState() },
-            mutateState: { [weak self] body in guard let self else { return }; body(&self.state) },
+            mutateState: { [weak self] (apply: (inout PresentationCoordinatorState) -> Void) in
+                guard let self else { return }
+                apply(&self.state)
+            },
             getSettings: { [weak self] in self?.settings ?? AppSettings() },
             excludedWindowNumbersProvider: { [weak self] in self?.excludedControlWindowNumbers() ?? [] },
             capturePreviousAppFocus: { [weak self] in self?.capturePreviousAppFocus() },
@@ -183,7 +190,43 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         }
     }
 
-    public func toggleCursorHighlight() { state.isCursorHighlightActive.toggle() }
+    public func toggleCursorHighlight() {
+        state.isCursorHighlightActive.toggle()
+        if state.isCursorHighlightActive && settings.autoEraseEnabled {
+            state.isLaserPointerActive = true
+        } else if !state.isCursorHighlightActive {
+            state.isLaserPointerActive = false
+            state.laserTrail = LaserTrailState()
+        }
+    }
+
+    public func toggleLaserPointer() {
+        state.isLaserPointerActive.toggle()
+        if state.isLaserPointerActive {
+            state.isCursorHighlightActive = true
+        }
+        if !state.isLaserPointerActive {
+            state.laserTrail = LaserTrailState()
+        }
+    }
+
+    public func whiteboardNextPage() {
+        guard state.isWhiteboardActive else { return }
+        if state.whiteboardNextPage() {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func whiteboardPreviousPage() {
+        guard state.isWhiteboardActive else { return }
+        if state.whiteboardPreviousPage() {
+            overlayManager.refreshAnnotationCanvases()
+        }
+    }
+
+    public func toggleAllPinsVisibility() { captureCoordinator.toggleAllPinsVisibility() }
+
+    public func closeTopmostPin() { captureCoordinator.closeTopmostPin() }
     public func toggleSpotlight() { state.isSpotlightActive.toggle() }
 
     public func toggleZoom() {
@@ -264,6 +307,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) { captureCoordinator.captureFullScreenToClipboard(saveToDisk: saveToDisk, silent: silent) }
     public func beginRegionScreenshotToClipboard() { captureCoordinator.beginRegionScreenshotToClipboard() }
     public func closeAllPinnedScreenshots() { captureCoordinator.closeAllPinnedScreenshots() }
+
+    public func applyQuickBeautifyToPasteboard(from image: CGImage, pngData: Data) {
+        captureCoordinator.exportBeautified(image: image, pngData: pngData, settings: settings)
+    }
     public func restoreLastClosedPinnedScreenshot() { captureCoordinator.restoreLastClosedPinnedScreenshot() }
 
     public func openPreferences() {

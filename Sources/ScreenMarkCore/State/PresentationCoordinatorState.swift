@@ -91,12 +91,20 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     public var isCursorHighlightActive: Bool = false
     public var isSpotlightActive: Bool = false
     public var isZoomActive: Bool = false
+    public var isLaserPointerActive: Bool = false
 
     public var activeTool: DrawingTool = .freehand
     public var lastGradient: GradientPalette? = nil
 
     public var screenDocument = AnnotationDocument()
-    public var whiteboardDocument = AnnotationDocument()
+    public var whiteboardPages = WhiteboardPageStack()
+    public var laserTrail = LaserTrailState()
+    public var keystrokeVisualizer = KeystrokeVisualizerState()
+
+    public var whiteboardDocument: AnnotationDocument {
+        get { whiteboardPages.currentDocument }
+        set { whiteboardPages.currentDocument = newValue }
+    }
 
     public init() {}
 
@@ -125,7 +133,19 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     }
 
     public var anyCursorEffectActive: Bool {
-        isCursorHighlightActive || isSpotlightActive || isZoomActive
+        isCursorHighlightActive || isSpotlightActive || isZoomActive || isLaserPointerActive
+    }
+
+    public mutating func whiteboardNextPage() -> Bool {
+        whiteboardPages.goToNext()
+    }
+
+    public mutating func whiteboardPreviousPage() -> Bool {
+        whiteboardPages.goToPrevious()
+    }
+
+    public mutating func whiteboardInsertPage() {
+        whiteboardPages.insertPageAfterCurrent()
     }
 
     /// Single declarative visibility derivation for every ScreenMark overlay panel.
@@ -225,6 +245,9 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
             }
         } else {
             isWhiteboardActive = true
+            if whiteboardPages.pageCount == 0 {
+                whiteboardPages = WhiteboardPageStack()
+            }
             if !isAnnotating {
                 isAnnotating = true
                 showFloatingToolbar = settings.showFloatingToolbarByDefault

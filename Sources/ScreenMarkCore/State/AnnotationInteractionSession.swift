@@ -122,6 +122,7 @@ public struct AnnotationInteractionSession: Sendable {
     }
 
     public var configuration: InteractionConfiguration
+    public var numberedBubbleCounter = NumberedBubbleCounter()
 
     public var selectedItemID: UUID?
     public private(set) var hoveredItemID: UUID?
@@ -241,7 +242,9 @@ public struct AnnotationInteractionSession: Sendable {
             return hoveredMovableID != nil ? .openHand : .iBeam
         case .eraser:
             return .eraser
-        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle, .mosaic:
+        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle, .mosaic, .gaussianBlur:
+            return .crosshair
+        case .numberedBubble:
             return .crosshair
         }
     }
@@ -461,7 +464,18 @@ public struct AnnotationInteractionSession: Sendable {
                 ))]
             }
 
-        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle, .mosaic:
+        case .numberedBubble:
+            selectedItemID = nil
+            hoveredHandle = nil
+            let number = numberedBubbleCounter.takeNext()
+            let badge = AnnotationItem(
+                geometry: .numberedBubble(origin: point, number: number),
+                style: nextStyle(),
+                lineWidth: resolvedLineWidth(settings: settings)
+            )
+            return [.commitNew(badge)]
+
+        case .freehand, .highlighter, .line, .arrow, .rectangle, .circle, .mosaic, .gaussianBlur:
             selectedItemID = nil
             hoveredHandle = nil
             let style = nextStyle()
@@ -713,6 +727,10 @@ public struct AnnotationInteractionSession: Sendable {
                 case .mosaicRect(let rect, _):
                     let pixelSize = configuration.overrideMosaicPixelSize ?? max(8.0, min(22.0, round(settings.strokeWidth * 2.2)))
                     updated.geometry = .mosaicRect(rect: rect, pixelSize: pixelSize)
+                case .blurRect(let rect, let radius):
+                    updated.geometry = .blurRect(rect: rect, radius: radius)
+                case .numberedBubble:
+                    updated.lineWidth = settings.strokeWidth
                 case .freehand, .line, .arrow, .rectangle, .circle:
                     updated.lineWidth = settings.strokeWidth
                 }
@@ -854,7 +872,18 @@ public struct AnnotationInteractionSession: Sendable {
                 )
             }
 
-        case .select, .text, .eraser:
+        case .gaussianBlur:
+            let rect = shift ? GeometryEngine.constrainedSquareRect(from: start, to: current) : Rect2D(from: start, to: current)
+            let radius = max(6.0, min(28.0, lw * 2.4))
+            draftItem = AnnotationItem(
+                geometry: .blurRect(rect: rect, radius: radius),
+                style: draw.style,
+                lineWidth: lw,
+                opacity: 1.0,
+                isHighlighter: false
+            )
+
+        case .select, .text, .eraser, .numberedBubble:
             break
         }
     }

@@ -15,6 +15,7 @@ public final class CaptureWorkflowCoordinator {
 
     private let screenCapture: any ScreenCapturing
     private let textRecognizer: any TextRecognizing
+    private let pasteboard: any PasteboardWriting
     private let overlayManager: OverlayWindowManager
 
     private let getState: () -> PresentationCoordinatorState
@@ -42,6 +43,7 @@ public final class CaptureWorkflowCoordinator {
     ) {
         self.screenCapture = screenCapture
         self.textRecognizer = textRecognizer
+        self.pasteboard = pasteboard
         self.pinnedScreenshotManager = PinnedScreenshotManager(pasteboard: pasteboard)
         self.ocrResultController = OCRResultPanelController(pasteboard: pasteboard)
         self.overlayManager = overlayManager
@@ -55,6 +57,21 @@ public final class CaptureWorkflowCoordinator {
 
         pinnedScreenshotManager.onStateChanged = { [weak self] activeCount, closedCount in
             self?.onPinnedCountsChanged?(activeCount, closedCount)
+        }
+        pinnedScreenshotManager.onPanelCreated = { [weak self] panel in
+            guard let self else { return }
+            panel.pinnedView.onRequestOCR = { [weak self, weak panel] in
+                guard let self, let panel else { return }
+                self.runOCROnPinnedPanel(panel)
+            }
+            panel.pinnedView.onRequestReannotate = { [weak self, weak panel] in
+                guard let self, let panel else { return }
+                self.beginPinReannotation(panel)
+            }
+            panel.pinnedView.onRequestToggleClickThrough = { [weak panel] in
+                guard let panel else { return }
+                panel.pinnedView.setClickThroughEnabled(!panel.pinnedView.isClickThroughEnabled)
+            }
         }
     }
 
@@ -212,6 +229,50 @@ public final class CaptureWorkflowCoordinator {
         }
     }
 
+    public func closeTopmostPin() {
+        if pinnedScreenshotManager.closeTopmost() {
+            showBanner(L10n.string("banner.closed_topmost_pin"))
+        }
+    }
+
+    public func toggleAllPinsVisibility() {
+        pinnedScreenshotManager.toggleAllVisibility()
+        let key = pinnedScreenshotManager.allPinsHidden ? "banner.pins_hidden" : "banner.pins_shown"
+        showBanner(L10n.string(key))
+    }
+
+    public func exportBeautified(image: CGImage, pngData: Data, settings: AppSettings) {
+        guard let beautified = BeautifyRenderService.renderPNG(from: image, settings: settings) else {
+            showBanner(L10n.string("banner.beautify_failed"))
+            return
+        }
+        pasteboard.writeImage(pngData: beautified, cgImage: image, playSound: true)
+        showBanner(L10n.string("banner.beautify_copied"))
+    }
+
+    public func runOCROnPinnedPanel(_ panel: PinnedScreenshotPanel) {
+        let image = panel.pinnedView.cgImage
+        let anchor = panel.frame
+        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main ?? NSScreen.screens.first!
+        showBanner(L10n.string("banner.ocr_recognizing"))
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await self.textRecognizer.recognizeText(in: image)
+                self.ocrResultController.show(result: result, nearScreenRect: anchor, on: screen)
+                self.showBanner(L10n.format("banner.ocr_completed", result.characterCount))
+            } catch {
+                self.showBanner(error.localizedDescription)
+            }
+        }
+    }
+
+    public func beginPinReannotation(_ panel: PinnedScreenshotPanel) {
+        showBanner(L10n.string("pin.status.reannotate"))
+        panel.makeKeyAndOrderFront(nil)
+        panel.pinnedView.window?.makeFirstResponder(panel.pinnedView)
+    }
+
     // MARK: - Region actions
 
     public func handleRegionCaptureAction(_ action: RegionCaptureAction) {
@@ -325,6 +386,12 @@ public final class CaptureWorkflowCoordinator {
             finishActiveRegionCapture(restoreFocusWhenDone: true)
             let key = info.savedURL != nil ? "banner.region_copied_and_saved" : "banner.region_copied"
             showBanner(L10n.format(key, info.pixelWidth, info.pixelHeight))
+            let codes = await BarcodeDetectionService.detectBarcodes(in: info.cgImage)
+            if let primary = BarcodePayloadParser.primaryPayload(from: codes) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(primary.payload, forType: .string)
+                showBanner(L10n.format("banner.barcode_detected", primary.payload))
+            }
         } catch {
             cancelActiveRegionCaptureAndRestoreFocus()
             showBanner(L10n.format("banner.region_capture_failed", error.localizedDescription))

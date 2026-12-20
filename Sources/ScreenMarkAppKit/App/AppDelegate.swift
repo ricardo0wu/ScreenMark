@@ -14,6 +14,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
            let iconImage = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = iconImage
         }
+        SparkleUpdater.configureIfAvailable()
         let appController = AppController()
         let menuBar = MenuBarController(controller: appController)
         self.controller = appController

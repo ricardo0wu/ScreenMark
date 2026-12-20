@@ -9,7 +9,8 @@ enum MosaicDrawMode: String, CaseIterable {
 @MainActor
 final class RegionToolbarModel: ObservableObject {
     static let regionTools: [DrawingTool] = [
-        .select, .rectangle, .circle, .line, .arrow, .freehand, .highlighter, .mosaic, .text, .eraser
+        .select, .rectangle, .circle, .line, .arrow, .freehand, .highlighter,
+        .mosaic, .gaussianBlur, .numberedBubble, .text, .eraser
     ]
 
     @Published var activeTool: DrawingTool? = nil

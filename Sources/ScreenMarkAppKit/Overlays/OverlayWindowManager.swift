@@ -170,12 +170,15 @@ public final class OverlayWindowManager {
                 isSpotlightActive: state.isSpotlightActive,
                 isZoomActive: state.isZoomActive,
                 ripples: ripples,
+                isLaserPointerActive: state.isLaserPointerActive,
+                laserTrail: state.laserTrail.visiblePoints(at: now),
+                keystrokeEntries: state.keystrokeVisualizer.visibleEntries(at: now),
                 screenOriginInGlobal: Point2D(screen.frame.origin),
                 now: now
             )
 
             let screenHasLocalRipples = settings.cursorClickAnimationEnabled
-                && (state.isCursorHighlightActive || state.isSpotlightActive)
+                && (state.isCursorHighlightActive || state.isSpotlightActive || state.isLaserPointerActive)
                 && ripples.contains { ripple in
                     !ripple.isExpired(at: now) && screen.frame.insetBy(dx: -120, dy: -120).contains(ripple.screenLocation.cgPoint)
                 }

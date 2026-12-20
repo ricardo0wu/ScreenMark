@@ -10,6 +10,8 @@
 "tool.rectangle" = "矩形";
 "tool.circle" = "圆形";
 "tool.mosaic" = "马赛克";
+"tool.gaussian_blur" = "高斯模糊";
+"tool.numbered_bubble" = "序号气泡";
 "tool.text" = "文字";
 "tool.eraser" = "橡皮擦";
 
@@ -182,6 +184,20 @@
 
 /* Pinned Screenshot */
 "pin.menu.copy" = "复制到剪贴板（⌘C）";
+"pin.menu.ocr" = "识别文字（OCR）";
+"pin.menu.reannotate" = "重新标注";
+"pin.menu.click_through" = "切换点击穿透";
+"pin.status.click_through_on" = "已启用 Pin 点击穿透";
+"pin.status.click_through_off" = "已关闭 Pin 点击穿透";
+"pin.status.reannotate" = "双击 Pin 可重新标注——在贴图上继续绘制";
+"banner.closed_topmost_pin" = "已关闭最上层 Pin";
+"banner.pins_hidden" = "已隐藏全部 Pin";
+"banner.pins_shown" = "已显示全部 Pin";
+"banner.beautify_copied" = "美化后的 PNG 已复制到剪贴板";
+"banner.beautify_failed" = "快速美化导出失败";
+"banner.barcode_detected" = "条码：%@ — 已复制到剪贴板";
+"banner.barcode_none" = "该区域内未识别到条码";
+"toolbar.whiteboard_page" = "第 %d / %d 页";
 "pin.menu.save_png" = "保存为 PNG 文件…（⌘S）";
 "pin.menu.reset_scale" = "还原 100% 原始尺寸（⌘0）";
 "pin.menu.opacity_100" = "不透明度：100%";

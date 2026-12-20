@@ -94,6 +94,8 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
     case rectangle
     case circle
     case mosaic
+    case gaussianBlur
+    case numberedBubble
     case text
     case eraser
 
@@ -109,6 +111,8 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .rectangle: return L10n.string("tool.rectangle")
         case .circle: return L10n.string("tool.circle")
         case .mosaic: return L10n.string("tool.mosaic")
+        case .gaussianBlur: return L10n.string("tool.gaussian_blur")
+        case .numberedBubble: return L10n.string("tool.numbered_bubble")
         case .text: return L10n.string("tool.text")
         case .eraser: return L10n.string("tool.eraser")
         }
@@ -124,6 +128,8 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .rectangle: return "R"
         case .circle: return "C"
         case .mosaic: return "M"
+        case .gaussianBlur: return "B"
+        case .numberedBubble: return "N"
         case .text: return "T"
         case .eraser: return "E"
         }
@@ -139,6 +145,8 @@ public enum DrawingTool: String, Codable, CaseIterable, Identifiable, Sendable {
         case .rectangle: return "rectangle"
         case .circle: return "circle"
         case .mosaic: return "squareshape.split.2x2"
+        case .gaussianBlur: return "camera.filters"
+        case .numberedBubble: return "1.circle"
         case .text: return "character.textbox"
         case .eraser: return "eraser"
         }
@@ -154,6 +162,8 @@ public enum AnnotationGeometry: Codable, Equatable, Hashable, Sendable {
     case circle(rect: Rect2D, filled: Bool)
     case mosaicStroke(points: [Point2D], pixelSize: Double)
     case mosaicRect(rect: Rect2D, pixelSize: Double)
+    case blurRect(rect: Rect2D, radius: Double)
+    case numberedBubble(origin: Point2D, number: Int)
     case text(origin: Point2D, content: String, fontSize: Double)
 
     public func translated(dx: Double, dy: Double) -> AnnotationGeometry {
@@ -192,6 +202,13 @@ public enum AnnotationGeometry: Codable, Equatable, Hashable, Sendable {
                 rect: Rect2D(x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height),
                 pixelSize: pixelSize
             )
+        case .blurRect(let rect, let radius):
+            return .blurRect(
+                rect: Rect2D(x: rect.x + dx, y: rect.y + dy, width: rect.width, height: rect.height),
+                radius: radius
+            )
+        case .numberedBubble(let origin, let number):
+            return .numberedBubble(origin: Point2D(x: origin.x + dx, y: origin.y + dy), number: number)
         case .text(let origin, let content, let fontSize):
             return .text(
                 origin: Point2D(x: origin.x + dx, y: origin.y + dy),

@@ -8,6 +8,9 @@ public struct CursorEffectsRenderInput: Sendable {
     public var isSpotlightActive: Bool
     public var isZoomActive: Bool
     public var ripples: [ClickRipple]
+    public var isLaserPointerActive: Bool
+    public var laserTrail: [LaserTrailPoint]
+    public var keystrokeEntries: [KeystrokeDisplayEntry]
     public var screenOriginInGlobal: Point2D
     public var now: TimeInterval
 
@@ -18,6 +21,9 @@ public struct CursorEffectsRenderInput: Sendable {
         isSpotlightActive: Bool,
         isZoomActive: Bool,
         ripples: [ClickRipple] = [],
+        isLaserPointerActive: Bool = false,
+        laserTrail: [LaserTrailPoint] = [],
+        keystrokeEntries: [KeystrokeDisplayEntry] = [],
         screenOriginInGlobal: Point2D = Point2D(x: 0, y: 0),
         now: TimeInterval = Date().timeIntervalSinceReferenceDate
     ) {
@@ -27,6 +33,9 @@ public struct CursorEffectsRenderInput: Sendable {
         self.isSpotlightActive = isSpotlightActive
         self.isZoomActive = isZoomActive
         self.ripples = ripples
+        self.isLaserPointerActive = isLaserPointerActive
+        self.laserTrail = laserTrail
+        self.keystrokeEntries = keystrokeEntries
         self.screenOriginInGlobal = screenOriginInGlobal
         self.now = now
     }
@@ -62,8 +71,13 @@ public enum CursorEffectsRenderer {
             )
         }
 
-        // 3. Click ripple animations
-        if settings.cursorClickAnimationEnabled && (input.isCursorHighlightActive || input.isSpotlightActive) {
+        // 3. Laser pointer fading trail
+        if input.isLaserPointerActive, !input.laserTrail.isEmpty {
+            renderLaserTrail(in: ctx, points: input.laserTrail, now: input.now)
+        }
+
+        // 4. Click ripple animations
+        if settings.cursorClickAnimationEnabled && (input.isCursorHighlightActive || input.isSpotlightActive || input.isLaserPointerActive) {
             for ripple in input.ripples {
                 let progress = ripple.progress(at: input.now)
                 guard progress < 1.0 else { continue }
@@ -76,7 +90,7 @@ public enum CursorEffectsRenderer {
             }
         }
 
-        // 4. Magnifier Zoom lens (top-most)
+        // 5. Magnifier Zoom lens
         if input.isZoomActive, let cursor = input.cursorPointInView {
             renderMagnifier(
                 in: ctx,
@@ -85,6 +99,80 @@ public enum CursorEffectsRenderer {
                 settings: settings
             )
         }
+
+        // 6. Keystroke visualizer HUD (bottom-center capsule)
+        if !input.keystrokeEntries.isEmpty {
+            renderKeystrokeHUD(in: ctx, bounds: bounds, entries: input.keystrokeEntries, now: input.now)
+        }
+
+        // 7. Laser dot (top-most presentation pointer)
+        if input.isLaserPointerActive, let cursor = input.cursorPointInView {
+            renderLaserDot(in: ctx, center: cursor)
+        }
+    }
+
+    private static func renderLaserTrail(in ctx: CGContext, points: [LaserTrailPoint], now: TimeInterval) {
+        guard points.count >= 2 else { return }
+        ctx.saveGState()
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        let maxAge = 0.85
+        for idx in 1..<points.count {
+            let a = points[idx - 1]
+            let b = points[idx]
+            let age = now - b.timestamp
+            let alpha = max(0, 1.0 - age / maxAge) * 0.92
+            guard alpha > 0.02 else { continue }
+            ctx.setStrokeColor(RGBAColor(hex: 0xFF3B30, alpha: alpha).cgColor)
+            ctx.setLineWidth(CGFloat(2.5 + alpha * 5.5))
+            ctx.move(to: a.location.cgPoint)
+            ctx.addLine(to: b.location.cgPoint)
+            ctx.strokePath()
+        }
+        ctx.restoreGState()
+    }
+
+    private static func renderLaserDot(in ctx: CGContext, center: Point2D) {
+        ctx.saveGState()
+        let r: CGFloat = 6.5
+        let dot = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+        ctx.setShadow(offset: .zero, blur: 8, color: RGBAColor(hex: 0xFF3B30, alpha: 0.75).cgColor)
+        ctx.setFillColor(RGBAColor(hex: 0xFF3B30, alpha: 0.95).cgColor)
+        ctx.fillEllipse(in: dot)
+        ctx.setStrokeColor(RGBAColor.presentifyWhite.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: dot.insetBy(dx: 0.5, dy: 0.5))
+        ctx.restoreGState()
+    }
+
+    private static func renderKeystrokeHUD(
+        in ctx: CGContext,
+        bounds: CGRect,
+        entries: [KeystrokeDisplayEntry],
+        now: TimeInterval
+    ) {
+        let labels = entries.map(\.label).joined(separator: "  ·  ")
+        guard !labels.isEmpty else { return }
+        let pillW = min(bounds.width - 40, max(180, CGFloat(labels.count) * 8.2 + 36))
+        let pillH: CGFloat = 34
+        let pillRect = CGRect(x: bounds.midX - pillW / 2, y: 28, width: pillW, height: pillH)
+        let path = CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil)
+        ctx.saveGState()
+        ctx.setFillColor(RGBAColor(red: 0.06, green: 0.08, blue: 0.12, alpha: 0.82).cgColor)
+        ctx.addPath(path)
+        ctx.fillPath()
+        ctx.setStrokeColor(RGBAColor(hex: 0x38B6FF, alpha: 0.45).cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(path)
+        ctx.strokePath()
+        AnnotationRenderer.renderText(
+            labels,
+            at: Point2D(x: Double(pillRect.midX - pillW * 0.42), y: Double(pillRect.minY) + 10),
+            fontSize: 13,
+            color: .presentifyWhite,
+            in: ctx
+        )
+        ctx.restoreGState()
     }
 
     private static func renderSpotlight(

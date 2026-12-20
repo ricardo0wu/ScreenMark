@@ -10,6 +10,8 @@
 "tool.rectangle" = "Rectangle";
 "tool.circle" = "Circle";
 "tool.mosaic" = "Mosaic";
+"tool.gaussian_blur" = "Gaussian Blur";
+"tool.numbered_bubble" = "Numbered Bubble";
 "tool.text" = "Text";
 "tool.eraser" = "Eraser";
 
@@ -182,6 +184,20 @@
 
 /* Pinned Screenshot */
 "pin.menu.copy" = "Copy to Clipboard (⌘C)";
+"pin.menu.ocr" = "Recognize Text (OCR)";
+"pin.menu.reannotate" = "Re-annotate";
+"pin.menu.click_through" = "Toggle Click-Through";
+"pin.status.click_through_on" = "Pin click-through enabled";
+"pin.status.click_through_off" = "Pin click-through disabled";
+"pin.status.reannotate" = "Double-click pin to re-annotate — draw on the pinned image";
+"banner.closed_topmost_pin" = "Closed the topmost pinned screenshot";
+"banner.pins_hidden" = "All pins hidden";
+"banner.pins_shown" = "All pins shown";
+"banner.beautify_copied" = "Beautified PNG copied to clipboard";
+"banner.beautify_failed" = "Quick Beautify export failed";
+"banner.barcode_detected" = "Barcode: %@ — copied to clipboard";
+"banner.barcode_none" = "No barcode found in this region";
+"toolbar.whiteboard_page" = "Page %d of %d";
 "pin.menu.save_png" = "Save as PNG… (⌘S)";
 "pin.menu.reset_scale" = "Reset to 100% Size (⌘0)";
 "pin.menu.opacity_100" = "Opacity: 100%";

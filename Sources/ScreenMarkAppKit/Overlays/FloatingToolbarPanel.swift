@@ -314,6 +314,29 @@ struct FloatingToolbarView: View {
                     controller.toggleWhiteboard()
                 }
 
+                if controller.state.isWhiteboardActive {
+                    let page = controller.state.whiteboardPages.currentIndex + 1
+                    let total = controller.state.whiteboardPages.pageCount
+                    Text(L10n.format("toolbar.whiteboard_page", page, total))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 6)
+                    ToolIconButton(
+                        hoverID: "wb-prev",
+                        systemName: "chevron.left",
+                        helpText: "Previous page",
+                        isSelected: false,
+                        tooltipState: tooltipState
+                    ) { controller.whiteboardPreviousPage() }
+                    ToolIconButton(
+                        hoverID: "wb-next",
+                        systemName: "chevron.right",
+                        helpText: "Next page",
+                        isSelected: false,
+                        tooltipState: tooltipState
+                    ) { controller.whiteboardNextPage() }
+                }
+
                 Divider().frame(height: 22)
 
                 // Right-side actions: Undo, Redo, Clear, Full Screenshot, Region Screenshot, Cheatsheet, Settings, Close
