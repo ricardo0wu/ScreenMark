@@ -169,7 +169,7 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
         isPaused = false
     }
 
-    func updateRegion(_ newRectInDisplayPoints: Rect2D) async throws {
+    func updateRegion(_ newRectInDisplayPoints: Rect2D, isFinal: Bool) async throws {
         updateRegionCount += 1
         lastUpdateRegion = newRectInDisplayPoints
     }
@@ -676,7 +676,13 @@ struct ScreenMarkAppTests {
         let rect = Rect2D(x: 120, y: 120, width: 200, height: 150)
         let border = RecordingBorderPanel(screen: screen, selectionRect: rect)
         #expect(border.ignoresMouseEvents == true)
-        let handle = RecordingDragHandlePanel(screen: screen, selectionRect: rect) { _ in }
+        let handle = RecordingDragHandlePanel(
+            screen: screen,
+            selectionRect: rect,
+            onMoved: { _ in },
+            onDragBegin: {},
+            onDragEnd: {}
+        )
         #expect(handle.ignoresMouseEvents == false)
         #expect(handle.hidesOnDeactivate == false)
         let crop = CGRect(
@@ -774,6 +780,113 @@ struct ScreenMarkAppTests {
         #expect(RecordingHUDLayout.isContained(fullHUD.controlFrame, in: visibleFrame))
     }
 
+    @Test("Recording HUD border drag: global screen anchor yields monotonic crop without oscillation")
+    func recordingHUDBorderDragMonotonic() {
+        let display = CGSize(width: 1920, height: 1080)
+        let startCrop = Rect2D(x: 200, y: 180, width: 320, height: 240)
+        let startMouse = NSPoint(x: 600, y: 500)
+        var crop = startCrop
+        var mouse = startMouse
+
+        func step(dx: CGFloat, dy: CGFloat) {
+            mouse = NSPoint(x: mouse.x + dx, y: mouse.y + dy)
+            crop = RecordingHUDDragTracking.cropRectDuringDrag(
+                dragStartMouseScreen: startMouse,
+                dragStartCropRect: startCrop,
+                currentMouseScreen: mouse,
+                displaySize: display
+            )
+        }
+
+        var lastX = crop.x
+        var lastY = crop.y
+        for i in 1 ... 12 {
+            step(dx: 8, dy: 6)
+            #expect(crop.width == startCrop.width)
+            #expect(crop.height == startCrop.height)
+            #expect(crop.x >= lastX - 0.01, "x oscillation at step \(i)")
+            #expect(crop.y >= lastY - 0.01, "y oscillation at step \(i)")
+            lastX = crop.x
+            lastY = crop.y
+        }
+        for _ in 1 ... 4 {
+            step(dx: -5, dy: -4)
+            #expect(crop.width == startCrop.width)
+            #expect(crop.height == startCrop.height)
+            #expect(crop.x <= lastX + 0.01)
+            #expect(crop.y <= lastY + 0.01)
+            lastX = crop.x
+            lastY = crop.y
+        }
+        let edgeMouse = NSPoint(x: startMouse.x + 5000, y: startMouse.y + 5000)
+        let clamped = RecordingHUDDragTracking.cropRectDuringDrag(
+            dragStartMouseScreen: startMouse,
+            dragStartCropRect: startCrop,
+            currentMouseScreen: edgeMouse,
+            displaySize: display
+        )
+        #expect(clamped.maxX <= Double(display.width) + 0.01)
+        #expect(clamped.maxY <= Double(display.height) + 0.01)
+        #expect(clamped.width == startCrop.width)
+        #expect(clamped.height == startCrop.height)
+    }
+
+    @Test("Recording HUD drag locks handle offset mid-drag; release layout stays disjoint")
+    func recordingHUDDragHandleOffsetLockAndReleaseLayout() {
+        let screenFrame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let visibleFrame = screenFrame.insetBy(dx: 0, dy: 60)
+        let handleSize = CGSize(width: RecordingBorderHitTest.dragHandleWidth, height: RecordingBorderHitTest.dragHandleHeight)
+        let controlSize = CGSize(width: 320, height: 52)
+        let w = 280.0
+        let h = 200.0
+        var selection = Rect2D(x: 400, y: 400, width: w, height: h)
+        let cropScreen = RecordingHUDDragTracking.cropRectScreen(selectionRect: selection, screenFrame: screenFrame)
+        let initialHandle = RecordingBorderHitTest.dragHandleFrame(
+            cropRectScreen: cropScreen,
+            screenVisibleFrame: visibleFrame,
+            screenFrame: screenFrame
+        )
+        let lockedOffset = CGPoint(
+            x: initialHandle.origin.x - cropScreen.origin.x,
+            y: initialHandle.origin.y - cropScreen.origin.y
+        )
+        for deltaY in stride(from: 0.0, through: 420.0, by: 35) {
+            selection = Rect2D(x: selection.x, y: 400 + deltaY, width: w, height: h)
+            let crop = RecordingHUDDragTracking.cropRectScreen(selectionRect: selection, screenFrame: screenFrame)
+            let handle = RecordingHUDDragTracking.dragHandleFrameWithLockedOffset(
+                cropRectScreen: crop,
+                lockedOffsetFromCropOrigin: lockedOffset,
+                handleSize: handleSize,
+                screenFrame: screenFrame
+            )
+            #expect(abs((handle.origin.y - crop.origin.y) - lockedOffset.y) < 0.01)
+            let resolvedFlip = RecordingBorderHitTest.dragHandleFrame(
+                cropRectScreen: crop,
+                screenVisibleFrame: visibleFrame,
+                screenFrame: screenFrame
+            )
+            if abs(resolvedFlip.origin.y - handle.origin.y) > 30 {
+                #expect(
+                    abs((handle.origin.y - crop.origin.y) - lockedOffset.y) < 0.01,
+                    "handle must not jump when crop crosses above/below flip threshold"
+                )
+            }
+        }
+
+        let finalCrop = RecordingHUDDragTracking.cropRectScreen(selectionRect: selection, screenFrame: screenFrame)
+        let released = RecordingHUDLayout.resolveFrames(
+            cropRectScreen: finalCrop,
+            dragHandleSize: handleSize,
+            controlSize: controlSize,
+            visibleFrame: visibleFrame
+        )
+        #expect(!released.dragHandleFrame.intersects(released.controlFrame))
+        #expect(
+            RecordingHUDLayout.minimumGap(between: released.dragHandleFrame, and: released.controlFrame)
+                >= RecordingHUDLayout.minElementGap
+        )
+    }
+
     @Test("RecordingHUDController windowNumbers includes border, drag handle, and control capsule")
     @MainActor
     func recordingHUDWindowNumbers() async throws {
@@ -786,7 +899,7 @@ struct ScreenMarkAppTests {
             onResume: {},
             onStop: {},
             onCancel: {},
-            onRegionChanged: { _ in }
+            onRegionChanged: { _, _ in }
         )
         try await Task.sleep(for: .milliseconds(80))
         let nums = hud.windowNumbers

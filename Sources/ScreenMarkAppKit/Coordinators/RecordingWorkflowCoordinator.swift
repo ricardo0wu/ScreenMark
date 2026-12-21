@@ -141,8 +141,8 @@ public final class RecordingWorkflowCoordinator {
             onResume: { [weak self] in Task { await self?.resumeRecording() } },
             onStop: { [weak self] in Task { await self?.stopAndSave() } },
             onCancel: { [weak self] in Task { await self?.cancelRecording() } },
-            onRegionChanged: { [weak self] newRect in
-                self?.handleRecordingRegionChanged(newRect)
+            onRegionChanged: { [weak self] newRect, isFinal in
+                self?.handleRecordingRegionChanged(newRect, isFinal: isFinal)
             }
         )
 
@@ -187,11 +187,11 @@ public final class RecordingWorkflowCoordinator {
         hudController.setPaused(false)
     }
 
-    func handleRecordingRegionChanged(_ newRect: Rect2D) {
+    func handleRecordingRegionChanged(_ newRect: Rect2D, isFinal: Bool = false) {
         activeRect = newRect
         Task { [weak self] in
             guard let self else { return }
-            try? await self.recordingService.updateRegion(newRect)
+            try? await self.recordingService.updateRegion(newRect, isFinal: isFinal)
         }
     }
 

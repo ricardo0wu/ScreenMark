@@ -73,7 +73,7 @@ public enum RecordingSelfCheck {
             deltaY: 40,
             displaySize: screen.frame.size
         )
-        try await service.updateRegion(selectionRect)
+        try await service.updateRegion(selectionRect, isFinal: true)
         try await Task.sleep(for: .seconds(0.8))
         let result = try await service.stop()
         return try await validate(outputURL: result.fileURL, result: result, regionUpdateApplied: true)

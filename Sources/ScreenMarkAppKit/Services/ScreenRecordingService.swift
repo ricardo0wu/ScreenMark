@@ -63,7 +63,7 @@ public protocol ScreenRecordingServicing: AnyObject {
     ) async throws
     func pause() async
     func resume() async
-    func updateRegion(_ newRectInDisplayPoints: Rect2D) async throws
+    func updateRegion(_ newRectInDisplayPoints: Rect2D, isFinal: Bool) async throws
     func stop() async throws -> RecordingResult
     func cancel() async
 }
@@ -114,6 +114,9 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
     private var activeSelectionRect: Rect2D?
     private var configUpdateInFlight = false
     private var pendingSelectionRect: Rect2D?
+    private var pendingRegionUpdateIsFinal = false
+    private var lastRegionStreamConfigUpdateUptime: TimeInterval = 0
+    private static let regionStreamConfigMinInterval: TimeInterval = 0.033
 
     func processStreamSample(_ buffer: CMSampleBuffer, type: SCStreamOutputType) {
         handleStreamSample(buffer, type: type)
@@ -380,7 +383,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         return newStream
     }
 
-    func updateRegion(selectionRect: Rect2D) async throws {
+    func updateRegion(selectionRect: Rect2D, isFinal: Bool = false) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             writerQueue.async { [weak self] in
                 guard let self else {
@@ -393,6 +396,9 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
                     return
                 }
                 self.pendingSelectionRect = selectionRect
+                if isFinal {
+                    self.pendingRegionUpdateIsFinal = true
+                }
                 let shouldStartDrain = !self.configUpdateInFlight
                 if shouldStartDrain {
                     self.configUpdateInFlight = true
@@ -407,23 +413,54 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
 
     private func runPendingRegionUpdateDrain() async {
         while true {
-            let work: (SCStream, ScreenRecordingTarget, RecordingAudioConfig, Rect2D)? = writerQueue.sync { [weak self] in
+            var rect: Rect2D?
+            var isFinal = false
+            writerQueue.sync { [weak self] in
+                guard let self else { return }
+                rect = self.pendingSelectionRect
+                self.pendingSelectionRect = nil
+                isFinal = self.pendingRegionUpdateIsFinal
+                self.pendingRegionUpdateIsFinal = false
+            }
+            guard var applyRect = rect else {
+                writerQueue.async { [weak self] in
+                    self?.configUpdateInFlight = false
+                }
+                return
+            }
+
+            if !isFinal, lastRegionStreamConfigUpdateUptime > 0 {
+                let elapsed = ProcessInfo.processInfo.systemUptime - lastRegionStreamConfigUpdateUptime
+                if elapsed < Self.regionStreamConfigMinInterval {
+                    let waitNs = UInt64((Self.regionStreamConfigMinInterval - elapsed) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: waitNs)
+                    writerQueue.sync { [weak self] in
+                        guard let self else { return }
+                        if let newer = self.pendingSelectionRect {
+                            applyRect = newer
+                            self.pendingSelectionRect = nil
+                            isFinal = isFinal || self.pendingRegionUpdateIsFinal
+                            self.pendingRegionUpdateIsFinal = false
+                        }
+                    }
+                }
+            }
+
+            let work: (SCStream, ScreenRecordingTarget, RecordingAudioConfig)? = writerQueue.sync { [weak self] in
                 guard let self, let stream = self.stream,
-                      let target = self.activeTarget, let audioConfig = self.activeAudioConfig,
-                      let rect = self.pendingSelectionRect else {
+                      let target = self.activeTarget, let audioConfig = self.activeAudioConfig else {
                     return nil
                 }
-                self.pendingSelectionRect = nil
-                return (stream, target, audioConfig, rect)
+                return (stream, target, audioConfig)
             }
-            guard let (stream, target, audioConfig, rect) = work else {
+            guard let (stream, target, audioConfig) = work else {
                 writerQueue.async { [weak self] in
                     self?.configUpdateInFlight = false
                 }
                 return
             }
             let layout = RecordingGeometry.layout(
-                selectionRect: rect,
+                selectionRect: applyRect,
                 displaySize: target.frameSize,
                 backingScaleFactor: Double(target.backingScaleFactor)
             )
@@ -434,12 +471,25 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
             let config = makeStreamConfiguration(layout: layout, audioConfig: audioConfig)
             do {
                 try await stream.updateConfiguration(config)
+                let appliedRect = applyRect
                 writerQueue.async { [weak self] in
-                    self?.activeSelectionRect = rect
+                    self?.activeSelectionRect = appliedRect
                 }
+                lastRegionStreamConfigUpdateUptime = ProcessInfo.processInfo.systemUptime
                 recordingLogger.info("SCStream updateConfiguration applied sourceRect")
             } catch {
                 recordingLogger.error("SCStream updateConfiguration failed: \(error.localizedDescription, privacy: .public)")
+                writerQueue.async { [weak self] in
+                    self?.configUpdateInFlight = false
+                }
+                return
+            }
+
+            let hasMore: Bool = writerQueue.sync { [weak self] in
+                guard let self else { return false }
+                return self.pendingSelectionRect != nil
+            }
+            if !hasMore {
                 writerQueue.async { [weak self] in
                     self?.configUpdateInFlight = false
                 }
@@ -657,6 +707,8 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         activeAudioConfig = nil
         activeSelectionRect = nil
         pendingSelectionRect = nil
+        pendingRegionUpdateIsFinal = false
+        lastRegionStreamConfigUpdateUptime = 0
         configUpdateInFlight = false
     }
 
@@ -967,9 +1019,9 @@ public final class ScreenRecordingService: ScreenRecordingServicing {
         processor?.setPaused(false)
     }
 
-    public func updateRegion(_ newRectInDisplayPoints: Rect2D) async throws {
+    public func updateRegion(_ newRectInDisplayPoints: Rect2D, isFinal: Bool = false) async throws {
         guard let processor, isRecording else { throw RecordingServiceError.notRecording }
-        try await processor.updateRegion(selectionRect: newRectInDisplayPoints)
+        try await processor.updateRegion(selectionRect: newRectInDisplayPoints, isFinal: isFinal)
     }
 
     public func stop() async throws -> RecordingResult {

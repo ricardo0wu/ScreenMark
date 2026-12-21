@@ -55,6 +55,59 @@ public enum RecordingBorderHitTest {
     }
 }
 
+// MARK: - Live HUD border drag (global screen anchor, integer origins)
+
+public enum RecordingHUDDragTracking {
+    public static func cropRectScreen(selectionRect: Rect2D, screenFrame: CGRect) -> CGRect {
+        CGRect(
+            x: screenFrame.origin.x + selectionRect.x,
+            y: screenFrame.origin.y + selectionRect.y,
+            width: selectionRect.width,
+            height: selectionRect.height
+        )
+    }
+
+    /// Computes crop rect from an immutable drag-start anchor and current global mouse position (no window-local feedback).
+    public static func cropRectDuringDrag(
+        dragStartMouseScreen: NSPoint,
+        dragStartCropRect: Rect2D,
+        currentMouseScreen: NSPoint,
+        displaySize: CGSize
+    ) -> Rect2D {
+        let dx = Double(currentMouseScreen.x - dragStartMouseScreen.x)
+        let dy = Double(currentMouseScreen.y - dragStartMouseScreen.y)
+        let moved = RecordingGeometry.clampedMovedRect(
+            original: dragStartCropRect,
+            deltaX: dx,
+            deltaY: dy,
+            displaySize: displaySize
+        )
+        return Rect2D(
+            x: moved.x.rounded(),
+            y: moved.y.rounded(),
+            width: moved.width,
+            height: moved.height
+        )
+    }
+
+    /// Keeps drag handle at the same offset from crop origin while the border moves (no above/below flip mid-drag).
+    public static func dragHandleFrameWithLockedOffset(
+        cropRectScreen: CGRect,
+        lockedOffsetFromCropOrigin: CGPoint,
+        handleSize: CGSize,
+        screenFrame: CGRect
+    ) -> CGRect {
+        var origin = CGPoint(
+            x: cropRectScreen.origin.x + lockedOffsetFromCropOrigin.x,
+            y: cropRectScreen.origin.y + lockedOffsetFromCropOrigin.y
+        )
+        let minX = screenFrame.minX
+        let maxX = screenFrame.maxX - handleSize.width
+        origin.x = min(max(origin.x, minX), maxX)
+        return CGRect(origin: origin, size: handleSize)
+    }
+}
+
 // MARK: - Joint HUD layout (drag handle + control capsule, never overlap)
 
 public enum RecordingHUDLayout {

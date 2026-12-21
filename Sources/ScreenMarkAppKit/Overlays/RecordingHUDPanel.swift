@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import QuartzCore
 import ScreenMarkCore
 import SwiftUI
 
@@ -17,8 +18,10 @@ public final class RecordingHUDController {
     private var onResume: (() -> Void)?
     private var onStop: (() -> Void)?
     private var onCancel: (() -> Void)?
-    private var onRegionChanged: ((Rect2D) -> Void)?
+    private var onRegionChanged: ((Rect2D, Bool) -> Void)?
     private var didUserMoveControlPanel = false
+    private var isDraggingBorder = false
+    private var dragLockedHandleOffset: CGPoint?
 
     public init() {}
 
@@ -48,10 +51,12 @@ public final class RecordingHUDController {
         onResume: @escaping () -> Void,
         onStop: @escaping () -> Void,
         onCancel: @escaping () -> Void,
-        onRegionChanged: @escaping (Rect2D) -> Void
+        onRegionChanged: @escaping (Rect2D, Bool) -> Void
     ) {
         hide()
         didUserMoveControlPanel = false
+        isDraggingBorder = false
+        dragLockedHandleOffset = nil
         self.onPause = onPause
         self.onResume = onResume
         self.onStop = onStop
@@ -66,9 +71,19 @@ public final class RecordingHUDController {
         border.orderFrontRegardless()
         borderPanels = [border]
 
-        let handle = RecordingDragHandlePanel(screen: screen, selectionRect: selectionRect) { [weak self] newRect in
-            self?.applySelectionRect(newRect)
-        }
+        let handle = RecordingDragHandlePanel(
+            screen: screen,
+            selectionRect: selectionRect,
+            onMoved: { [weak self] newRect in
+                self?.applySelectionRect(newRect)
+            },
+            onDragBegin: { [weak self] in
+                self?.beginBorderDrag()
+            },
+            onDragEnd: { [weak self] in
+                self?.endBorderDrag()
+            }
+        )
         handle.orderFrontRegardless()
         dragHandlePanels = [handle]
 
@@ -98,15 +113,58 @@ public final class RecordingHUDController {
         }
     }
 
+    private func beginBorderDrag() {
+        guard let screen = activeScreen, let rect = activeSelectionRect,
+              let handlePanel = dragHandlePanels.first else { return }
+        isDraggingBorder = true
+        let crop = RecordingHUDDragTracking.cropRectScreen(selectionRect: rect, screenFrame: screen.frame)
+        let handleOrigin = handlePanel.frame.origin
+        dragLockedHandleOffset = CGPoint(
+            x: handleOrigin.x - crop.origin.x,
+            y: handleOrigin.y - crop.origin.y
+        )
+    }
+
+    private func endBorderDrag() {
+        isDraggingBorder = false
+        dragLockedHandleOffset = nil
+        guard let screen = activeScreen, let rect = activeSelectionRect else { return }
+        for panel in dragHandlePanels {
+            panel.syncSelectionRect(rect)
+        }
+        applyUnifiedLayout(screen: screen, selectionRect: rect, syncControl: !didUserMoveControlPanel)
+        onRegionChanged?(rect, true)
+    }
+
     private func applySelectionRect(_ rect: Rect2D) {
         activeSelectionRect = rect
-        if let screen = activeScreen {
-            for panel in borderPanels {
-                panel.updateSelectionRect(rect)
+        guard let screen = activeScreen else { return }
+        for panel in borderPanels {
+            panel.updateSelectionRect(rect)
+        }
+        if isDraggingBorder, let offset = dragLockedHandleOffset {
+            let crop = RecordingHUDDragTracking.cropRectScreen(selectionRect: rect, screenFrame: screen.frame)
+            let handleSize = CGSize(
+                width: RecordingBorderHitTest.dragHandleWidth,
+                height: RecordingBorderHitTest.dragHandleHeight
+            )
+            let handleFrame = RecordingHUDDragTracking.dragHandleFrameWithLockedOffset(
+                cropRectScreen: crop,
+                lockedOffsetFromCropOrigin: offset,
+                handleSize: handleSize,
+                screenFrame: screen.frame
+            )
+            for panel in dragHandlePanels {
+                panel.syncSelectionRect(rect)
+                panel.setGlobalFrameOrigin(handleFrame.origin)
+            }
+        } else {
+            for panel in dragHandlePanels {
+                panel.updateSelectionRect(rect, on: screen)
             }
             applyUnifiedLayout(screen: screen, selectionRect: rect, syncControl: !didUserMoveControlPanel)
         }
-        onRegionChanged?(rect)
+        onRegionChanged?(rect, false)
     }
 
     private func applyUnifiedLayout(screen: NSScreen, selectionRect: Rect2D, syncControl: Bool = true) {
@@ -128,7 +186,7 @@ public final class RecordingHUDController {
             visibleFrame: screen.visibleFrame
         )
         for panel in dragHandlePanels {
-            panel.setGlobalFrame(resolved.dragHandleFrame)
+            panel.setGlobalFrame(resolved.dragHandleFrame, disableAnimation: true)
         }
         if syncControl {
             controlPanel?.setLayoutFrame(resolved.controlFrame)
@@ -158,6 +216,8 @@ public final class RecordingHUDController {
         activeScreen = nil
         activeSelectionRect = nil
         didUserMoveControlPanel = false
+        isDraggingBorder = false
+        dragLockedHandleOffset = nil
         onPause = nil
         onResume = nil
         onStop = nil
@@ -237,10 +297,21 @@ final class RecordingDragHandlePanel: NSPanel {
     private let onMoved: (Rect2D) -> Void
     private let dragView: RecordingDragHandleView
 
-    init(screen: NSScreen, selectionRect: Rect2D, onMoved: @escaping (Rect2D) -> Void) {
+    private let onDragBegin: () -> Void
+    private let onDragEnd: () -> Void
+
+    init(
+        screen: NSScreen,
+        selectionRect: Rect2D,
+        onMoved: @escaping (Rect2D) -> Void,
+        onDragBegin: @escaping () -> Void,
+        onDragEnd: @escaping () -> Void
+    ) {
         self.targetScreen = screen
         self.selectionRect = selectionRect
         self.onMoved = onMoved
+        self.onDragBegin = onDragBegin
+        self.onDragEnd = onDragEnd
         self.dragView = RecordingDragHandleView()
         let handleFrame = RecordingBorderHitTest.dragHandleFrame(selectionRect: selectionRect, on: screen)
         super.init(
@@ -261,17 +332,17 @@ final class RecordingDragHandlePanel: NSPanel {
         isReleasedWhenClosed = false
         dragView.frame = NSRect(origin: .zero, size: handleFrame.size)
         dragView.autoresizingMask = [.width, .height]
-        dragView.onDragSession = { [weak self] deltaX, deltaY, originRect in
-            guard let self else { return originRect }
-            return RecordingGeometry.clampedMovedRect(
-                original: originRect,
-                deltaX: deltaX,
-                deltaY: deltaY,
-                displaySize: self.targetScreen.frame.size
-            )
+        dragView.displaySizeProvider = { [weak self] in
+            self?.targetScreen.frame.size ?? screen.frame.size
         }
         dragView.onMoved = { [weak self] newRect in
             self?.commitMove(newRect)
+        }
+        dragView.onDragBegin = { [weak self] in
+            self?.onDragBegin()
+        }
+        dragView.onDragEnd = { [weak self] in
+            self?.onDragEnd()
         }
         dragView.selectionRectProvider = { [weak self] in self?.selectionRect ?? selectionRect }
         contentView = dragView
@@ -282,14 +353,32 @@ final class RecordingDragHandlePanel: NSPanel {
         onMoved(rect)
     }
 
+    func syncSelectionRect(_ rect: Rect2D) {
+        selectionRect = rect
+    }
+
     func updateSelectionRect(_ rect: Rect2D, on screen: NSScreen) {
         selectionRect = rect
         let frame = RecordingBorderHitTest.dragHandleFrame(selectionRect: rect, on: screen)
-        setGlobalFrame(frame)
+        setGlobalFrame(frame, disableAnimation: true)
     }
 
-    func setGlobalFrame(_ frame: CGRect) {
-        setFrame(frame, display: true)
+    func setGlobalFrameOrigin(_ origin: CGPoint) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        setFrameOrigin(origin)
+        CATransaction.commit()
+    }
+
+    func setGlobalFrame(_ frame: CGRect, disableAnimation: Bool) {
+        if disableAnimation {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            setFrame(frame, display: false)
+            CATransaction.commit()
+        } else {
+            setFrame(frame, display: true)
+        }
         dragView.needsDisplay = true
     }
 }
@@ -297,10 +386,12 @@ final class RecordingDragHandlePanel: NSPanel {
 @MainActor
 final class RecordingDragHandleView: NSView {
     var selectionRectProvider: (() -> Rect2D)?
-    var onDragSession: ((Double, Double, Rect2D) -> Rect2D)?
+    var displaySizeProvider: (() -> CGSize)?
     var onMoved: ((Rect2D) -> Void)?
-    private var dragOrigin: NSPoint?
-    private var rectAtDragStart: Rect2D?
+    var onDragBegin: (() -> Void)?
+    var onDragEnd: (() -> Void)?
+    private var dragStartMouseScreen: NSPoint?
+    private var dragStartCropRect: Rect2D?
 
     override var isFlipped: Bool { true }
 
@@ -310,24 +401,32 @@ final class RecordingDragHandleView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragOrigin = convert(event.locationInWindow, from: nil)
-        rectAtDragStart = selectionRectProvider?()
+        dragStartMouseScreen = NSEvent.mouseLocation
+        dragStartCropRect = selectionRectProvider?()
+        onDragBegin?()
         NSCursor.closedHand.push()
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = dragOrigin, let originRect = rectAtDragStart else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let deltaX = Double(point.x - start.x)
-        let deltaY = Double(-(point.y - start.y))
-        let moved = onDragSession?(deltaX, deltaY, originRect) ?? originRect
-        guard moved != originRect else { return }
-        onMoved?(moved)
+        guard let startMouse = dragStartMouseScreen,
+              let originRect = dragStartCropRect,
+              let displaySize = displaySizeProvider?() else { return }
+        let currentMouse = NSEvent.mouseLocation
+        let newRect = RecordingHUDDragTracking.cropRectDuringDrag(
+            dragStartMouseScreen: startMouse,
+            dragStartCropRect: originRect,
+            currentMouseScreen: currentMouse,
+            displaySize: displaySize
+        )
+        let currentRect = selectionRectProvider?() ?? originRect
+        guard newRect != currentRect else { return }
+        onMoved?(newRect)
     }
 
     override func mouseUp(with event: NSEvent) {
-        dragOrigin = nil
-        rectAtDragStart = nil
+        onDragEnd?()
+        dragStartMouseScreen = nil
+        dragStartCropRect = nil
         NSCursor.pop()
     }
 
