@@ -81,6 +81,38 @@ struct ClotheslineStoreTests {
         #expect(trasher.trashedURLs.first == item.fileURL)
     }
 
+    @Test("addVideoItem moves mp4 into staging and restores on reload")
+    func addVideoItem() throws {
+        let (store, dir, _) = makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineSource-\(UUID().uuidString).mp4")
+        try Data([0x00, 0x00, 0x00, 0x1C]).write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let item = try store.addVideoItem(from: source, pixelWidth: 640, pixelHeight: 480, durationSeconds: 12.4)
+        #expect(item.mediaKind == .video)
+        #expect(item.fileURL.pathExtension.lowercased() == "mp4")
+        #expect(!FileManager.default.fileExists(atPath: source.path))
+        #expect(FileManager.default.fileExists(atPath: item.fileURL.path))
+        let fresh = ClotheslineStore(stagingDirectory: dir)
+        fresh.loadExistingItems()
+        #expect(fresh.items.count == 1)
+        #expect(fresh.items[0].mediaKind == .video)
+    }
+
+    @Test("collectAll trashes png and mp4 together")
+    func collectAllMixedMedia() throws {
+        let (store, dir, trasher) = makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        _ = try store.addItem(pngData: tinyPNG(), pixelWidth: 8, pixelHeight: 8)
+        let source = dir.appendingPathComponent("clip.mp4")
+        try Data([0x00]).write(to: source)
+        _ = try store.addVideoItem(from: source, pixelWidth: 10, pixelHeight: 10, durationSeconds: 1)
+        let count = try store.collectAll()
+        #expect(count == 2)
+        #expect(trasher.trashedCount == 2)
+    }
+
     @Test("collectAll trashes every hung file")
     func collectAllTrash() throws {
         let (store, dir, trasher) = makeStore()

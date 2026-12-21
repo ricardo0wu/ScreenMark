@@ -1,5 +1,7 @@
 import AppKit
+import AVFoundation
 import CoreGraphics
+import CoreVideo
 import Foundation
 import ScreenMarkCore
 import SwiftUI
@@ -363,6 +365,34 @@ public final class ClotheslineManager {
     updatePanelVisibility()
   }
 
+  @discardableResult
+  public func hangRecordingVideo(_ result: RecordingResult, on screen: NSScreen? = nil) -> URL? {
+    isManuallyHidden = false
+    if let screen {
+      anchor(to: screen)
+    }
+    do {
+      let item = try store.addVideoItem(
+        from: result.fileURL,
+        pixelWidth: result.pixelWidth,
+        pixelHeight: result.pixelHeight,
+        durationSeconds: result.duration
+      )
+      viewModel.showsEmptyLine = false
+      syncItemsToViewModel()
+      setCollapsed(false)
+      viewModel.isCollapsed = false
+      let layoutScreen = screen ?? targetScreen()
+      panel?.relayout(for: layoutScreen)
+      panel?.orderFrontRegardless()
+      showBanner(L10n.format("banner.clothesline_hung_video", result.pixelWidth, result.pixelHeight))
+      return item.fileURL
+    } catch {
+      showBanner(L10n.format("banner.clothesline_hang_failed", error.localizedDescription))
+      return nil
+    }
+  }
+
   public func hang(
     pngData: Data,
     pixelWidth: Int,
@@ -497,9 +527,17 @@ public final class ClotheslineManager {
   }
 
   private func copyItem(_ item: ClotheslineItem) {
+    guard FileManager.default.fileExists(atPath: item.fileURL.path) else { return }
+    if item.mediaKind == .video {
+      _ = pasteboard.writeFileURLs([item.fileURL])
+      showBanner(L10n.string("banner.clothesline_copied"))
+      return
+    }
     guard let data = try? Data(contentsOf: item.fileURL),
           let source = CGImageSourceCreateWithData(data as CFData, nil),
           let cg = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+      _ = pasteboard.writeFileURLs([item.fileURL])
+      showBanner(L10n.string("banner.clothesline_copied"))
       return
     }
     pasteboard.writeImage(pngData: data, cgImage: cg, playSound: false)
@@ -600,7 +638,15 @@ final class ClotheslineHoverPreviewPanel: NSPanel {
   private var hostingView: NSHostingView<ClotheslineHoverPreviewView>!
 
   init() {
-    let hosting = NSHostingView(rootView: ClotheslineHoverPreviewView(image: nil, pixelWidth: 0, pixelHeight: 0))
+    let placeholder = ClotheslineItem(
+      id: UUID(),
+      fileURL: URL(fileURLWithPath: "/"),
+      createdAt: Date(),
+      pixelWidth: 0,
+      pixelHeight: 0,
+      displayName: ""
+    )
+    let hosting = NSHostingView(rootView: ClotheslineHoverPreviewView(item: placeholder, image: nil))
     hosting.autoresizingMask = [.width, .height]
     self.hostingView = hosting
     super.init(
@@ -623,11 +669,15 @@ final class ClotheslineHoverPreviewPanel: NSPanel {
   }
 
   func present(item: ClotheslineItem, frame: NSRect) {
-    let image = NSImage(contentsOf: item.fileURL)
+    let image: NSImage?
+    if item.mediaKind == .video {
+      image = ClotheslineVideoThumbnailCache.shared.thumbnail(for: item.fileURL)
+    } else {
+      image = NSImage(contentsOf: item.fileURL)
+    }
     hostingView.rootView = ClotheslineHoverPreviewView(
-      image: image,
-      pixelWidth: item.pixelWidth,
-      pixelHeight: item.pixelHeight
+      item: item,
+      image: image
     )
     hostingView.frame = NSRect(origin: .zero, size: frame.size)
     setFrame(frame, display: true)
@@ -636,9 +686,8 @@ final class ClotheslineHoverPreviewPanel: NSPanel {
 }
 
 private struct ClotheslineHoverPreviewView: View {
+  let item: ClotheslineItem
   let image: NSImage?
-  let pixelWidth: Int
-  let pixelHeight: Int
 
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
@@ -663,7 +712,7 @@ private struct ClotheslineHoverPreviewView: View {
           .strokeBorder(Color.white.opacity(0.55), lineWidth: 1)
       )
 
-      Text("\(pixelWidth) × \(pixelHeight)")
+      Text(previewBadge)
         .font(.system(size: 9, weight: .semibold, design: .monospaced))
         .foregroundStyle(.white.opacity(0.92))
         .padding(.horizontal, 6)
@@ -671,6 +720,67 @@ private struct ClotheslineHoverPreviewView: View {
         .background(Capsule().fill(Color.black.opacity(0.55)))
         .padding(10)
     }
+  }
+
+  private var previewBadge: String {
+    if item.mediaKind == .video {
+      let duration = ClotheslineDurationFormatting.label(for: item.durationSeconds)
+      return "MP4 · \(duration) · \(item.pixelWidth)×\(item.pixelHeight)"
+    }
+    return "\(item.pixelWidth) × \(item.pixelHeight)"
+  }
+}
+
+enum ClotheslineVideoThumbnailGenerator {
+  static func firstFrameCGImage(at url: URL, maxSize: CGSize) -> CGImage? {
+    let asset = AVURLAsset(url: url)
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = maxSize
+    return try? generator.copyCGImage(at: .zero, actualTime: nil)
+  }
+
+  static func firstFrameImage(at url: URL, maxSize: CGSize) -> NSImage? {
+    guard let cg = firstFrameCGImage(at: url, maxSize: maxSize) else { return nil }
+    return NSImage(cgImage: cg, size: .zero)
+  }
+}
+
+@MainActor
+final class ClotheslineVideoThumbnailCache {
+  static let shared = ClotheslineVideoThumbnailCache()
+  private var cache: [String: NSImage] = [:]
+
+  func thumbnail(for url: URL) -> NSImage? {
+    if let cached = cache[url.path] { return cached }
+    Task(priority: .utility) { [url] in
+      let cg = await Task.detached(priority: .utility) {
+        ClotheslineVideoThumbnailGenerator.firstFrameCGImage(at: url, maxSize: CGSize(width: 840, height: 640))
+      }.value
+      guard let cg else { return }
+      cache[url.path] = NSImage(cgImage: cg, size: .zero)
+    }
+    return nil
+  }
+
+  func thumbnailSync(for url: URL) -> NSImage? {
+    if let cached = cache[url.path] { return cached }
+    guard let image = ClotheslineVideoThumbnailGenerator.firstFrameImage(
+      at: url,
+      maxSize: CGSize(width: 420, height: 320)
+    ) else { return nil }
+    cache[url.path] = image
+    return image
+  }
+}
+
+enum ClotheslineDurationFormatting {
+  static func label(for seconds: Double?) -> String {
+    guard let seconds, seconds.isFinite, seconds > 0 else { return "0:00" }
+    let total = Int(seconds.rounded(.down))
+    let m = total / 60
+    let s = total % 60
+    return String(format: "%d:%02d", m, s)
   }
 }
 
@@ -1249,6 +1359,8 @@ private struct ClotheslineCardView: View {
       }
     }
     .onHover { isHovered = $0 }
+    .onTapGesture(count: 2) { viewModel.onOpenInPreview?(item) }
+    .onTapGesture(count: 1) { viewModel.onCopy?(item) }
     .contextMenu {
       Button(L10n.string("clothesline.menu.copy")) { viewModel.onCopy?(item) }
       Button(L10n.string("clothesline.menu.preview")) { viewModel.onOpenInPreview?(item) }
@@ -1281,9 +1393,32 @@ private struct ClotheslineCardView: View {
   private var polaroidCard: some View {
     ZStack(alignment: .top) {
       VStack(spacing: 0) {
-        ClotheslineDragHost(item: item, onDragBegan: { viewModel.onCardDragBegan?() })
-          .frame(width: 76, height: 58)
-          .clipped()
+        ZStack {
+          ClotheslineDragHost(item: item, onDragBegan: { viewModel.onCardDragBegan?() })
+            .frame(width: 76, height: 58)
+            .clipped()
+          if item.mediaKind == .video {
+            Image(systemName: "play.fill")
+              .font(.system(size: 14, weight: .bold))
+              .foregroundStyle(.white.opacity(0.88))
+              .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+            VStack {
+              Spacer()
+              HStack {
+                Spacer()
+                Text(ClotheslineDurationFormatting.label(for: item.durationSeconds))
+                  .font(.system(size: 8, weight: .bold, design: .rounded))
+                  .foregroundStyle(.white)
+                  .padding(.horizontal, 4)
+                  .padding(.vertical, 2)
+                  .background(Capsule().fill(Color.black.opacity(0.62)))
+                  .padding(4)
+              }
+            }
+            .frame(width: 76, height: 58)
+            .allowsHitTesting(false)
+          }
+        }
         Spacer(minLength: 0)
           .frame(height: 12)
       }
@@ -1335,17 +1470,8 @@ private struct ClotheslineCardView: View {
 
 enum ClotheslinePreviewSnapshot {
   @MainActor
-  static func renderCombinedPreview(to url: URL, sampleItemURLs: [URL]) throws {
-    let items: [ClotheslineItem] = sampleItemURLs.enumerated().map { index, fileURL in
-      ClotheslineItem(
-        id: UUID(),
-        fileURL: fileURL,
-        createdAt: Date(),
-        pixelWidth: 120,
-        pixelHeight: 90,
-        displayName: "sample-\(index).png"
-      )
-    }
+  static func renderCombinedPreview(to url: URL, sampleItems: [ClotheslineItem]) throws {
+    let items = sampleItems
     let viewModel = ClotheslineViewModel()
     viewModel.items = items
     viewModel.isCollapsed = false
@@ -1400,6 +1526,66 @@ enum ClotheslinePreviewSnapshot {
     }
     return urls
   }
+
+  static func writeSampleMP4(durationSeconds: Double, to directory: URL) throws -> URL {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appendingPathComponent("sample-video.mp4")
+    let width = 120
+    let height = 90
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+    let settings: [String: Any] = [
+      AVVideoCodecKey: AVVideoCodecType.h264,
+      AVVideoWidthKey: width,
+      AVVideoHeightKey: height
+    ]
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+    input.expectsMediaDataInRealTime = true
+    guard writer.canAdd(input) else { throw NSError(domain: "ClotheslinePreview", code: 1) }
+    writer.add(input)
+    let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+      assetWriterInput: input,
+      sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: width,
+        kCVPixelBufferHeightKey as String: height
+      ]
+    )
+    guard writer.startWriting() else { throw writer.error ?? NSError(domain: "ClotheslinePreview", code: 2) }
+    writer.startSession(atSourceTime: .zero)
+    var pixelBuffer: CVPixelBuffer?
+    guard CVPixelBufferCreate(
+      kCFAllocatorDefault,
+      width,
+      height,
+      kCVPixelFormatType_32BGRA,
+      nil,
+      &pixelBuffer
+    ) == kCVReturnSuccess, let pixelBuffer else {
+      throw NSError(domain: "ClotheslinePreview", code: 3)
+    }
+    let frameCount = max(6, min(30, Int(durationSeconds * 12)))
+    for frameIndex in 0..<frameCount {
+      var spins = 0
+      while !input.isReadyForMoreMediaData, spins < 400 {
+        spins += 1
+        RunLoop.current.run(until: Date().addingTimeInterval(0.002))
+      }
+      guard input.isReadyForMoreMediaData else { break }
+      let pts = CMTime(seconds: Double(frameIndex) / 12.0, preferredTimescale: 600)
+      _ = adaptor.append(pixelBuffer, withPresentationTime: pts)
+    }
+    input.markAsFinished()
+    var finished = false
+    writer.finishWriting { finished = true }
+    let deadline = Date().addingTimeInterval(8)
+    while !finished, Date() < deadline {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+    }
+    guard writer.status == .completed else {
+      throw writer.error ?? NSError(domain: "ClotheslinePreview", code: 4)
+    }
+    return url
+  }
 }
 
 // MARK: - Native file drag host
@@ -1447,7 +1633,12 @@ final class ClotheslineDragSourceView: NSView {
     fileURL = item.fileURL
     if cachedFilePath != item.fileURL.path {
       cachedFilePath = item.fileURL.path
-      previewImage = NSImage(contentsOf: item.fileURL)
+      if item.mediaKind == .video {
+        previewImage = ClotheslineVideoThumbnailCache.shared.thumbnailSync(for: item.fileURL)
+          ?? NSImage(systemSymbolName: "film", accessibilityDescription: nil)
+      } else {
+        previewImage = NSImage(contentsOf: item.fileURL)
+      }
     }
   }
 

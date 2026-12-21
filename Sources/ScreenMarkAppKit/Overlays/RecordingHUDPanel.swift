@@ -10,10 +10,13 @@ public final class RecordingHUDController {
     private var timerTask: Task<Void, Never>?
     private var clock = RecordingSessionClock()
     private var isPaused = false
+    private var activeScreen: NSScreen?
+    private var activeSelectionRect: Rect2D?
     private var onPause: (() -> Void)?
     private var onResume: (() -> Void)?
     private var onStop: (() -> Void)?
     private var onCancel: (() -> Void)?
+    private var onRegionChanged: ((Rect2D) -> Void)?
 
     public init() {}
 
@@ -31,17 +34,23 @@ public final class RecordingHUDController {
         onPause: @escaping () -> Void,
         onResume: @escaping () -> Void,
         onStop: @escaping () -> Void,
-        onCancel: @escaping () -> Void
+        onCancel: @escaping () -> Void,
+        onRegionChanged: @escaping (Rect2D) -> Void
     ) {
         hide()
         self.onPause = onPause
         self.onResume = onResume
         self.onStop = onStop
         self.onCancel = onCancel
+        self.onRegionChanged = onRegionChanged
+        activeScreen = screen
+        activeSelectionRect = selectionRect
         clock.start(at: ProcessInfo.processInfo.systemUptime)
         isPaused = false
 
-        let panel = RecordingBorderPanel(screen: screen, selectionRect: selectionRect)
+        let panel = RecordingBorderPanel(screen: screen, selectionRect: selectionRect) { [weak self] newRect in
+            self?.applySelectionRect(newRect)
+        }
         panel.orderFrontRegardless()
         borderPanels = [panel]
 
@@ -68,6 +77,14 @@ public final class RecordingHUDController {
         }
     }
 
+    private func applySelectionRect(_ rect: Rect2D) {
+        activeSelectionRect = rect
+        if let screen = activeScreen {
+            controlPanel?.positionNear(rect: rect, on: screen)
+        }
+        onRegionChanged?(rect)
+    }
+
     public func setPaused(_ paused: Bool) {
         isPaused = paused
         let now = ProcessInfo.processInfo.systemUptime
@@ -86,19 +103,26 @@ public final class RecordingHUDController {
         borderPanels.removeAll()
         controlPanel?.orderOut(nil)
         controlPanel = nil
+        activeScreen = nil
+        activeSelectionRect = nil
         onPause = nil
         onResume = nil
         onStop = nil
         onCancel = nil
+        onRegionChanged = nil
     }
 }
 
 @MainActor
 private final class RecordingBorderPanel: NSPanel {
-    private let selectionRect: Rect2D
+    private let borderView: RecordingBorderView
 
-    init(screen: NSScreen, selectionRect: Rect2D) {
-        self.selectionRect = selectionRect
+    init(screen: NSScreen, selectionRect: Rect2D, onMoved: @escaping (Rect2D) -> Void) {
+        self.borderView = RecordingBorderView(
+            screen: screen,
+            selectionRect: selectionRect,
+            onMoved: onMoved
+        )
         super.init(
             contentRect: screen.frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -109,29 +133,110 @@ private final class RecordingBorderPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
-        ignoresMouseEvents = true
+        ignoresMouseEvents = false
         hasShadow = false
+        hidesOnDeactivate = false
         isReleasedWhenClosed = false
-        contentView = RecordingBorderView(selectionRect: selectionRect)
+        contentView = borderView
     }
 }
 
 @MainActor
-private final class RecordingBorderView: NSView {
-    private let selectionRect: Rect2D
-    init(selectionRect: Rect2D) {
+final class RecordingBorderView: NSView {
+    private let screen: NSScreen
+    private var selectionRect: Rect2D
+    private let onMoved: (Rect2D) -> Void
+    private var dragOrigin: NSPoint?
+    private var rectAtDragStart: Rect2D?
+
+    init(screen: NSScreen, selectionRect: Rect2D, onMoved: @escaping (Rect2D) -> Void) {
+        self.screen = screen
         self.selectionRect = selectionRect
-        super.init(frame: .zero)
+        self.onMoved = onMoved
+        super.init(frame: screen.frame)
     }
+
     required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = RecordingBorderHitTest.hitTest(point: point, selectionRect: selectionRect) else {
+            return nil
+        }
+        return hit ? self : nil
+    }
+
+    override func resetCursorRects() {
+        discardCursorRects()
+        let inner = selectionRectCGRect
+        let outer = inner.insetBy(dx: -RecordingBorderHitTest.glowOutset, dy: -RecordingBorderHitTest.glowOutset)
+        addCursorRect(outer, cursor: .openHand)
+        addCursorRect(RecordingBorderHitTest.handleRect(for: inner), cursor: .openHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard RecordingBorderHitTest.hitTest(point: point, selectionRect: selectionRect) == true else { return }
+        dragOrigin = point
+        rectAtDragStart = selectionRect
+        NSCursor.closedHand.push()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragOrigin, let originRect = rectAtDragStart else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let deltaX = Double(point.x - start.x)
+        let deltaY = Double(point.y - start.y)
+        let moved = RecordingGeometry.clampedMovedRect(
+            original: originRect,
+            deltaX: deltaX,
+            deltaY: deltaY,
+            displaySize: screen.frame.size
+        )
+        guard moved != selectionRect else { return }
+        selectionRect = moved
+        needsDisplay = true
+        resetCursorRects()
+        onMoved(moved)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragOrigin = nil
+        rectAtDragStart = nil
+        NSCursor.pop()
+    }
+
+    private var selectionRectCGRect: CGRect {
+        CGRect(x: selectionRect.x, y: selectionRect.y, width: selectionRect.width, height: selectionRect.height)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        let outer = CGRect(x: selectionRect.minX - 3, y: selectionRect.minY - 3, width: selectionRect.width + 6, height: selectionRect.height + 6)
-        let inner = CGRect(x: selectionRect.minX, y: selectionRect.minY, width: selectionRect.width, height: selectionRect.height)
+        let inner = selectionRectCGRect
+        let stroke = RecordingBorderHitTest.borderStrokeWidth
+        let outer = inner.insetBy(dx: -stroke, dy: -stroke)
+        let glow = inner.insetBy(dx: -RecordingBorderHitTest.glowOutset, dy: -RecordingBorderHitTest.glowOutset)
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+
+        ctx.saveGState()
+        ctx.setFillColor(NSColor.systemRed.withAlphaComponent(0.14).cgColor)
+        ctx.fill(glow)
+        ctx.setBlendMode(.clear)
+        ctx.fill(inner)
+        ctx.restoreGState()
+
         ctx.setStrokeColor(NSColor.systemRed.cgColor)
-        ctx.setLineWidth(3)
+        ctx.setLineWidth(stroke)
         ctx.stroke(outer)
-        ctx.clear(inner)
+
+        let handle = RecordingBorderHitTest.handleRect(for: inner)
+        ctx.setFillColor(NSColor.systemRed.withAlphaComponent(0.55).cgColor)
+        let path = CGPath(
+            roundedRect: handle,
+            cornerWidth: 4,
+            cornerHeight: 4,
+            transform: nil
+        )
+        ctx.addPath(path)
+        ctx.fillPath()
     }
 }
 

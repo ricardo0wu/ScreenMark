@@ -14,6 +14,7 @@ public struct RecordingSelfCheckSummary: Encodable, Sendable {
     public let naturalHeight: Double
     public let pixelWidth: Int
     public let pixelHeight: Int
+    public let regionUpdateApplied: Bool
 }
 
 public enum RecordingSelfCheckError: LocalizedError {
@@ -32,17 +33,17 @@ public enum RecordingSelfCheckError: LocalizedError {
 
 @MainActor
 public enum RecordingSelfCheck {
-    /// Records ~1.5s from a 320×240 region on the main display (system audio on, microphone off).
+    /// Records from a 640×480 region on the main display, applies a mid-recording `updateRegion` pan, then validates output.
     public static func run(outputURL: URL) async throws -> RecordingSelfCheckSummary {
         guard let screen = NSScreen.main else {
             throw RecordingSelfCheckError.noMainScreen
         }
 
-        let width = 320.0
-        let height = 240.0
+        let width = 640.0
+        let height = 480.0
         let displayW = Double(screen.frame.width)
         let displayH = Double(screen.frame.height)
-        let selectionRect = Rect2D(
+        var selectionRect = Rect2D(
             x: max(0, (displayW - width) / 2),
             y: max(0, (displayH - height) / 2),
             width: width,
@@ -64,12 +65,25 @@ public enum RecordingSelfCheck {
             excludedWindowNumbers: [],
             outputURL: outputURL
         )
-        try await Task.sleep(for: .seconds(1.5))
+        try await Task.sleep(for: .seconds(0.7))
+
+        selectionRect = RecordingGeometry.clampedMovedRect(
+            original: selectionRect,
+            deltaX: 80,
+            deltaY: 40,
+            displaySize: screen.frame.size
+        )
+        try await service.updateRegion(selectionRect)
+        try await Task.sleep(for: .seconds(0.8))
         let result = try await service.stop()
-        return try await validate(outputURL: result.fileURL, result: result)
+        return try await validate(outputURL: result.fileURL, result: result, regionUpdateApplied: true)
     }
 
-    private static func validate(outputURL: URL, result: RecordingResult) async throws -> RecordingSelfCheckSummary {
+    private static func validate(
+        outputURL: URL,
+        result: RecordingResult,
+        regionUpdateApplied: Bool
+    ) async throws -> RecordingSelfCheckSummary {
         guard FileManager.default.fileExists(atPath: outputURL.path) else {
             throw RecordingSelfCheckError.validationFailed("Output file missing at \(outputURL.path)")
         }
@@ -84,8 +98,8 @@ public enum RecordingSelfCheck {
         }
         let duration = try await asset.load(.duration)
         let durationSeconds = CMTimeGetSeconds(duration)
-        guard durationSeconds.isFinite, durationSeconds > 0.3 else {
-            throw RecordingSelfCheckError.validationFailed("duration must be > 0.3s, got \(durationSeconds)")
+        guard durationSeconds.isFinite, durationSeconds > 1.0 else {
+            throw RecordingSelfCheckError.validationFailed("duration must be > 1.0s, got \(durationSeconds)")
         }
         let naturalSize = try await tracks[0].load(.naturalSize)
         guard naturalSize.width > 0, naturalSize.height > 0 else {
@@ -101,7 +115,8 @@ public enum RecordingSelfCheck {
             naturalWidth: Double(naturalSize.width),
             naturalHeight: Double(naturalSize.height),
             pixelWidth: result.pixelWidth,
-            pixelHeight: result.pixelHeight
+            pixelHeight: result.pixelHeight,
+            regionUpdateApplied: regionUpdateApplied
         )
     }
 }

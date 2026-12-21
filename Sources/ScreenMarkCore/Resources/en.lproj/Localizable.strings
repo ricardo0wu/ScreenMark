@@ -106,6 +106,7 @@
 "banner.region_pinned" = "Pinned in place & copied (%d×%d · Drag to move / Double-click to close)";
 "banner.region_pinned_and_saved" = "Pinned in place, copied & saved PNG (%d×%d · Drag to move / Double-click to close)";
 "banner.clothesline_hung" = "Hung on clothesline (%d×%d)";
+"banner.clothesline_hung_video" = "Recording hung on clothesline (%d×%d)";
 "banner.clothesline_hang_failed" = "Could not hang screenshot: %@";
 "banner.clothesline_collected" = "Moved %d hung screenshot(s) to Trash";
 "banner.clothesline_collect_failed" = "Could not collect clothesline: %@";

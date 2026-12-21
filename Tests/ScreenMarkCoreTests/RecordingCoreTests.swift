@@ -30,6 +30,21 @@ struct RecordingCoreTests {
         #expect(layout.pixelSize.height >= 2)
     }
 
+    @Test("RecordingGeometry.clampedMovedRect locks size and clamps origin")
+    func clampedMovedRect() {
+        let original = Rect2D(x: 100, y: 80, width: 320, height: 240)
+        let moved = RecordingGeometry.clampedMovedRect(
+            original: original,
+            deltaX: 500,
+            deltaY: -200,
+            displaySize: CGSize(width: 800, height: 600)
+        )
+        #expect(moved.width == original.width)
+        #expect(moved.height == original.height)
+        #expect(moved.x == 480)
+        #expect(moved.y == 0)
+    }
+
     @Test("RecordingGeometry clamps out-of-bounds selection")
     func recordingGeometryClamp() {
         let layout = RecordingGeometry.layout(

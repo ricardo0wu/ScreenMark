@@ -63,6 +63,7 @@ public protocol ScreenRecordingServicing: AnyObject {
     ) async throws
     func pause() async
     func resume() async
+    func updateRegion(_ newRectInDisplayPoints: Rect2D) async throws
     func stop() async throws -> RecordingResult
     func cancel() async
 }
@@ -108,6 +109,11 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
     private var mixedAudioFormat: CMFormatDescription?
     private var sessionStartPTS: CMTime?
     private var loggedFirstVideoFrame = false
+    private var activeTarget: ScreenRecordingTarget?
+    private var activeAudioConfig: RecordingAudioConfig?
+    private var activeSelectionRect: Rect2D?
+    private var configUpdateInFlight = false
+    private var pendingSelectionRect: Rect2D?
 
     func processStreamSample(_ buffer: CMSampleBuffer, type: SCStreamOutputType) {
         handleStreamSample(buffer, type: type)
@@ -368,7 +374,107 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         timeline.reset()
         systemPCMRing.clear()
         sessionStartPTS = nil
+        activeTarget = target
+        activeAudioConfig = audioConfig
+        activeSelectionRect = selectionRect
         return newStream
+    }
+
+    func updateRegion(selectionRect: Rect2D) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            writerQueue.async { [weak self] in
+                guard let self else {
+                    cont.resume(throwing: RecordingServiceError.notRecording)
+                    return
+                }
+                guard self.isActive, self.stream != nil,
+                      self.activeTarget != nil, self.activeAudioConfig != nil else {
+                    cont.resume(throwing: RecordingServiceError.notRecording)
+                    return
+                }
+                self.pendingSelectionRect = selectionRect
+                let shouldStartDrain = !self.configUpdateInFlight
+                if shouldStartDrain {
+                    self.configUpdateInFlight = true
+                    Task { [weak self] in
+                        await self?.runPendingRegionUpdateDrain()
+                    }
+                }
+                cont.resume()
+            }
+        }
+    }
+
+    private func runPendingRegionUpdateDrain() async {
+        while true {
+            let work: (SCStream, ScreenRecordingTarget, RecordingAudioConfig, Rect2D)? = writerQueue.sync { [weak self] in
+                guard let self, let stream = self.stream,
+                      let target = self.activeTarget, let audioConfig = self.activeAudioConfig,
+                      let rect = self.pendingSelectionRect else {
+                    return nil
+                }
+                self.pendingSelectionRect = nil
+                return (stream, target, audioConfig, rect)
+            }
+            guard let (stream, target, audioConfig, rect) = work else {
+                writerQueue.async { [weak self] in
+                    self?.configUpdateInFlight = false
+                }
+                return
+            }
+            let layout = RecordingGeometry.layout(
+                selectionRect: rect,
+                displaySize: target.frameSize,
+                backingScaleFactor: Double(target.backingScaleFactor)
+            )
+            guard layout.pixelSize.width == pixelWidth, layout.pixelSize.height == pixelHeight else {
+                recordingLogger.error("updateRegion rejected size change")
+                continue
+            }
+            let config = makeStreamConfiguration(layout: layout, audioConfig: audioConfig)
+            do {
+                try await stream.updateConfiguration(config)
+                writerQueue.async { [weak self] in
+                    self?.activeSelectionRect = rect
+                }
+                recordingLogger.info("SCStream updateConfiguration applied sourceRect")
+            } catch {
+                recordingLogger.error("SCStream updateConfiguration failed: \(error.localizedDescription, privacy: .public)")
+                writerQueue.async { [weak self] in
+                    self?.configUpdateInFlight = false
+                }
+                return
+            }
+        }
+    }
+
+    private func makeStreamConfiguration(
+        layout: (sourceRect: RecordingSourceRect, pixelSize: RecordingPixelSize),
+        audioConfig: RecordingAudioConfig
+    ) -> SCStreamConfiguration {
+        let config = SCStreamConfiguration()
+        config.width = pixelWidth
+        config.height = pixelHeight
+        config.minimumFrameInterval = CMTime(
+            value: 1,
+            timescale: CMTimeScale(max(15, min(audioConfig.framesPerSecond, 60)))
+        )
+        config.showsCursor = audioConfig.showCursor
+        config.sourceRect = CGRect(
+            x: layout.sourceRect.x,
+            y: layout.sourceRect.y,
+            width: layout.sourceRect.width,
+            height: layout.sourceRect.height
+        )
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.queueDepth = 5
+        if captureSystemAudio {
+            config.capturesAudio = true
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 48_000
+            config.channelCount = 2
+        }
+        return config
     }
 
     private func handleStreamSample(_ sampleBuffer: CMSampleBuffer, type: SCStreamOutputType) {
@@ -547,6 +653,11 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         systemPCMRing.clear()
         timeline.reset()
         loggedFirstVideoFrame = false
+        activeTarget = nil
+        activeAudioConfig = nil
+        activeSelectionRect = nil
+        pendingSelectionRect = nil
+        configUpdateInFlight = false
     }
 
     private func startMicrophoneCapture() throws {
@@ -854,6 +965,11 @@ public final class ScreenRecordingService: ScreenRecordingServicing {
 
     public func resume() async {
         processor?.setPaused(false)
+    }
+
+    public func updateRegion(_ newRectInDisplayPoints: Rect2D) async throws {
+        guard let processor, isRecording else { throw RecordingServiceError.notRecording }
+        try await processor.updateRegion(selectionRect: newRectInDisplayPoints)
     }
 
     public func stop() async throws -> RecordingResult {

@@ -37,8 +37,11 @@ public final class ClotheslineStore: @unchecked Sendable {
             return items
         }
 
-        let pngs = urls.filter { $0.pathExtension.lowercased() == "png" }
-        let sorted = pngs.sorted { lhs, rhs in
+        let media = urls.filter {
+            let ext = $0.pathExtension.lowercased()
+            return ext == "png" || ext == "mp4"
+        }
+        let sorted = media.sorted { lhs, rhs in
             let lDate = (try? lhs.resourceValues(forKeys: [.creationDateKey]).creationDate)
                 ?? (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 ?? .distantPast
@@ -58,7 +61,7 @@ public final class ClotheslineStore: @unchecked Sendable {
     @discardableResult
     public func addItem(pngData: Data, pixelWidth: Int, pixelHeight: Int, now: Date = Date()) throws -> ClotheslineItem {
         try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
-        let url = try uniqueHangFileURL(for: now)
+        let url = try uniqueHangFileURL(extension: "png", for: now)
         try pngData.write(to: url, options: .atomic)
         let item = ClotheslineItem(
             id: UUID(),
@@ -66,7 +69,34 @@ public final class ClotheslineStore: @unchecked Sendable {
             createdAt: now,
             pixelWidth: pixelWidth,
             pixelHeight: pixelHeight,
-            displayName: url.lastPathComponent
+            displayName: url.lastPathComponent,
+            mediaKind: .image,
+            durationSeconds: nil
+        )
+        items.append(item)
+        return item
+    }
+
+    @discardableResult
+    public func addVideoItem(
+        from sourceURL: URL,
+        pixelWidth: Int,
+        pixelHeight: Int,
+        durationSeconds: Double,
+        now: Date = Date()
+    ) throws -> ClotheslineItem {
+        try fileManager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let destination = try uniqueHangFileURL(extension: "mp4", for: now)
+        try moveItemReplacingIfNeeded(from: sourceURL, to: destination)
+        let item = ClotheslineItem(
+            id: UUID(),
+            fileURL: destination,
+            createdAt: now,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            displayName: destination.lastPathComponent,
+            mediaKind: .video,
+            durationSeconds: durationSeconds
         )
         items.append(item)
         return item
@@ -99,7 +129,7 @@ public final class ClotheslineStore: @unchecked Sendable {
 
     // MARK: - Helpers
 
-    private func uniqueHangFileURL(for now: Date) throws -> URL {
+    private func uniqueHangFileURL(extension ext: String, for now: Date) throws -> URL {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone.current
@@ -108,7 +138,7 @@ public final class ClotheslineStore: @unchecked Sendable {
         let ms = Int((now.timeIntervalSince1970 * 1000).truncatingRemainder(dividingBy: 1000))
         var suffix = ms
         while suffix < 1000 {
-            let name = String(format: "ScreenMark_Hang_%@_%03d.png", baseStamp, suffix)
+            let name = String(format: "ScreenMark_Hang_%@_%03d.\(ext)", baseStamp, suffix)
             let url = stagingDirectory.appendingPathComponent(name)
             if !fileManager.fileExists(atPath: url.path) {
                 return url
@@ -118,10 +148,35 @@ public final class ClotheslineStore: @unchecked Sendable {
         throw NSError(domain: "ClotheslineStore", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not allocate unique hang filename"])
     }
 
+    private func moveItemReplacingIfNeeded(from source: URL, to destination: URL) throws {
+        if fileManager.fileExists(atPath: destination.path) {
+            try fileManager.removeItem(at: destination)
+        }
+        do {
+            try fileManager.moveItem(at: source, to: destination)
+        } catch {
+            try fileManager.copyItem(at: source, to: destination)
+            try? fileManager.removeItem(at: source)
+        }
+    }
+
     private static func item(fromExistingFile url: URL) -> ClotheslineItem? {
         let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate)
             ?? (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
             ?? Date()
+        let ext = url.pathExtension.lowercased()
+        if ext == "mp4" {
+            return ClotheslineItem(
+                id: UUID(),
+                fileURL: url,
+                createdAt: created,
+                pixelWidth: 0,
+                pixelHeight: 0,
+                displayName: url.lastPathComponent,
+                mediaKind: .video,
+                durationSeconds: nil
+            )
+        }
         var width = 0
         var height = 0
         if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -137,7 +192,9 @@ public final class ClotheslineStore: @unchecked Sendable {
             createdAt: created,
             pixelWidth: width,
             pixelHeight: height,
-            displayName: url.lastPathComponent
+            displayName: url.lastPathComponent,
+            mediaKind: .image,
+            durationSeconds: nil
         )
     }
 }

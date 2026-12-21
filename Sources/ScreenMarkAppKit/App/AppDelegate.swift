@@ -102,15 +102,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func snapshotClotheslineShelf(to url: URL) {
         let tempDir = url.deletingLastPathComponent().appendingPathComponent("_clothesline_samples", isDirectory: true)
         do {
-            let samples = try ClotheslinePreviewSnapshot.writeSamplePNG(
+            let pngURLs = try ClotheslinePreviewSnapshot.writeSamplePNG(
                 colors: [
                     (0.25, 0.55, 0.92),
-                    (0.92, 0.45, 0.38),
-                    (0.38, 0.78, 0.52)
+                    (0.92, 0.45, 0.38)
                 ],
                 to: tempDir
             )
-            try ClotheslinePreviewSnapshot.renderCombinedPreview(to: url, sampleItemURLs: samples)
+            let videoURL = try ClotheslinePreviewSnapshot.writeSampleMP4(durationSeconds: 12, to: tempDir)
+            let sampleItems: [ClotheslineItem] = pngURLs.enumerated().map { index, fileURL in
+                ClotheslineItem(
+                    id: UUID(),
+                    fileURL: fileURL,
+                    createdAt: Date(),
+                    pixelWidth: 120,
+                    pixelHeight: 90,
+                    displayName: "sample-\(index).png",
+                    mediaKind: .image
+                )
+            } + [
+                ClotheslineItem(
+                    id: UUID(),
+                    fileURL: videoURL,
+                    createdAt: Date(),
+                    pixelWidth: 120,
+                    pixelHeight: 90,
+                    displayName: "sample-video.mp4",
+                    mediaKind: .video,
+                    durationSeconds: 12
+                )
+            ]
+            try ClotheslinePreviewSnapshot.renderCombinedPreview(to: url, sampleItems: sampleItems)
             try? FileManager.default.removeItem(at: tempDir)
         } catch {
             NSLog("Clothesline self-check snapshot failed: %@", error.localizedDescription)

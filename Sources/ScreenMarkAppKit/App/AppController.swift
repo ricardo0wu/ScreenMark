@@ -140,7 +140,10 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             excludedWindowNumbersProvider: { [weak self] in self?.excludedControlWindowNumbers() ?? [] },
             capturePreviousAppFocus: { [weak self] in self?.capturePreviousAppFocus() },
             restorePreviousAppFocus: { [weak self] in self?.restorePreviousAppFocus() },
-            showBanner: { [weak self] msg in self?.showBanner(msg) }
+            showBanner: { [weak self] msg in self?.showBanner(msg) },
+            hangRecordingVideo: { [weak clotheslineManager] result in
+                clotheslineManager?.hangRecordingVideo(result)
+            }
         )
         self.captureCoordinator.onRegionRecordHandoff = { [weak self] screen, rect in
             self?.recordingCoordinator.beginRecordingHandoff(screen: screen, rect: rect)

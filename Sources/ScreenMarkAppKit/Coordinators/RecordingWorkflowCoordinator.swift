@@ -18,6 +18,7 @@ public final class RecordingWorkflowCoordinator {
     private let capturePreviousAppFocus: () -> Void
     private let restorePreviousAppFocus: () -> Void
     private let showBanner: (String) -> Void
+    private let hangRecordingVideo: ((RecordingResult) -> URL?)?
 
     private var activeScreen: NSScreen?
     private var activeRect: Rect2D?
@@ -43,7 +44,8 @@ public final class RecordingWorkflowCoordinator {
         excludedWindowNumbersProvider: @escaping () -> Set<Int>,
         capturePreviousAppFocus: @escaping () -> Void,
         restorePreviousAppFocus: @escaping () -> Void,
-        showBanner: @escaping (String) -> Void
+        showBanner: @escaping (String) -> Void,
+        hangRecordingVideo: ((RecordingResult) -> URL?)? = nil
     ) {
         self.recordingService = recordingService
         self.permissions = permissions
@@ -55,6 +57,7 @@ public final class RecordingWorkflowCoordinator {
         self.capturePreviousAppFocus = capturePreviousAppFocus
         self.restorePreviousAppFocus = restorePreviousAppFocus
         self.showBanner = showBanner
+        self.hangRecordingVideo = hangRecordingVideo
     }
 
     public func beginRegionRecordingSelection() {
@@ -140,7 +143,10 @@ public final class RecordingWorkflowCoordinator {
             onPause: { [weak self] in Task { await self?.pauseRecording() } },
             onResume: { [weak self] in Task { await self?.resumeRecording() } },
             onStop: { [weak self] in Task { await self?.stopAndSave() } },
-            onCancel: { [weak self] in Task { await self?.cancelRecording() } }
+            onCancel: { [weak self] in Task { await self?.cancelRecording() } },
+            onRegionChanged: { [weak self] newRect in
+                self?.handleRecordingRegionChanged(newRect)
+            }
         )
 
         var excluded = excludedWindowNumbersProvider()
@@ -182,6 +188,14 @@ public final class RecordingWorkflowCoordinator {
     private func resumeRecording() async {
         await recordingService.resume()
         hudController.setPaused(false)
+    }
+
+    func handleRecordingRegionChanged(_ newRect: Rect2D) {
+        activeRect = newRect
+        Task { [weak self] in
+            guard let self else { return }
+            try? await self.recordingService.updateRegion(newRect)
+        }
     }
 
     public func stopAndSave() async {
@@ -238,10 +252,11 @@ public final class RecordingWorkflowCoordinator {
     }
 
     private func presentCompletion(for result: RecordingResult) {
-        let fileExists = FileManager.default.fileExists(atPath: result.fileURL.path)
+        let hungURL = hangRecordingVideo?(result) ?? result.fileURL
+        let fileExists = FileManager.default.fileExists(atPath: hungURL.path)
         let autoCopy = getSettings().recordingAutoCopyToClipboard
         if fileExists, autoCopy {
-            _ = pasteboard.writeFileURLs([result.fileURL])
+            _ = pasteboard.writeFileURLs([hungURL])
             showBanner(L10n.string("recording.banner.saved_and_copied"))
         } else if fileExists {
             showBanner(L10n.string("recording.banner.saved_only"))
@@ -253,9 +268,16 @@ public final class RecordingWorkflowCoordinator {
                 Int(result.duration.rounded())
             ))
         }
+        let displayResult = RecordingResult(
+            fileURL: hungURL,
+            duration: result.duration,
+            pixelWidth: result.pixelWidth,
+            pixelHeight: result.pixelHeight,
+            fileSizeBytes: result.fileSizeBytes
+        )
         RecordingCompletionPanel.show(
-            for: result,
-            onCopy: { [weak self] in self?.copyRecordingFileToPasteboard(result.fileURL) }
+            for: displayResult,
+            onCopy: { [weak self] in self?.copyRecordingFileToPasteboard(hungURL) }
         )
     }
 

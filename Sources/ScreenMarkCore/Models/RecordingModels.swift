@@ -104,6 +104,24 @@ public enum RecordingGeometry: Sendable {
         let rounded = max(2, Int(round(value)))
         return rounded % 2 == 0 ? rounded : rounded - 1
     }
+
+    /// Moves `original` by `(deltaX, deltaY)` in display points, locking `width`/`height` and clamping origin inside `displaySize`.
+    public static func clampedMovedRect(
+        original: Rect2D,
+        deltaX: Double,
+        deltaY: Double,
+        displaySize: CGSize
+    ) -> Rect2D {
+        let displayW = Double(displaySize.width)
+        let displayH = Double(displaySize.height)
+        let w = original.width
+        let h = original.height
+        let maxX = max(0, displayW - w)
+        let maxY = max(0, displayH - h)
+        let x = min(max(original.x + deltaX, 0), maxX)
+        let y = min(max(original.y + deltaY, 0), maxY)
+        return Rect2D(x: x, y: y, width: w, height: h)
+    }
 }
 
 /// Tracks elapsed wall-clock time with pause intervals for HUD display and CMTime offsets on resume.

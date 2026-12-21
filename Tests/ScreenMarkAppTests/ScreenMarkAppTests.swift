@@ -133,6 +133,8 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
     var resumeCount = 0
     var stopCount = 0
     var cancelCount = 0
+    var updateRegionCount = 0
+    private(set) var lastUpdateRegion: Rect2D?
     var failStart: Error?
     var failStop: Error?
     var failStopWithNoFrames = false
@@ -165,6 +167,11 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
     func resume() async {
         resumeCount += 1
         isPaused = false
+    }
+
+    func updateRegion(_ newRectInDisplayPoints: Rect2D) async throws {
+        updateRegionCount += 1
+        lastUpdateRegion = newRectInDisplayPoints
     }
 
     func stop() async throws -> RecordingResult {
@@ -660,6 +667,80 @@ struct ScreenMarkAppTests {
         await coordinator.stopAndSave()
         let outputURL = try #require(recording.lastOutputURL)
         #expect(pasteboard.lastWrittenFileURLs.map(\.path) == [outputURL.path])
+    }
+
+    @Test("RecordingBorderHitTest passes through interior and hits border grip")
+    func recordingBorderHitTest() {
+        let rect = Rect2D(x: 50, y: 50, width: 200, height: 150)
+        #expect(RecordingBorderHitTest.hitTest(point: NSPoint(x: 150, y: 125), selectionRect: rect) == false)
+        #expect(RecordingBorderHitTest.hitTest(point: NSPoint(x: 45, y: 125), selectionRect: rect) == true)
+        let handle = RecordingBorderHitTest.handleRect(
+            for: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+        )
+        #expect(RecordingBorderHitTest.hitTest(point: NSPoint(x: handle.midX, y: handle.midY), selectionRect: rect) == true)
+    }
+
+    @Test("RecordingWorkflowCoordinator updateRegion while recording and paused")
+    func recordingWorkflowUpdateRegion() async {
+        let recording = MockScreenRecordingService()
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            pasteboard: MockPasteboard(),
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { AppSettings() },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 20, y: 20, width: 200, height: 160))
+        try? await Task.sleep(for: .milliseconds(120))
+        coordinator.handleRecordingRegionChanged(Rect2D(x: 80, y: 60, width: 200, height: 160))
+        try? await Task.sleep(for: .milliseconds(40))
+        #expect(recording.updateRegionCount == 1)
+        await recording.pause()
+        coordinator.handleRecordingRegionChanged(Rect2D(x: 100, y: 80, width: 200, height: 160))
+        try? await Task.sleep(for: .milliseconds(40))
+        #expect(recording.updateRegionCount == 2)
+    }
+
+    @Test("RecordingWorkflowCoordinator hangs MP4 on clothesline and copies hung URL")
+    func recordingWorkflowHangOnClothesline() async throws {
+        let recording = MockScreenRecordingService()
+        let pasteboard = MockPasteboard()
+        var settings = AppSettings()
+        settings.recordingAutoCopyToClipboard = true
+        var state = PresentationCoordinatorState()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("hang-rec-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: dir)
+        let manager = ClotheslineManager(store: store, pasteboard: pasteboard, createPanel: false)
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            pasteboard: pasteboard,
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { settings },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in },
+            hangRecordingVideo: { manager.hangRecordingVideo($0) }
+        )
+        defer { try? FileManager.default.removeItem(at: dir) }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 4, y: 4, width: 64, height: 48))
+        try await Task.sleep(for: .milliseconds(120))
+        let outputURL = try #require(recording.lastOutputURL)
+        await coordinator.stopAndSave()
+        #expect(store.items.count == 1)
+        #expect(store.items[0].mediaKind == .video)
+        #expect(!FileManager.default.fileExists(atPath: outputURL.path))
+        #expect(pasteboard.lastWrittenFileURLs.map(\.path) == [store.items[0].fileURL.path])
     }
 
     @Test("RecordingWorkflowCoordinator skips auto-copy when setting disabled")
