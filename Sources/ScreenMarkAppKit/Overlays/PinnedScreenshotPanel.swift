@@ -203,6 +203,7 @@ public final class PinnedScreenshotPanel: NSPanel {
         self.isMovableByWindowBackground = false
         self.acceptsMouseMovedEvents = true
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
         self.contentView = pinnedView
 
         self.pinnedView.onRequestClose = { [weak self] in

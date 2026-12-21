@@ -74,6 +74,7 @@ public final class FloatingToolbarPanel: NSPanel {
         self.isMovableByWindowBackground = false
         self.acceptsMouseMovedEvents = true
         self.isReleasedWhenClosed = false
+        self.hidesOnDeactivate = false
 
         hosting.frame = self.contentRect(forFrameRect: self.frame)
         self.contentView = hosting

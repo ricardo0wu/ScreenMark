@@ -68,6 +68,35 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         snapshotAppleStylePinnedCard(to: dirURL.appendingPathComponent("ui-pinned-card.png"))
         snapshotAppleStyleTextBox(to: dirURL.appendingPathComponent("ui-inline-text-box.png"))
         snapshotClotheslineShelf(to: dirURL.appendingPathComponent("ui-clothesline.png"))
+        verifyClotheslinePanelOnScreen(controller: controller)
+    }
+
+    /// Ensures the live clothesline NSPanel is ordered on-screen (used by --self-check-ui only).
+    private func verifyClotheslinePanelOnScreen(controller: AppController) {
+        let manager = controller.captureCoordinator.clotheslineManager
+        manager.showClothesline()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        guard let panel = manager.panel else {
+            fputs("Clothesline self-check: panel is nil\n", stderr)
+            exit(2)
+        }
+        guard panel.hidesOnDeactivate == false else {
+            fputs("Clothesline self-check: hidesOnDeactivate must be false\n", stderr)
+            exit(2)
+        }
+        guard panel.isVisible, panel.frame.width > 0, panel.frame.height > 0 else {
+            fputs("Clothesline self-check: panel not visible or zero-sized\n", stderr)
+            exit(2)
+        }
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        if let screen,
+           !ClotheslinePanelPolicy.isFrameInsideVisibleArea(panel.frame, visibleFrame: screen.visibleFrame) {
+            fputs("Clothesline self-check: frame \(panel.frame) outside visible area\n", stderr)
+            exit(2)
+        }
+        panel.orderOut(nil)
     }
 
     private func snapshotClotheslineShelf(to url: URL) {

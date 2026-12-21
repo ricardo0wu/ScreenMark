@@ -330,7 +330,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func noopClotheslineStatus() {}
 
     @objc private func showClothesline() {
-        controller.showClothesline()
+        // Defer until after the status-item menu finishes tracking so activation does not
+        // immediately hide an NSPanel when the accessory app is inactive again.
+        DispatchQueue.main.async { [weak self] in
+            self?.controller.showClothesline()
+        }
     }
 
     @objc private func toggleClotheslineCollapsed() {

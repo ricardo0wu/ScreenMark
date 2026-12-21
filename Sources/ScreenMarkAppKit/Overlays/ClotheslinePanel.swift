@@ -11,6 +11,13 @@ public enum ClotheslinePanelPolicy {
   public static func shouldShow(itemCount: Int, showsEmptyLine: Bool) -> Bool {
     itemCount > 0 || showsEmptyLine
   }
+
+  /// Verifies a panel frame lies fully inside the screen visible area (with a small margin).
+  public static func isFrameInsideVisibleArea(_ frame: NSRect, visibleFrame: NSRect, margin: CGFloat = 2) -> Bool {
+    guard frame.width > 0, frame.height > 0 else { return false }
+    let inset = visibleFrame.insetBy(dx: margin, dy: margin)
+    return inset.contains(frame)
+  }
 }
 
 // MARK: - Rope geometry
@@ -180,8 +187,7 @@ public final class ClotheslineManager {
     }
     setCollapsed(false)
     viewModel.isCollapsed = false
-    panel?.relayout(for: screen)
-    panel?.orderFrontRegardless()
+    updatePanelVisibility()
   }
 
   public func dismissEmptyClothesline() {
@@ -339,6 +345,7 @@ final class ClotheslinePanel: NSPanel {
     self.manager = manager
     let root = ClotheslineShelfView(viewModel: viewModel)
     let hosting = NSHostingView(rootView: root)
+    hosting.autoresizingMask = [.width, .height]
     self.hostingView = hosting
     super.init(
       contentRect: NSRect(x: 0, y: 0, width: 520, height: 168),
@@ -346,16 +353,20 @@ final class ClotheslinePanel: NSPanel {
       backing: .buffered,
       defer: false
     )
+    self.isFloatingPanel = true
+    self.becomesKeyOnlyIfNeeded = true
     self.level = OverlayWindowLevel.floatingToolbar.windowLevel
     self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     self.isOpaque = false
     self.backgroundColor = .clear
     self.hasShadow = false
     self.isMovableByWindowBackground = false
+    self.acceptsMouseMovedEvents = true
     self.isReleasedWhenClosed = false
     self.hidesOnDeactivate = false
     hosting.frame = contentRect(forFrameRect: frame)
     contentView = hosting
+    hosting.layoutSubtreeIfNeeded()
 
     screenParametersObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification,
@@ -373,6 +384,9 @@ final class ClotheslinePanel: NSPanel {
       NotificationCenter.default.removeObserver(observer)
     }
   }
+
+  override var canBecomeKey: Bool { true }
+  override var canBecomeMain: Bool { false }
 
   func refreshHostingRoot() {
     hostingView.rootView = ClotheslineShelfView(viewModel: viewModel)
@@ -398,9 +412,10 @@ final class ClotheslinePanel: NSPanel {
     }()
 
     let x = vf.midX - width / 2
-    let y = vf.maxY - height - 2
+    let y = vf.maxY - height - 4
     setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
-    hostingView.frame = contentRect(forFrameRect: frame)
+    hostingView.frame = NSRect(origin: .zero, size: frame.size)
+    hostingView.layoutSubtreeIfNeeded()
   }
 
   func orderFrontIfNeeded() {

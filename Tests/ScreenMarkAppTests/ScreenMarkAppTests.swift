@@ -612,6 +612,88 @@ struct ScreenMarkAppTests {
         #expect(!manager.viewModel.showsEmptyLine)
     }
 
+    @Test("ClotheslinePanel keeps hidesOnDeactivate false and empty showClothesline is on-screen")
+    @MainActor
+    func clotheslinePanelEmptyPreviewVisibility() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslinePanel-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let manager = ClotheslineManager(store: store, pasteboard: MockPasteboard(), createPanel: true)
+        guard let screen = NSScreen.screens.first else { return }
+        manager.showClothesline(preferredScreen: screen)
+        try await Task.sleep(for: .milliseconds(80))
+        let panel = try #require(manager.panel)
+        #expect(panel.hidesOnDeactivate == false)
+        #expect(panel.isFloatingPanel == true)
+        #expect(panel.isVisible)
+        #expect(panel.frame.width > 0)
+        #expect(panel.frame.height > 0)
+        #expect(ClotheslinePanelPolicy.isFrameInsideVisibleArea(panel.frame, visibleFrame: screen.visibleFrame))
+        panel.orderOut(nil)
+    }
+
+    @Test("ClotheslineManager hang shows panel with non-zero frame on preferred screen")
+    @MainActor
+    func clotheslineHangShowsPanel() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineHang-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let manager = ClotheslineManager(store: store, pasteboard: MockPasteboard(), createPanel: true)
+        guard let screen = NSScreen.screens.first else { return }
+        let pngData = try makeSolidPNGData(width: 40, height: 30)
+        manager.hang(pngData: pngData, pixelWidth: 40, pixelHeight: 30, on: screen)
+        try await Task.sleep(for: .milliseconds(80))
+        let panel = try #require(manager.panel)
+        #expect(panel.isVisible)
+        #expect(ClotheslinePanelPolicy.isFrameInsideVisibleArea(panel.frame, visibleFrame: screen.visibleFrame))
+        panel.orderOut(nil)
+    }
+
+    @Test("AppController showClothesline clears collapse and shows via manager policy")
+    @MainActor
+    func appControllerShowClotheslineRoutesToManager() async throws {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineRoute-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let manager = ClotheslineManager(store: store, pasteboard: MockPasteboard(), createPanel: false)
+        manager.setCollapsedExpanded(true)
+        manager.showClothesline()
+        #expect(!manager.viewModel.isCollapsed)
+        #expect(manager.viewModel.showsEmptyLine)
+        #expect(ClotheslinePanelPolicy.shouldShow(itemCount: 0, showsEmptyLine: true))
+    }
+
+    private func makeSolidPNGData(width: Int, height: Int) throws -> Data {
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            struct Fail: Error {}
+            throw Fail()
+        }
+        ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.5, blue: 0.9, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let image = ctx.makeImage() else {
+            struct Fail: Error {}
+            throw Fail()
+        }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            struct Fail: Error {}
+            throw Fail()
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        CGImageDestinationFinalize(dest)
+        return data as Data
+    }
+
     @Test("Clothesline drag threshold uses cumulative distance not per-event delta")
     func clotheslineDragThresholdMath() {
         let start = CGPoint(x: 10, y: 10)
