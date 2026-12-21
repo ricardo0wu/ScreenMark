@@ -705,6 +705,75 @@ struct ScreenMarkAppTests {
         }
     }
 
+    @Test("RecordingHUDLayout.resolveFrames: seven crop positions never overlap HUD chrome")
+    func recordingHUDLayoutResolveFrames() {
+        let visibleFrame = CGRect(x: 0, y: 100, width: 1920, height: 980)
+        let dragSize = CGSize(width: RecordingBorderHitTest.dragHandleWidth, height: RecordingBorderHitTest.dragHandleHeight)
+        let controlSize = CGSize(width: 300, height: 52)
+
+        func assertDisjointPlacement(cropRectScreen: CGRect, name: String) {
+            let (drag, control) = RecordingHUDLayout.resolveFrames(
+                cropRectScreen: cropRectScreen,
+                dragHandleSize: dragSize,
+                controlSize: controlSize,
+                visibleFrame: visibleFrame
+            )
+            #expect(!drag.intersects(control), "overlap in \(name)")
+            #expect(
+                RecordingHUDLayout.minimumGap(between: drag, and: control) >= RecordingHUDLayout.minElementGap,
+                "gap in \(name)"
+            )
+            #expect(RecordingHUDLayout.isContained(drag, in: visibleFrame), "drag outside in \(name)")
+            #expect(RecordingHUDLayout.isContained(control, in: visibleFrame), "control outside in \(name)")
+            #expect(drag.intersection(cropRectScreen).isEmpty, "drag over crop in \(name)")
+            #expect(control.intersection(cropRectScreen).isEmpty, "control over crop in \(name)")
+        }
+
+        let center = CGRect(x: 760, y: 440, width: 400, height: 300)
+        assertDisjointPlacement(cropRectScreen: center, name: "center")
+        #expect(center.maxY + RecordingHUDLayout.dragAboveGap <= RecordingHUDLayout.resolveFrames(
+            cropRectScreen: center, dragHandleSize: dragSize, controlSize: controlSize, visibleFrame: visibleFrame
+        ).dragHandleFrame.minY)
+        #expect(center.minY - RecordingHUDLayout.controlBelowGap >= RecordingHUDLayout.resolveFrames(
+            cropRectScreen: center, dragHandleSize: dragSize, controlSize: controlSize, visibleFrame: visibleFrame
+        ).controlFrame.maxY)
+
+        assertDisjointPlacement(
+            cropRectScreen: CGRect(x: 600, y: visibleFrame.maxY - 220, width: 360, height: 180),
+            name: "nearTop"
+        )
+        assertDisjointPlacement(
+            cropRectScreen: CGRect(x: 600, y: visibleFrame.minY + 40, width: 360, height: 180),
+            name: "nearBottom"
+        )
+        assertDisjointPlacement(
+            cropRectScreen: CGRect(x: visibleFrame.minX + 20, y: 400, width: 280, height: 240),
+            name: "nearLeft"
+        )
+        assertDisjointPlacement(
+            cropRectScreen: CGRect(x: visibleFrame.maxX - 300, y: 400, width: 280, height: 240),
+            name: "nearRight"
+        )
+        assertDisjointPlacement(
+            cropRectScreen: CGRect(x: 900, y: 500, width: 120, height: 120),
+            name: "narrow"
+        )
+        let nearFullscreen = visibleFrame.insetBy(dx: 8, dy: 8)
+        let fullHUD = RecordingHUDLayout.resolveFrames(
+            cropRectScreen: nearFullscreen,
+            dragHandleSize: dragSize,
+            controlSize: controlSize,
+            visibleFrame: visibleFrame
+        )
+        #expect(!fullHUD.dragHandleFrame.intersects(fullHUD.controlFrame))
+        #expect(
+            RecordingHUDLayout.minimumGap(between: fullHUD.dragHandleFrame, and: fullHUD.controlFrame)
+                >= RecordingHUDLayout.minElementGap
+        )
+        #expect(RecordingHUDLayout.isContained(fullHUD.dragHandleFrame, in: visibleFrame))
+        #expect(RecordingHUDLayout.isContained(fullHUD.controlFrame, in: visibleFrame))
+    }
+
     @Test("RecordingHUDController windowNumbers includes border, drag handle, and control capsule")
     @MainActor
     func recordingHUDWindowNumbers() async throws {

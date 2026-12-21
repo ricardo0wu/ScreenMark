@@ -1575,12 +1575,9 @@ enum ClotheslinePreviewSnapshot {
       _ = adaptor.append(pixelBuffer, withPresentationTime: pts)
     }
     input.markAsFinished()
-    var finished = false
-    writer.finishWriting { finished = true }
-    let deadline = Date().addingTimeInterval(8)
-    while !finished, Date() < deadline {
-      RunLoop.current.run(until: Date().addingTimeInterval(0.02))
-    }
+    let semaphore = DispatchSemaphore(value: 0)
+    writer.finishWriting { semaphore.signal() }
+    _ = semaphore.wait(timeout: .now() + 8)
     guard writer.status == .completed else {
       throw writer.error ?? NSError(domain: "ClotheslinePreview", code: 4)
     }

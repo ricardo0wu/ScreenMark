@@ -18,6 +18,7 @@ public final class RecordingHUDController {
     private var onStop: (() -> Void)?
     private var onCancel: (() -> Void)?
     private var onRegionChanged: ((Rect2D) -> Void)?
+    private var didUserMoveControlPanel = false
 
     public init() {}
 
@@ -50,6 +51,7 @@ public final class RecordingHUDController {
         onRegionChanged: @escaping (Rect2D) -> Void
     ) {
         hide()
+        didUserMoveControlPanel = false
         self.onPause = onPause
         self.onResume = onResume
         self.onStop = onStop
@@ -81,9 +83,12 @@ public final class RecordingHUDController {
             onStop: { [weak self] in self?.onStop?() },
             onCancel: { [weak self] in self?.onCancel?() }
         )
-        control.positionNear(rect: selectionRect, on: screen)
-        control.orderFrontRegardless()
+        control.onUserMoved = { [weak self] in
+            self?.didUserMoveControlPanel = true
+        }
         controlPanel = control
+        applyUnifiedLayout(screen: screen, selectionRect: selectionRect)
+        control.orderFrontRegardless()
 
         timerTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
@@ -99,12 +104,35 @@ public final class RecordingHUDController {
             for panel in borderPanels {
                 panel.updateSelectionRect(rect)
             }
-            for panel in dragHandlePanels {
-                panel.updateSelectionRect(rect, on: screen)
-            }
-            controlPanel?.positionNear(rect: rect, on: screen)
+            applyUnifiedLayout(screen: screen, selectionRect: rect, syncControl: !didUserMoveControlPanel)
         }
         onRegionChanged?(rect)
+    }
+
+    private func applyUnifiedLayout(screen: NSScreen, selectionRect: Rect2D, syncControl: Bool = true) {
+        let crop = CGRect(
+            x: screen.frame.origin.x + selectionRect.x,
+            y: screen.frame.origin.y + selectionRect.y,
+            width: selectionRect.width,
+            height: selectionRect.height
+        )
+        let dragSize = CGSize(
+            width: RecordingBorderHitTest.dragHandleWidth,
+            height: RecordingBorderHitTest.dragHandleHeight
+        )
+        let controlSize = controlPanel?.contentFittingSize ?? CGSize(width: 320, height: 52)
+        let resolved = RecordingHUDLayout.resolveFrames(
+            cropRectScreen: crop,
+            dragHandleSize: dragSize,
+            controlSize: controlSize,
+            visibleFrame: screen.visibleFrame
+        )
+        for panel in dragHandlePanels {
+            panel.setGlobalFrame(resolved.dragHandleFrame)
+        }
+        if syncControl {
+            controlPanel?.setLayoutFrame(resolved.controlFrame)
+        }
     }
 
     public func setPaused(_ paused: Bool) {
@@ -129,6 +157,7 @@ public final class RecordingHUDController {
         controlPanel = nil
         activeScreen = nil
         activeSelectionRect = nil
+        didUserMoveControlPanel = false
         onPause = nil
         onResume = nil
         onStop = nil
@@ -256,6 +285,10 @@ final class RecordingDragHandlePanel: NSPanel {
     func updateSelectionRect(_ rect: Rect2D, on screen: NSScreen) {
         selectionRect = rect
         let frame = RecordingBorderHitTest.dragHandleFrame(selectionRect: rect, on: screen)
+        setGlobalFrame(frame)
+    }
+
+    func setGlobalFrame(_ frame: CGRect) {
         setFrame(frame, display: true)
         dragView.needsDisplay = true
     }
@@ -331,9 +364,16 @@ final class RecordingDragHandleView: NSView {
 }
 
 @MainActor
-private final class RecordingControlPanel: NSPanel {
+private final class RecordingControlPanel: NSPanel, NSWindowDelegate {
     private let model: RecordingControlModel
     private let hosting: NSHostingView<RecordingControlCapsuleView>
+    var onUserMoved: (() -> Void)?
+    private var layoutFrameUpdate = false
+
+    var contentFittingSize: CGSize {
+        layoutIfNeeded()
+        return hosting.fittingSize
+    }
 
     init(
         elapsedProvider: @escaping () -> TimeInterval,
@@ -370,14 +410,18 @@ private final class RecordingControlPanel: NSPanel {
         hosting.frame = contentView?.bounds ?? .zero
         hosting.autoresizingMask = [.width, .height]
         contentView = hosting
+        delegate = self
     }
 
-    func positionNear(rect: Rect2D, on screen: NSScreen) {
-        layoutIfNeeded()
-        let size = hosting.fittingSize
-        let globalX = screen.frame.origin.x + rect.midX - size.width / 2
-        let globalY = screen.frame.origin.y + rect.maxY + 12
-        setFrame(NSRect(x: globalX, y: globalY, width: size.width, height: size.height), display: true)
+    func setLayoutFrame(_ frame: CGRect) {
+        layoutFrameUpdate = true
+        setFrame(frame, display: true)
+        layoutFrameUpdate = false
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !layoutFrameUpdate else { return }
+        onUserMoved?()
     }
 
     func refreshTimer() {

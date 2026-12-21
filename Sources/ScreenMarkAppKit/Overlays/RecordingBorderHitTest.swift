@@ -54,3 +54,193 @@ public enum RecordingBorderHitTest {
         return eventWindow !== completionPanel
     }
 }
+
+// MARK: - Joint HUD layout (drag handle + control capsule, never overlap)
+
+public enum RecordingHUDLayout {
+    public static let dragAboveGap: CGFloat = 6
+    public static let controlBelowGap: CGFloat = 10
+    public static let sideBySideGap: CGFloat = 12
+    public static let minElementGap: CGFloat = 10
+    public static let fallbackTopInset: CGFloat = 8
+
+    public static func resolveFrames(
+        cropRectScreen: CGRect,
+        dragHandleSize: CGSize,
+        controlSize: CGSize,
+        visibleFrame: CGRect
+    ) -> (dragHandleFrame: CGRect, controlFrame: CGRect) {
+        let defaultPair = defaultVerticalStack(
+            cropRectScreen: cropRectScreen,
+            dragHandleSize: dragHandleSize,
+            controlSize: controlSize,
+            visibleFrame: visibleFrame
+        )
+        if isValidPlacement(
+            drag: defaultPair.drag,
+            control: defaultPair.control,
+            cropRectScreen: cropRectScreen,
+            visibleFrame: visibleFrame
+        ) {
+            return (defaultPair.drag, defaultPair.control)
+        }
+
+        let above = sideBySide(
+            cropRectScreen: cropRectScreen,
+            dragHandleSize: dragHandleSize,
+            controlSize: controlSize,
+            visibleFrame: visibleFrame,
+            baseY: cropRectScreen.maxY + dragAboveGap,
+            placeAboveCrop: true
+        )
+        if isValidPlacement(
+            drag: above.drag,
+            control: above.control,
+            cropRectScreen: cropRectScreen,
+            visibleFrame: visibleFrame
+        ) {
+            return (above.drag, above.control)
+        }
+
+        let below = sideBySide(
+            cropRectScreen: cropRectScreen,
+            dragHandleSize: dragHandleSize,
+            controlSize: controlSize,
+            visibleFrame: visibleFrame,
+            baseY: cropRectScreen.minY - max(dragHandleSize.height, controlSize.height) - dragAboveGap,
+            placeAboveCrop: false
+        )
+        if isValidPlacement(
+            drag: below.drag,
+            control: below.control,
+            cropRectScreen: cropRectScreen,
+            visibleFrame: visibleFrame
+        ) {
+            return (below.drag, below.control)
+        }
+
+        let rowH = max(dragHandleSize.height, controlSize.height)
+        let fallbackY = visibleFrame.maxY - rowH - fallbackTopInset
+        let fallback = sideBySide(
+            cropRectScreen: cropRectScreen,
+            dragHandleSize: dragHandleSize,
+            controlSize: controlSize,
+            visibleFrame: visibleFrame,
+            baseY: fallbackY,
+            placeAboveCrop: true,
+            clampRowY: false
+        )
+        return (fallback.drag, fallback.control)
+    }
+
+    private static func defaultVerticalStack(
+        cropRectScreen: CGRect,
+        dragHandleSize: CGSize,
+        controlSize: CGSize,
+        visibleFrame: CGRect
+    ) -> (drag: CGRect, control: CGRect) {
+        let dragX = cropRectScreen.midX - dragHandleSize.width * 0.5
+        let dragY = cropRectScreen.maxY + dragAboveGap
+        let drag = clampHorizontally(
+            CGRect(x: dragX, y: dragY, width: dragHandleSize.width, height: dragHandleSize.height),
+            visibleFrame: visibleFrame
+        )
+        let controlX = cropRectScreen.midX - controlSize.width * 0.5
+        let controlY = cropRectScreen.minY - controlSize.height - controlBelowGap
+        let control = clampHorizontally(
+            CGRect(x: controlX, y: controlY, width: controlSize.width, height: controlSize.height),
+            visibleFrame: visibleFrame
+        )
+        return (drag, control)
+    }
+
+    private static func sideBySide(
+        cropRectScreen: CGRect,
+        dragHandleSize: CGSize,
+        controlSize: CGSize,
+        visibleFrame: CGRect,
+        baseY: CGFloat,
+        placeAboveCrop: Bool,
+        clampRowY: Bool = true
+    ) -> (drag: CGRect, control: CGRect) {
+        let gap = sideBySideGap
+        let rowW = dragHandleSize.width + gap + controlSize.width
+        var startX = cropRectScreen.midX - rowW * 0.5
+        startX = min(max(startX, visibleFrame.minX), visibleFrame.maxX - rowW)
+
+        var dragY: CGFloat
+        var controlY: CGFloat
+        if placeAboveCrop {
+            dragY = baseY
+            controlY = baseY + (dragHandleSize.height - controlSize.height) * 0.5
+        } else {
+            let rowH = max(dragHandleSize.height, controlSize.height)
+            let rowBottom = cropRectScreen.minY - dragAboveGap
+            dragY = rowBottom - dragHandleSize.height
+            controlY = rowBottom - controlSize.height
+            if abs(dragHandleSize.height - controlSize.height) > 0.5 {
+                dragY = rowBottom - rowH + (rowH - dragHandleSize.height) * 0.5
+                controlY = rowBottom - rowH + (rowH - controlSize.height) * 0.5
+            }
+        }
+
+        if clampRowY {
+            let rowH = max(dragHandleSize.height, controlSize.height)
+            let minY = visibleFrame.minY
+            let maxY = visibleFrame.maxY - rowH
+            if !placeAboveCrop {
+                dragY = min(max(dragY, minY), maxY)
+                controlY = min(max(controlY, minY), maxY)
+            } else {
+                let adjusted = min(max(baseY, minY), maxY)
+                dragY = adjusted
+                controlY = adjusted + (dragHandleSize.height - controlSize.height) * 0.5
+            }
+        }
+
+        let drag = CGRect(x: startX, y: dragY, width: dragHandleSize.width, height: dragHandleSize.height)
+        let control = CGRect(
+            x: startX + dragHandleSize.width + gap,
+            y: controlY,
+            width: controlSize.width,
+            height: controlSize.height
+        )
+        return (drag, control)
+    }
+
+    private static func clampHorizontally(_ frame: CGRect, visibleFrame: CGRect) -> CGRect {
+        var f = frame
+        let minX = visibleFrame.minX
+        let maxX = visibleFrame.maxX - f.width
+        f.origin.x = min(max(f.origin.x, minX), maxX)
+        return f
+    }
+
+    public static func isContained(_ frame: CGRect, in visibleFrame: CGRect) -> Bool {
+        visibleFrame.minX <= frame.minX
+            && visibleFrame.maxX >= frame.maxX
+            && visibleFrame.minY <= frame.minY
+            && visibleFrame.maxY >= frame.maxY
+    }
+
+    public static func minimumGap(between a: CGRect, and b: CGRect) -> CGFloat {
+        if a.intersects(b) { return -1 }
+        let dx = max(0, max(a.minX - b.maxX, b.minX - a.maxX))
+        let dy = max(0, max(a.minY - b.maxY, b.minY - a.maxY))
+        if dx == 0 { return dy }
+        if dy == 0 { return dx }
+        return hypot(dx, dy)
+    }
+
+    private static func isValidPlacement(
+        drag: CGRect,
+        control: CGRect,
+        cropRectScreen: CGRect,
+        visibleFrame: CGRect
+    ) -> Bool {
+        guard isContained(drag, in: visibleFrame), isContained(control, in: visibleFrame) else { return false }
+        guard drag.intersection(cropRectScreen).isEmpty, control.intersection(cropRectScreen).isEmpty else { return false }
+        guard minimumGap(between: drag, and: control) >= minElementGap else { return false }
+        return true
+    }
+}
