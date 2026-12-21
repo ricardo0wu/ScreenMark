@@ -161,13 +161,49 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
                 }
             }
         }
-        try await preparedStream.startCapture()
+        do {
+            try await preparedStream.startCapture()
+        } catch {
+            await rollbackFailedStartCapture(preparedStream: preparedStream)
+            throw error
+        }
         writerQueue.async { [weak self] in
             guard let self else { return }
             self.stream = preparedStream
             self.isActive = true
             self.isPaused = false
             self.sessionClock.start(at: ProcessInfo.processInfo.systemUptime)
+        }
+    }
+
+    private func rollbackFailedStartCapture(preparedStream: SCStream) async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            writerQueue.async { [weak self] in
+                guard let self else {
+                    cont.resume()
+                    return
+                }
+                Task {
+                    await self.tearDownPreparedRecording(preparedStream: preparedStream)
+                    cont.resume()
+                }
+            }
+        }
+    }
+
+    /// Reverses `prepareRecording` when `SCStream.startCapture()` fails after writer/mic setup.
+    private func tearDownPreparedRecording(preparedStream: SCStream) async {
+        micSession?.stopRunning()
+        micSession = nil
+        streamBridge = nil
+        try? await preparedStream.stopCapture()
+        let url = outputURL
+        assetWriter?.cancelWriting()
+        resetState()
+        isActive = false
+        isPaused = false
+        if let url {
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
