@@ -28,6 +28,7 @@ public final class CaptureWorkflowCoordinator {
     private let showBanner: (String) -> Void
 
     public var onPinnedCountsChanged: ((Int, Int) -> Void)?
+    public var onRegionRecordHandoff: ((NSScreen, Rect2D) -> Void)?
 
     public init(
         screenCapture: any ScreenCapturing,
@@ -386,6 +387,11 @@ public final class CaptureWorkflowCoordinator {
                     self.showBanner(error.localizedDescription)
                 }
             }
+
+        case .record(let screen, let rect):
+            regionCaptureController.cancel(notify: false)
+            finishActiveRegionCapture(restoreFocusWhenDone: false)
+            onRegionRecordHandoff?(screen, rect)
         }
     }
 

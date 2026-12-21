@@ -110,6 +110,7 @@ struct RegionCaptureToolbarView: View {
     let onCancel: () -> Void
     let onSave: () -> Void
     let onConfirm: () -> Void
+    let onRecord: () -> Void
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -168,6 +169,15 @@ struct RegionCaptureToolbarView: View {
                     onHang()
                 }
                 .accessibilityLabel(L10n.string("region.bar.hang"))
+
+                RegionBarIconButton(
+                    systemName: "record.circle",
+                    helpText: L10n.string("region.bar.record"),
+                    isSelected: false,
+                    tint: Color.red.opacity(0.95)
+                ) {
+                    onRecord()
+                }
 
                 Button(action: onOCR) {
                     Text("OCR")

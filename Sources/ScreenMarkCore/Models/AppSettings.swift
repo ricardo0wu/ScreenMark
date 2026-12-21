@@ -119,7 +119,7 @@ public enum PassThroughModifier: String, Codable, CaseIterable, Identifiable, Se
 }
 
 public struct AppSettings: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
     public let schemaVersion: Int
 
@@ -132,6 +132,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoSaveSessionScreenshots: Bool
     public var screenshotDirectoryPath: String
     public var clotheslineCollapsed: Bool
+
+    // Region screen recording
+    public var recordingCaptureSystemAudio: Bool
+    public var recordingCaptureMicrophone: Bool
+    public var recordingShowCursor: Bool
+    public var recordingFPS: Int
+    public var recordingDirectoryPath: String?
 
     // Annotation
     public var favoriteColors: [RGBAColor]
@@ -199,6 +206,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case autoSaveSessionScreenshots
         case screenshotDirectoryPath
         case clotheslineCollapsed
+        case recordingCaptureSystemAudio
+        case recordingCaptureMicrophone
+        case recordingShowCursor
+        case recordingFPS
+        case recordingDirectoryPath
         case favoriteColors
         case selectedColorIndex
         case useRandomGradient
@@ -247,6 +259,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoSaveSessionScreenshots: Bool = false,
         screenshotDirectoryPath: String = "~/Desktop/ScreenMark",
         clotheslineCollapsed: Bool = false,
+        recordingCaptureSystemAudio: Bool = true,
+        recordingCaptureMicrophone: Bool = false,
+        recordingShowCursor: Bool = true,
+        recordingFPS: Int = 30,
+        recordingDirectoryPath: String? = nil,
         favoriteColors: [RGBAColor] = RGBAColor.defaultFavoriteColors,
         selectedColorIndex: Int = 0,
         useRandomGradient: Bool = false,
@@ -294,6 +311,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoSaveSessionScreenshots = autoSaveSessionScreenshots
         self.screenshotDirectoryPath = screenshotDirectoryPath
         self.clotheslineCollapsed = clotheslineCollapsed
+        self.recordingCaptureSystemAudio = recordingCaptureSystemAudio
+        self.recordingCaptureMicrophone = recordingCaptureMicrophone
+        self.recordingShowCursor = recordingShowCursor
+        self.recordingFPS = min(max(recordingFPS, 15), 60)
+        self.recordingDirectoryPath = recordingDirectoryPath
         self.favoriteColors = favoriteColors.isEmpty ? RGBAColor.defaultFavoriteColors : favoriteColors
         self.selectedColorIndex = min(max(selectedColorIndex, 0), max(0, self.favoriteColors.count - 1))
         self.useRandomGradient = useRandomGradient
@@ -331,6 +353,19 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.beautifyCornerRadius = beautifyCornerRadius
         self.beautifyShadowOpacity = beautifyShadowOpacity
         self.shortcuts = shortcuts
+    }
+
+    public var recordingAudioConfig: RecordingAudioConfig {
+        RecordingAudioConfig(
+            captureSystemAudio: recordingCaptureSystemAudio,
+            captureMicrophone: recordingCaptureMicrophone,
+            showCursor: recordingShowCursor,
+            framesPerSecond: recordingFPS
+        )
+    }
+
+    public var effectiveRecordingDirectoryPath: String {
+        recordingDirectoryPath ?? screenshotDirectoryPath
     }
 
     public var beautifySettings: BeautifySettings {
@@ -371,6 +406,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoSaveSessionScreenshots = decodeLossy(Bool.self, forKey: .autoSaveSessionScreenshots, default: defaults.autoSaveSessionScreenshots)
         self.screenshotDirectoryPath = decodeLossy(String.self, forKey: .screenshotDirectoryPath, default: defaults.screenshotDirectoryPath)
         self.clotheslineCollapsed = (try? container.decodeIfPresent(Bool.self, forKey: .clotheslineCollapsed)) ?? false
+
+        self.recordingCaptureSystemAudio = decodeLossy(Bool.self, forKey: .recordingCaptureSystemAudio, default: defaults.recordingCaptureSystemAudio)
+        self.recordingCaptureMicrophone = decodeLossy(Bool.self, forKey: .recordingCaptureMicrophone, default: defaults.recordingCaptureMicrophone)
+        self.recordingShowCursor = decodeLossy(Bool.self, forKey: .recordingShowCursor, default: defaults.recordingShowCursor)
+        let rawFPS = decodeLossy(Int.self, forKey: .recordingFPS, default: defaults.recordingFPS)
+        self.recordingFPS = min(max(rawFPS, 15), 60)
+        self.recordingDirectoryPath = try? container.decodeIfPresent(String.self, forKey: .recordingDirectoryPath)
 
         let decodedColors = decodeLossy([RGBAColor].self, forKey: .favoriteColors, default: defaults.favoriteColors)
         self.favoriteColors = decodedColors.isEmpty ? RGBAColor.defaultFavoriteColors : decodedColors

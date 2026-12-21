@@ -63,15 +63,15 @@ struct P2CoreTests {
         #expect(stack.currentDocument.isEmpty)
     }
 
-    @Test("AppSettings schema v3 decode preserves beautify fields with lossy fallback")
-    func settingsSchemaV3() {
-        #expect(AppSettings.currentSchemaVersion == 3)
+    @Test("AppSettings schema v4 decode preserves beautify fields with lossy fallback")
+    func settingsSchemaV4() {
+        #expect(AppSettings.currentSchemaVersion == 4)
         let defaults = AppSettings()
         #expect(defaults.beautifyPadding == 48.0)
         #expect(defaults.beautifyCornerRadius == 16.0)
         let encoded = try! JSONEncoder().encode(defaults)
         let decoded = try! JSONDecoder().decode(AppSettings.self, from: encoded)
-        #expect(decoded.schemaVersion >= 3)
+        #expect(decoded.schemaVersion >= 4)
         #expect(decoded.beautifyShadowOpacity == defaults.beautifyShadowOpacity)
     }
 

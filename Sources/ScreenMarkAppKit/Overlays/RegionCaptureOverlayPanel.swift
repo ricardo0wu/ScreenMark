@@ -10,6 +10,7 @@ public enum RegionCaptureAction {
     case save(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
     case hang(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
     case ocr(screen: NSScreen, rect: Rect2D, snapshot: CGImage)
+    case record(screen: NSScreen, rect: Rect2D)
 }
 
 @MainActor
@@ -251,7 +252,8 @@ private final class RegionCaptureView: NSView {
             onOCR: { [weak self] in self?.triggerAction(.ocr) },
             onCancel: { [weak self] in self?.onCancel() },
             onSave: { [weak self] in self?.triggerAction(.save) },
-            onConfirm: { [weak self] in self?.triggerAction(.copy) }
+            onConfirm: { [weak self] in self?.triggerAction(.copy) },
+            onRecord: { [weak self] in self?.triggerAction(.record) }
         )
         let hosting = NSHostingView(rootView: toolbarView)
         hosting.isHidden = true
@@ -377,7 +379,7 @@ private final class RegionCaptureView: NSView {
         }
     }
 
-    private enum ActionKind { case copy, pin, save, hang, ocr }
+    private enum ActionKind { case copy, pin, save, hang, ocr, record }
 
     private func triggerAction(_ kind: ActionKind) {
         commitActiveTextIfNeeded()
@@ -396,6 +398,8 @@ private final class RegionCaptureView: NSView {
             onAction(.hang(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
         case .ocr:
             onAction(.ocr(screen: screen, rect: rect, snapshot: snapshot))
+        case .record:
+            onAction(.record(screen: screen, rect: rect))
         }
     }
 

@@ -124,6 +124,68 @@ private final class MockScreenCapture: ScreenCapturing {
     }
 }
 
+@MainActor
+private final class MockScreenRecordingService: ScreenRecordingServicing {
+    var isRecording = false
+    var isPaused = false
+    var startCount = 0
+    var pauseCount = 0
+    var resumeCount = 0
+    var stopCount = 0
+    var cancelCount = 0
+    var failStart: Error?
+    var failStop: Error?
+    var failStopWithNoFrames = false
+    var microphoneDeniedOnStart = false
+
+    func start(
+        screen: NSScreen,
+        selectionRect: Rect2D,
+        audioConfig: RecordingAudioConfig,
+        excludedWindowNumbers: Set<Int>,
+        outputURL: URL
+    ) async throws {
+        startCount += 1
+        if microphoneDeniedOnStart && audioConfig.captureMicrophone {
+            throw RecordingServiceError.microphonePermissionDenied
+        }
+        if let failStart { throw failStart }
+        isRecording = true
+        isPaused = false
+        try Data().write(to: outputURL)
+    }
+
+    func pause() async {
+        pauseCount += 1
+        isPaused = true
+    }
+
+    func resume() async {
+        resumeCount += 1
+        isPaused = false
+    }
+
+    func stop() async throws -> RecordingResult {
+        stopCount += 1
+        isRecording = false
+        if failStopWithNoFrames { throw RecordingServiceError.noFramesCaptured }
+        if let failStop { throw failStop }
+        return RecordingResult(
+            fileURL: URL(fileURLWithPath: "/tmp/mock.mp4"),
+            duration: 3.5,
+            pixelWidth: 1280,
+            pixelHeight: 720,
+            fileSizeBytes: 1024
+        )
+    }
+
+    func cancel() async {
+        cancelCount += 1
+        isRecording = false
+        isPaused = false
+    }
+}
+
 private struct MockTextRecognizer: TextRecognizing {
     var result: OCRRecognitionResult = OCRRecognitionResult(text: "Hello ScreenMark", lineCount: 1, characterCount: 16)
     var shouldThrow: Error? = nil
@@ -307,6 +369,7 @@ struct ScreenMarkAppTests {
         let deps = AppDependencies(
             hotKeyService: hotKeys,
             screenCapture: capture,
+            recordingService: MockScreenRecordingService(),
             textRecognizer: MockTextRecognizer(),
             permissions: permissions,
             pasteboard: pasteboard,
@@ -491,6 +554,79 @@ struct ScreenMarkAppTests {
         #expect(!controller.state.isRegionCaptureActive)
         #expect(!controller.state.screenDocument.isEmpty)
         #expect(controller.state.overlayVisibility.showFloatingToolbar)
+    }
+
+    // MARK: - Region recording workflow
+
+    @Test("RecordingWorkflowCoordinator drives start/pause/resume/stop via mock service")
+    func recordingWorkflowCoordinatorLifecycle() async {
+        let recording = MockScreenRecordingService()
+        let permissions = MockPermissions()
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: permissions,
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { AppSettings() },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 10, y: 10, width: 120, height: 80))
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(recording.startCount == 1)
+        await coordinator.stopAndSave()
+        #expect(recording.stopCount == 1)
+        #expect(!state.isRegionRecordingActive)
+    }
+
+    @Test("RecordingWorkflowCoordinator handles stop before first frame cleanly")
+    func recordingWorkflowCoordinatorNoFramesStop() async {
+        let recording = MockScreenRecordingService()
+        recording.failStopWithNoFrames = true
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { AppSettings() },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 0, y: 0, width: 80, height: 60))
+        try? await Task.sleep(for: .milliseconds(80))
+        await coordinator.stopAndSave()
+        #expect(!state.isAnyRegionRecordingFlowActive)
+    }
+
+    @Test("RecordingWorkflowCoordinator cancel clears recording state")
+    func recordingWorkflowCoordinatorCancel() async {
+        let recording = MockScreenRecordingService()
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { AppSettings() },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 0, y: 0, width: 80, height: 60))
+        try? await Task.sleep(for: .milliseconds(120))
+        await coordinator.cancelRecording()
+        #expect(recording.cancelCount == 1)
+        #expect(!state.isAnyRegionRecordingFlowActive)
     }
 
     // MARK: - PinnedScreenshotManager Lazy Decode & MouseTrackerService Alpha Curves

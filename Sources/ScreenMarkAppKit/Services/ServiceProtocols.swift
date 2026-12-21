@@ -93,6 +93,7 @@ public struct LiveTextRecognizer: TextRecognizing {
 public struct AppDependencies {
     public let hotKeyService: any HotKeyRegistering
     public let screenCapture: any ScreenCapturing
+    public let recordingService: any ScreenRecordingServicing
     public let textRecognizer: any TextRecognizing
     public let permissions: any PermissionChecking
     public let pasteboard: any PasteboardWriting
@@ -102,6 +103,7 @@ public struct AppDependencies {
     public init(
         hotKeyService: any HotKeyRegistering,
         screenCapture: any ScreenCapturing,
+        recordingService: any ScreenRecordingServicing,
         textRecognizer: any TextRecognizing,
         permissions: any PermissionChecking,
         pasteboard: any PasteboardWriting,
@@ -110,6 +112,7 @@ public struct AppDependencies {
     ) {
         self.hotKeyService = hotKeyService
         self.screenCapture = screenCapture
+        self.recordingService = recordingService
         self.textRecognizer = textRecognizer
         self.permissions = permissions
         self.pasteboard = pasteboard
@@ -123,6 +126,7 @@ public struct AppDependencies {
         return AppDependencies(
             hotKeyService: GlobalHotKeyService(),
             screenCapture: ScreenshotService(permissions: permissions, pasteboard: writer),
+            recordingService: ScreenRecordingService(permissions: permissions),
             textRecognizer: LiveTextRecognizer(),
             permissions: permissions,
             pasteboard: writer,

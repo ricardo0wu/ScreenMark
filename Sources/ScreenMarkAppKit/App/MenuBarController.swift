@@ -20,7 +20,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
 
         controller.$state
-            .map { $0.isAnnotating || $0.anyCursorEffectActive }
+            .map { $0.isAnnotating || $0.anyCursorEffectActive || $0.isRegionRecordingActive }
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -45,7 +45,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     public func updateStatusIcon() {
         guard let button = statusItem.button else { return }
-        let isActive = controller.state.isAnnotating || controller.state.anyCursorEffectActive
+        let isActive = controller.state.isAnnotating || controller.state.anyCursorEffectActive || controller.state.isRegionRecordingActive
         let icon = Self.makeTechMenuBarIcon(active: isActive)
         icon.isTemplate = !isActive
         button.image = icon
@@ -190,6 +190,21 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             state: false,
             action: #selector(captureRegion)
         )
+        if state.isRegionRecordingActive {
+            addItem(
+                title: L10n.string("menubar.stop_recording"),
+                hint: "",
+                state: true,
+                action: #selector(stopRecording)
+            )
+        } else {
+            addItem(
+                title: L10n.string("menubar.record_region"),
+                hint: settings.shortcut(for: .recordRegion).displayString,
+                state: state.isRegionRecordingSelectionActive,
+                action: #selector(recordRegion)
+            )
+        }
         if controller.pinnedScreenshotCount > 0 {
             addItem(
                 title: L10n.format("menubar.close_all_pins", controller.pinnedScreenshotCount),
@@ -329,6 +344,14 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func captureRegion() {
         controller.beginRegionScreenshotToClipboard()
+    }
+
+    @objc private func recordRegion() {
+        controller.beginRegionRecording()
+    }
+
+    @objc private func stopRecording() {
+        controller.stopActiveRecording()
     }
 
     @objc private func closeAllPinnedScreenshots() {
