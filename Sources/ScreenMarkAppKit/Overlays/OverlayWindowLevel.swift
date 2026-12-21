@@ -12,7 +12,9 @@ public enum OverlayWindowLevel: Int, Comparable, CaseIterable, Sendable {
     case shortcutsCheatsheet = 4
     case ocrResult = 5
     case regionCapture = 6
-    case toast = 7
+    case regionRecordingHUD = 7
+    case recordingControls = 8
+    case toast = 9
 
     public static func < (lhs: OverlayWindowLevel, rhs: OverlayWindowLevel) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -34,8 +36,12 @@ public enum OverlayWindowLevel: Int, Comparable, CaseIterable, Sendable {
             return NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 3)
         case .regionCapture:
             return NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 4)
-        case .toast:
+        case .regionRecordingHUD:
             return NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 5)
+        case .recordingControls:
+            return NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 6)
+        case .toast:
+            return NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 7)
         }
     }
 }

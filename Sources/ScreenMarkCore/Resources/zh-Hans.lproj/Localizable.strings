@@ -56,6 +56,7 @@
 "hotkey.increase_effect_size" = "放大光标 / 镜头尺寸";
 "hotkey.capture_full_screen" = "全屏截图到剪贴板";
 "hotkey.capture_region" = "框选区域截图（原位悬浮）";
+"hotkey.record_region" = "框选区域录屏";
 "hotkey.restore_closed_pin" = "恢复刚关闭的悬浮截图";
 
 /* Canvas Overlays */
@@ -78,6 +79,8 @@
 "menubar.clear_annotations" = "清空当前标注";
 "menubar.capture_full_screen" = "全屏截图到剪贴板";
 "menubar.capture_region" = "框选区域截图（原位悬浮 + 复制）";
+"menubar.record_region" = "区域录屏";
+"menubar.stop_recording" = "停止录制并保存";
 "menubar.close_all_pins" = "关闭全部悬浮截图（%d）";
 "menubar.restore_closed_pin" = "恢复刚关闭的悬浮截图";
 "menubar.save_screenshot" = "保存当前标注截图到文件…";
@@ -265,13 +268,20 @@
 "prefs.general.show_toolbar" = "进入标注时默认显示顶部悬浮工具条";
 "prefs.general.auto_finish_after_region" = "框选截图完成后自动退出标注并清空画布";
 "prefs.general.clear_on_exit" = "手动退出屏幕标注时自动清空画布内容";
+"prefs.general.section_recording" = "区域录屏";
+"prefs.recording.system_audio" = "默认录制系统声音";
+"prefs.recording.microphone" = "默认录制麦克风";
+"prefs.recording.show_cursor" = "录制中显示鼠标指针";
+"prefs.recording.fps" = "录制帧率 (FPS)";
+"prefs.recording.save_directory" = "录屏保存目录（可选）";
+
 "prefs.general.section_screenshots" = "标注截图保存";
 "prefs.general.auto_save_screenshots" = "结束标注会话时自动保存 PNG 截图";
 "prefs.general.save_directory" = "保存目录";
 "prefs.general.choose_directory" = "选择目录…";
 "prefs.general.section_permissions" = "macOS 系统权限";
 "prefs.general.screen_recording_title" = "录屏与系统录音";
-"prefs.general.screen_recording_desc" = "用于框选截图、全屏截图与放大镜。版本更新后如已勾选仍提示无权限，请点右侧「重置并重新授权」。";
+"prefs.general.screen_recording_desc" = "用于框选截图、全屏截图、框选区域录屏（MP4）与放大镜。版本更新后如已勾选仍提示无权限，请点右侧「重置并重新授权」。";
 "prefs.general.reset_and_reauthorize" = "重置并重新授权";
 "prefs.general.granted" = "已授权";
 "prefs.general.open_system_settings" = "前往系统设置";
@@ -331,6 +341,37 @@
 "prefs.shortcuts.inline_hint" = "画屏中单键：V 移动 · F/H/L/A/R/C/M/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板";
 "prefs.shortcuts.reset_defaults" = "恢复默认快捷键";
 "prefs.shortcuts.press_keys" = "请按下组合键…";
+
+/* Region screen recording */
+"recording.selection.dimensions" = "%@ 点 · %@ 像素";
+"recording.toggle.system_audio" = "系统声音";
+"recording.toggle.microphone" = "麦克风";
+"recording.toggle.cursor" = "鼠标";
+"recording.action.start" = "开始录制";
+"recording.action.cancel" = "取消";
+"recording.hud.pause" = "暂停";
+"recording.hud.resume" = "继续";
+"recording.hud.stop" = "停止并保存";
+"recording.hud.discard" = "取消";
+"recording.banner.saved" = "录屏已保存（%1$dx%2$d，%3$d 秒）";
+"recording.banner.failed" = "录屏失败：%@";
+"recording.banner.discarded" = "已取消录屏";
+"recording.completion.title" = "录屏完成";
+"recording.completion.reveal" = "在访达中显示";
+"recording.completion.open" = "打开";
+"recording.completion.copy_file" = "复制文件";
+"recording.alert.mic_denied.title" = "无法使用麦克风";
+"recording.alert.mic_denied.message" = "区域录屏需要麦克风权限才能录制配音。可在系统设置 → 隐私与安全性 → 麦克风中授权，或不使用麦克风继续录制。";
+"recording.alert.mic_denied.open_settings" = "打开系统设置";
+"recording.alert.mic_denied.record_without_mic" = "不使用麦克风录制";
+"region.bar.record" = "录制此区域";
+"error.recording.screen_permission_required" = "需要录屏权限。请在偏好设置 → 通用中授权。";
+"error.recording.microphone_denied" = "麦克风权限被拒绝。";
+"error.recording.no_display" = "没有可用于录制的显示器。";
+"error.recording.writer_failed" = "无法写入视频文件：%@";
+"error.recording.stream_failed" = "屏幕采集失败：%@";
+"error.recording.not_active" = "当前没有进行中的录制。";
+"error.recording.already_active" = "已有录制正在进行。";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "框选区域截图并复制到剪贴板（⌃⇧X）";

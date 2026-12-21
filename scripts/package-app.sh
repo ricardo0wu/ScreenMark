@@ -156,11 +156,13 @@ for LOCALE in en zh-Hans; do
 done
 
 cat > "$APP_BUNDLE/Contents/Resources/en.lproj/InfoPlist.strings" <<'EOF'
-"NSScreenCaptureUsageDescription" = "ScreenMark needs Screen Recording permission for full-screen/region screenshots and the real-time Screen Magnifier.";
+"NSScreenCaptureUsageDescription" = "ScreenMark needs Screen Recording permission for full-screen and region screenshots, region screen recording to MP4, and the real-time Screen Magnifier.";
+"NSMicrophoneUsageDescription" = "ScreenMark can optionally record your microphone during region screen recording for voice narration. You can turn this off in the recording toolbar.";
 EOF
 
 cat > "$APP_BUNDLE/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'EOF'
-"NSScreenCaptureUsageDescription" = "ScreenMark 需要录屏权限，用于实现全屏/框选截图以及实时屏幕放大镜。";
+"NSScreenCaptureUsageDescription" = "ScreenMark 需要录屏权限，用于全屏/框选截图、框选区域录屏（导出 MP4）以及实时屏幕放大镜。";
+"NSMicrophoneUsageDescription" = "区域录屏时可选择录制麦克风以配音讲解；可在录屏工具栏中关闭。仅在你开启麦克风时才会访问。";
 EOF
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -202,7 +204,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>ScreenMark needs Screen Recording permission for full-screen/region screenshots and the real-time Screen Magnifier.</string>
+    <string>ScreenMark needs Screen Recording permission for full-screen and region screenshots, region screen recording to MP4, and the real-time Screen Magnifier.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>ScreenMark can optionally record your microphone during region screen recording for voice narration. You can turn this off in the recording toolbar.</string>
     <key>SUFeedURL</key>
     <string>${SPARKLE_FEED_URL}</string>
     <key>SUEnableAutomaticChecks</key>
@@ -215,9 +219,9 @@ echo "[4/6] Applying codesign (identity: ${SIGN_IDENTITY}, hardened: ${USE_HARDE
 CODESIGN_ARGS=(--force --deep --sign "$SIGN_IDENTITY")
 if [[ "$USE_HARDENED_RUNTIME" == "true" ]]; then
   CODESIGN_ARGS+=(--options runtime --timestamp)
-  if [[ -f "$ROOT_DIR/scripts/ScreenMark.entitlements" ]]; then
-    CODESIGN_ARGS+=(--entitlements "$ROOT_DIR/scripts/ScreenMark.entitlements")
-  fi
+fi
+if [[ -f "$ROOT_DIR/scripts/ScreenMark.entitlements" ]]; then
+  CODESIGN_ARGS+=(--entitlements "$ROOT_DIR/scripts/ScreenMark.entitlements")
 fi
 codesign "${CODESIGN_ARGS[@]}" "$APP_BUNDLE"
 

@@ -136,6 +136,7 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
     case increaseEffectSize
     case captureFullScreen
     case captureRegion
+    case recordRegion
     case restoreClosedPin
 
     public var id: String { rawValue }
@@ -153,6 +154,7 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
         case .increaseEffectSize: return L10n.string("hotkey.increase_effect_size")
         case .captureFullScreen: return L10n.string("hotkey.capture_full_screen")
         case .captureRegion: return L10n.string("hotkey.capture_region")
+        case .recordRegion: return L10n.string("hotkey.record_region")
         case .restoreClosedPin: return L10n.string("hotkey.restore_closed_pin")
         }
     }
@@ -170,6 +172,7 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
         case .increaseEffectSize: return 109
         case .captureFullScreen: return 110
         case .captureRegion: return 111
+        case .recordRegion: return 113
         case .restoreClosedPin: return 112
         }
     }
@@ -198,6 +201,8 @@ public enum GlobalHotKeyAction: String, Codable, CaseIterable, Identifiable, Sen
             return KeyCombo(keyCode: 1, modifiers: [.control, .shift])         // ⌃⇧S
         case .captureRegion:
             return KeyCombo(keyCode: 7, modifiers: [.control, .shift])         // ⌃⇧X
+        case .recordRegion:
+            return KeyCombo(keyCode: 22, modifiers: [.shift, .command])        // ⇧⌘6
         case .restoreClosedPin:
             return KeyCombo(keyCode: 15, modifiers: [.control, .shift])        // ⌃⇧R
         }

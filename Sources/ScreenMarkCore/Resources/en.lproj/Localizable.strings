@@ -56,6 +56,7 @@
 "hotkey.increase_effect_size" = "Increase Cursor / Lens Size";
 "hotkey.capture_full_screen" = "Full-Screen Capture to Clipboard";
 "hotkey.capture_region" = "Region Capture (Adjustable / Pin)";
+"hotkey.record_region" = "Region Screen Recording";
 "hotkey.restore_closed_pin" = "Restore Closed Pinned Screenshot";
 
 /* Canvas Overlays */
@@ -78,6 +79,8 @@
 "menubar.clear_annotations" = "Clear Current Annotations";
 "menubar.capture_full_screen" = "Capture Full Screen to Clipboard";
 "menubar.capture_region" = "Capture Region (Pin & Copy)";
+"menubar.record_region" = "Region Screen Recording";
+"menubar.stop_recording" = "Stop Recording & Save";
 "menubar.close_all_pins" = "Close All Pinned Screenshots (%d)";
 "menubar.restore_closed_pin" = "Restore Recently Closed Pin";
 "menubar.save_screenshot" = "Save Annotated Screenshot to File…";
@@ -265,13 +268,20 @@
 "prefs.general.show_toolbar" = "Show floating toolbar by default when annotating";
 "prefs.general.auto_finish_after_region" = "Exit annotation and clear canvas after region capture";
 "prefs.general.clear_on_exit" = "Clear annotations automatically on manual exit";
+"prefs.general.section_recording" = "Region Screen Recording";
+"prefs.recording.system_audio" = "Capture system audio by default";
+"prefs.recording.microphone" = "Capture microphone by default";
+"prefs.recording.show_cursor" = "Show mouse cursor in recording";
+"prefs.recording.fps" = "Recording frame rate (FPS)";
+"prefs.recording.save_directory" = "Recording save directory (optional)";
+
 "prefs.general.section_screenshots" = "Screenshot Saving";
 "prefs.general.auto_save_screenshots" = "Auto-save PNG when ending an annotation session";
 "prefs.general.save_directory" = "Save Directory";
 "prefs.general.choose_directory" = "Choose…";
 "prefs.general.section_permissions" = "macOS Permissions";
 "prefs.general.screen_recording_title" = "Screen Recording";
-"prefs.general.screen_recording_desc" = "Required for region/full-screen screenshots and the Screen Magnifier. If still denied after an update, click Reset & Re-authorize.";
+"prefs.general.screen_recording_desc" = "Required for region/full-screen screenshots, region screen recording to MP4, and the Screen Magnifier. If still denied after an update, click Reset & Re-authorize.";
 "prefs.general.reset_and_reauthorize" = "Reset & Re-authorize";
 "prefs.general.granted" = "Granted";
 "prefs.general.open_system_settings" = "Open System Settings";
@@ -331,6 +341,37 @@
 "prefs.shortcuts.inline_hint" = "In-annotation keys: V Move · F/H/L/A/R/C/M/T/E Tools · S Full Shot · X Region · 1–6 Colors · W Whiteboard";
 "prefs.shortcuts.reset_defaults" = "Reset Defaults";
 "prefs.shortcuts.press_keys" = "Press shortcut…";
+
+/* Region screen recording */
+"recording.selection.dimensions" = "%@ pt · %@ px";
+"recording.toggle.system_audio" = "System Audio";
+"recording.toggle.microphone" = "Microphone";
+"recording.toggle.cursor" = "Cursor";
+"recording.action.start" = "Start Recording";
+"recording.action.cancel" = "Cancel";
+"recording.hud.pause" = "Pause";
+"recording.hud.resume" = "Resume";
+"recording.hud.stop" = "Stop & Save";
+"recording.hud.discard" = "Cancel";
+"recording.banner.saved" = "Recording saved (%1$dx%2$d, %3$ds)";
+"recording.banner.failed" = "Recording failed: %@";
+"recording.banner.discarded" = "Recording discarded";
+"recording.completion.title" = "Recording finished";
+"recording.completion.reveal" = "Reveal in Finder";
+"recording.completion.open" = "Open";
+"recording.completion.copy_file" = "Copy File";
+"recording.alert.mic_denied.title" = "Microphone Access Denied";
+"recording.alert.mic_denied.message" = "ScreenMark needs microphone access to record voice during region screen recording. You can enable it in System Settings → Privacy & Security → Microphone, or continue without microphone.";
+"recording.alert.mic_denied.open_settings" = "Open System Settings";
+"recording.alert.mic_denied.record_without_mic" = "Record Without Microphone";
+"region.bar.record" = "Record this region";
+"error.recording.screen_permission_required" = "Screen Recording permission is required. Enable it in Preferences → General.";
+"error.recording.microphone_denied" = "Microphone permission was denied.";
+"error.recording.no_display" = "No display available for recording.";
+"error.recording.writer_failed" = "Could not write video file: %@";
+"error.recording.stream_failed" = "Screen capture stream failed: %@";
+"error.recording.not_active" = "No active recording.";
+"error.recording.already_active" = "A recording is already in progress.";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "Adjustable region capture & copy to clipboard (⌃⇧X)";

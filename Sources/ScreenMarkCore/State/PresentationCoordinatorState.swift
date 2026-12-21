@@ -51,6 +51,8 @@ public enum OverlaySessionPhase: Equatable, Sendable {
     case idle
     case annotating
     case regionCapturing(SuspendedCaptureContext)
+    case regionRecordingSelecting(SuspendedCaptureContext)
+    case regionRecording(SuspendedCaptureContext)
 }
 
 public struct OverlayVisibilityPlan: Equatable, Sendable {
@@ -113,9 +115,27 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
         return false
     }
 
+    public var isRegionRecordingSelectionActive: Bool {
+        if case .regionRecordingSelecting = phase { return true }
+        return false
+    }
+
+    public var isRegionRecordingActive: Bool {
+        if case .regionRecording = phase { return true }
+        return false
+    }
+
+    public var isAnyRegionRecordingFlowActive: Bool {
+        isRegionRecordingSelectionActive || isRegionRecordingActive
+    }
+
     public var suspendedCaptureContext: SuspendedCaptureContext? {
-        if case .regionCapturing(let ctx) = phase { return ctx }
-        return nil
+        switch phase {
+        case .regionCapturing(let ctx), .regionRecordingSelecting(let ctx), .regionRecording(let ctx):
+            return ctx
+        default:
+            return nil
+        }
     }
 
     public var effectivePassThrough: Bool {
@@ -150,14 +170,15 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
 
     /// Single declarative visibility derivation for every ScreenMark overlay panel.
     public var overlayVisibility: OverlayVisibilityPlan {
-        let suppressControls = isRegionCaptureActive || isTransientlyHiddenForFullCapture
+        let suppressCaptureOverlay = isRegionCaptureActive || isAnyRegionRecordingFlowActive
+        let suppressControls = suppressCaptureOverlay || isTransientlyHiddenForFullCapture
         return OverlayVisibilityPlan(
             showAnnotationCanvas: isAnnotating || isWhiteboardActive || !screenDocument.isEmpty,
-            captureMouseForAnnotation: shouldCaptureMouseForAnnotation && !isRegionCaptureActive,
+            captureMouseForAnnotation: shouldCaptureMouseForAnnotation && !suppressCaptureOverlay,
             showFloatingToolbar: (isAnnotating || isWhiteboardActive) && showFloatingToolbar && !suppressControls,
             showShortcutsCheatsheet: isShortcutsCheatsheetVisible && !suppressControls,
             showCursorEffects: anyCursorEffectActive,
-            interceptGlobalEscape: shouldInterceptGlobalEscapeForPassThrough && !isRegionCaptureActive
+            interceptGlobalEscape: shouldInterceptGlobalEscapeForPassThrough && !suppressCaptureOverlay
         )
     }
 
@@ -173,7 +194,8 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     }
 
     @discardableResult
-    public mutating func beginRegionCapture() -> SuspendedCaptureContext {
+    public mutating func beginRegionCapture() -> SuspendedCaptureContext? {
+        guard !isAnyRegionRecordingFlowActive else { return nil }
         let wasAnnotating = isAnnotating || isWhiteboardActive
         let ctx = SuspendedCaptureContext(
             wasAnnotating: wasAnnotating,
@@ -213,6 +235,45 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
         return ctx
     }
 
+    @discardableResult
+    public mutating func beginRegionRecordingSelection() -> SuspendedCaptureContext? {
+        guard !isRegionCaptureActive, !isAnyRegionRecordingFlowActive else { return nil }
+        let wasAnnotating = isAnnotating || isWhiteboardActive
+        let ctx = SuspendedCaptureContext(
+            wasAnnotating: wasAnnotating,
+            wasToolbarVisible: wasAnnotating && showFloatingToolbar,
+            wasShortcutsVisible: isShortcutsCheatsheetVisible,
+            wasWhiteboardActive: isWhiteboardActive
+        )
+        phase = .regionRecordingSelecting(ctx)
+        return ctx
+    }
+
+    @discardableResult
+    public mutating func beginRegionRecording() -> SuspendedCaptureContext? {
+        guard case .regionRecordingSelecting(let ctx) = phase else { return nil }
+        phase = .regionRecording(ctx)
+        return ctx
+    }
+
+    @discardableResult
+    public mutating func finishRegionRecording() -> SuspendedCaptureContext? {
+        guard case .regionRecording(let ctx) = phase else { return nil }
+        phase = (isAnnotating || isWhiteboardActive) ? .annotating : .idle
+        return ctx
+    }
+
+    @discardableResult
+    public mutating func cancelRegionRecording() -> SuspendedCaptureContext? {
+        switch phase {
+        case .regionRecordingSelecting(let ctx), .regionRecording(let ctx):
+            phase = (isAnnotating || isWhiteboardActive) ? .annotating : .idle
+            return ctx
+        default:
+            return nil
+        }
+    }
+
     public mutating func toggleAnnotation(showControls: Bool, settings: AppSettings) {
         if isAnnotating {
             isAnnotating = false
@@ -220,7 +281,7 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
             isInteractivePassThrough = false
             isTemporaryPassThroughHeld = false
             isShortcutsCheatsheetVisible = false
-            if !isRegionCaptureActive {
+            if !isRegionCaptureActive && !isAnyRegionRecordingFlowActive {
                 phase = .idle
             }
             if settings.clearAnnotationsOnExit {
@@ -231,7 +292,7 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
             showFloatingToolbar = showControls
             isInteractivePassThrough = false
             activeTool = settings.defaultTool
-            if !isRegionCaptureActive {
+            if !isRegionCaptureActive && !isAnyRegionRecordingFlowActive {
                 phase = .annotating
             }
         }
@@ -240,7 +301,7 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     public mutating func toggleWhiteboard(settings: AppSettings) {
         if isWhiteboardActive {
             isWhiteboardActive = false
-            if !isAnnotating && !isRegionCaptureActive {
+            if !isAnnotating && !isRegionCaptureActive && !isAnyRegionRecordingFlowActive {
                 phase = .idle
             }
         } else {
@@ -253,7 +314,7 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
                 showFloatingToolbar = settings.showFloatingToolbarByDefault
             }
             isInteractivePassThrough = false
-            if !isRegionCaptureActive {
+            if !isRegionCaptureActive && !isAnyRegionRecordingFlowActive {
                 phase = .annotating
             }
         }

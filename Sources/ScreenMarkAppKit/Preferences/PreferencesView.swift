@@ -129,6 +129,35 @@ private struct GeneralSettingsTab: View {
                 }
             }
 
+            Section(L10n.string("prefs.general.section_recording")) {
+                Toggle(L10n.string("prefs.recording.system_audio"), isOn: $controller.settings.recordingCaptureSystemAudio)
+                Toggle(L10n.string("prefs.recording.microphone"), isOn: $controller.settings.recordingCaptureMicrophone)
+                Toggle(L10n.string("prefs.recording.show_cursor"), isOn: $controller.settings.recordingShowCursor)
+                Picker(L10n.string("prefs.recording.fps"), selection: $controller.settings.recordingFPS) {
+                    Text("24").tag(24)
+                    Text("30").tag(30)
+                    Text("60").tag(60)
+                }
+                HStack {
+                    TextField(
+                        L10n.string("prefs.recording.save_directory"),
+                        text: Binding(
+                            get: { controller.settings.recordingDirectoryPath ?? controller.settings.screenshotDirectoryPath },
+                            set: { controller.settings.recordingDirectoryPath = $0 }
+                        )
+                    )
+                    Button(L10n.string("prefs.general.choose_directory")) {
+                        let panel = NSOpenPanel()
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.allowsMultipleSelection = false
+                        if panel.runModal() == .OK, let url = panel.url {
+                            controller.settings.recordingDirectoryPath = url.path
+                        }
+                    }
+                }
+            }
+
             Section(L10n.string("prefs.general.section_permissions")) {
                 HStack {
                     Image(systemName: hasScreenRecording ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")

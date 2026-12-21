@@ -34,6 +34,9 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreMedia"),
+                .linkedFramework("CoreAudio"),
                 .linkedFramework("ServiceManagement"),
                 .linkedFramework("Vision")
             ]

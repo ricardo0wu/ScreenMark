@@ -42,6 +42,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public let dependencies: AppDependencies
     public private(set) var captureCoordinator: CaptureWorkflowCoordinator!
+    public private(set) var recordingCoordinator: RecordingWorkflowCoordinator!
     public private(set) var effectsCoordinator: PresentationEffectsCoordinator!
     public let toastPresenter = ToastPresenter()
 
@@ -104,6 +105,24 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         self.captureCoordinator.onPinnedCountsChanged = { [weak self] active, closed in
             self?.pinnedScreenshotCount = active
             self?.closedPinnedScreenshotCount = closed
+        }
+
+        self.recordingCoordinator = RecordingWorkflowCoordinator(
+            recordingService: dependencies.recordingService,
+            permissions: dependencies.permissions,
+            getState: { [weak self] in self?.state ?? PresentationCoordinatorState() },
+            mutateState: { [weak self] apply in
+                guard let self else { return }
+                apply(&self.state)
+            },
+            getSettings: { [weak self] in self?.settings ?? AppSettings() },
+            excludedWindowNumbersProvider: { [weak self] in self?.excludedControlWindowNumbers() ?? [] },
+            capturePreviousAppFocus: { [weak self] in self?.capturePreviousAppFocus() },
+            restorePreviousAppFocus: { [weak self] in self?.restorePreviousAppFocus() },
+            showBanner: { [weak self] msg in self?.showBanner(msg) }
+        )
+        self.captureCoordinator.onRegionRecordHandoff = { [weak self] screen, rect in
+            self?.recordingCoordinator.beginRecordingHandoff(screen: screen, rect: rect)
         }
 
         dependencies.hotKeyService.onAction = { [weak self] action in self?.handleGlobalAction(action) }
@@ -169,6 +188,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         case .increaseEffectSize: adjustEffectSize(delta: 16.0)
         case .captureFullScreen: captureFullScreenToClipboard()
         case .captureRegion: beginRegionScreenshotToClipboard()
+        case .recordRegion: beginRegionRecording()
         case .restoreClosedPin: restoreLastClosedPinnedScreenshot()
         }
     }
@@ -306,6 +326,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     public func saveScreenshot(silent: Bool = false) { captureCoordinator.captureFullScreenToClipboard(saveToDisk: true, silent: silent) }
     public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) { captureCoordinator.captureFullScreenToClipboard(saveToDisk: saveToDisk, silent: silent) }
     public func beginRegionScreenshotToClipboard() { captureCoordinator.beginRegionScreenshotToClipboard() }
+    public func beginRegionRecording() { recordingCoordinator.beginRegionRecordingSelection() }
+    public func stopActiveRecording() { Task { await recordingCoordinator.stopAndSave() } }
     public func closeAllPinnedScreenshots() { captureCoordinator.closeAllPinnedScreenshots() }
 
     public func applyQuickBeautifyToPasteboard(from image: CGImage, pngData: Data) {
@@ -463,6 +485,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if let n = toastPresenter.windowNumber { nums.insert(n) }
         if let n = preferencesWindowController.windowNumber { nums.insert(n) }
         if let n = captureCoordinator.ocrWindowNumber { nums.insert(n) }
+        nums.formUnion(recordingCoordinator.recordingWindowNumbers)
         return nums
     }
 
