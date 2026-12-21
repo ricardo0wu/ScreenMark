@@ -391,6 +391,7 @@
 "recording.hud.resume" = "继续";
 "recording.hud.stop" = "停止并保存";
 "recording.hud.discard" = "取消";
+"recording.hud.move" = "拖动框";
 "recording.banner.saved" = "录屏已保存（%1$dx%2$d，%3$d 秒）";
 "recording.banner.saved_only" = "录屏已保存";
 "recording.banner.saved_and_copied" = "录屏已保存并复制到剪贴板，可直接 ⌘V 粘贴";
@@ -402,6 +403,7 @@
 "recording.completion.open" = "打开";
 "recording.completion.copy_file" = "复制文件";
 "recording.completion.copy_video" = "复制视频";
+"recording.completion.close" = "关闭";
 "recording.alert.mic_denied.title" = "无法使用麦克风";
 "recording.alert.mic_denied.message" = "区域录屏需要麦克风权限才能录制配音。可在系统设置 → 隐私与安全性 → 麦克风中授权，或不使用麦克风继续录制。";
 "recording.alert.mic_denied.open_settings" = "打开系统设置";

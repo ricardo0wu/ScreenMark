@@ -391,6 +391,7 @@
 "recording.hud.resume" = "Resume";
 "recording.hud.stop" = "Stop & Save";
 "recording.hud.discard" = "Cancel";
+"recording.hud.move" = "Move";
 "recording.banner.saved" = "Recording saved (%1$dx%2$d, %3$ds)";
 "recording.banner.saved_only" = "Recording saved";
 "recording.banner.saved_and_copied" = "Recording saved & copied to clipboard (⌘V to paste)";
@@ -402,6 +403,7 @@
 "recording.completion.open" = "Open";
 "recording.completion.copy_file" = "Copy File";
 "recording.completion.copy_video" = "Copy Video";
+"recording.completion.close" = "Close";
 "recording.alert.mic_denied.title" = "Microphone Access Denied";
 "recording.alert.mic_denied.message" = "ScreenMark needs microphone access to record voice during region screen recording. You can enable it in System Settings → Privacy & Security → Microphone, or continue without microphone.";
 "recording.alert.mic_denied.open_settings" = "Open System Settings";

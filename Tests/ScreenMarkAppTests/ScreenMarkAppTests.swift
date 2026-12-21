@@ -669,15 +669,90 @@ struct ScreenMarkAppTests {
         #expect(pasteboard.lastWrittenFileURLs.map(\.path) == [outputURL.path])
     }
 
-    @Test("RecordingBorderHitTest passes through interior and hits border grip")
-    func recordingBorderHitTest() {
-        let rect = Rect2D(x: 50, y: 50, width: 200, height: 150)
-        #expect(RecordingBorderHitTest.hitTest(point: NSPoint(x: 150, y: 125), selectionRect: rect) == false)
-        #expect(RecordingBorderHitTest.hitTest(point: NSPoint(x: 45, y: 125), selectionRect: rect) == true)
-        let handle = RecordingBorderHitTest.handleRect(
-            for: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+    @Test("Recording border ignores mouse; external drag handle is outside crop and flips near screen top")
+    @MainActor
+    func recordingBorderAndDragHandlePanels() throws {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let rect = Rect2D(x: 120, y: 120, width: 200, height: 150)
+        let border = RecordingBorderPanel(screen: screen, selectionRect: rect)
+        #expect(border.ignoresMouseEvents == true)
+        let handle = RecordingDragHandlePanel(screen: screen, selectionRect: rect) { _ in }
+        #expect(handle.ignoresMouseEvents == false)
+        #expect(handle.hidesOnDeactivate == false)
+        let crop = CGRect(
+            x: screen.frame.origin.x + rect.x,
+            y: screen.frame.origin.y + rect.y,
+            width: rect.width,
+            height: rect.height
         )
-        #expect(RecordingBorderHitTest.hitTest(point: NSPoint(x: handle.midX, y: handle.midY), selectionRect: rect) == true)
+        let handleFrame = handle.frame
+        #expect(handleFrame.intersection(crop).isEmpty)
+
+        let tallCrop = CGRect(
+            x: screen.frame.origin.x + 100,
+            y: screen.visibleFrame.maxY - 180,
+            width: 240,
+            height: 160
+        )
+        let above = RecordingBorderHitTest.dragHandleFrame(
+            cropRectScreen: tallCrop,
+            screenVisibleFrame: screen.visibleFrame,
+            screenFrame: screen.frame
+        )
+        #expect(above.intersection(tallCrop).isEmpty)
+        if tallCrop.maxY + RecordingBorderHitTest.dragHandleAboveSpan > screen.visibleFrame.maxY {
+            #expect(above.maxY <= tallCrop.minY)
+        }
+    }
+
+    @Test("RecordingHUDController windowNumbers includes border, drag handle, and control capsule")
+    @MainActor
+    func recordingHUDWindowNumbers() async throws {
+        let hud = RecordingHUDController()
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        hud.show(
+            screen: screen,
+            selectionRect: Rect2D(x: 40, y: 40, width: 160, height: 120),
+            onPause: {},
+            onResume: {},
+            onStop: {},
+            onCancel: {},
+            onRegionChanged: { _ in }
+        )
+        try await Task.sleep(for: .milliseconds(80))
+        let nums = hud.windowNumbers
+        #expect(nums.count == 3)
+        #expect(nums.contains(hud.borderWindowNumbers.first!))
+        #expect(nums.contains(hud.dragHandleWindowNumbers.first!))
+        #expect(nums.contains(hud.controlWindowNumber!))
+        hud.hide()
+    }
+
+    @Test("Recording completion panel outside click dismiss predicate")
+    func recordingCompletionOutsideClick() {
+        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [], backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: NSRect(x: 200, y: 0, width: 100, height: 100), styleMask: [], backing: .buffered, defer: false)
+        #expect(RecordingBorderHitTest.shouldDismissCompletionPanel(eventWindow: other, completionPanel: panel) == true)
+        #expect(RecordingBorderHitTest.shouldDismissCompletionPanel(eventWindow: panel, completionPanel: panel) == false)
+        #expect(RecordingBorderHitTest.shouldDismissCompletionPanel(eventWindow: nil, completionPanel: panel) == true)
+    }
+
+    @Test("Recording localization keys exist in EN and zh-Hans with parity")
+    func recordingLocalizationParity() throws {
+        let enTable = try #require(L10n.loadStringsTable(for: "en"))
+        let zhTable = try #require(L10n.loadStringsTable(for: "zh-Hans"))
+        let keys = [
+            "recording.hud.move",
+            "recording.completion.close"
+        ]
+        for key in keys {
+            #expect(enTable[key] != nil)
+            #expect(zhTable[key] != nil)
+        }
+        #expect(L10n.string("recording.hud.move", language: .english) == "Move")
+        #expect(L10n.string("recording.hud.move", language: .simplifiedChinese) == "拖动框")
+        #expect(L10n.string("recording.completion.close", language: .english) == "Close")
+        #expect(L10n.string("recording.completion.close", language: .simplifiedChinese) == "关闭")
     }
 
     @Test("RecordingWorkflowCoordinator updateRegion while recording and paused")

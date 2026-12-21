@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import ScreenMarkCore
-import SwiftUI
 
 @MainActor
 public final class RecordingWorkflowCoordinator {
@@ -29,9 +28,7 @@ public final class RecordingWorkflowCoordinator {
     }
 
     public var recordingWindowNumbers: Set<Int> {
-        var nums = hudController.borderWindowNumbers
-        if let n = hudController.controlWindowNumber { nums.insert(n) }
-        return nums
+        hudController.windowNumbers
     }
 
     public init(
@@ -307,89 +304,5 @@ public final class RecordingWorkflowCoordinator {
         default:
             return .cancel
         }
-    }
-}
-
-@MainActor
-enum RecordingCompletionPanel {
-    private static var panel: NSPanel?
-
-    static func show(for result: RecordingResult, onCopy: @escaping () -> Void) {
-        panel?.orderOut(nil)
-        let view = RecordingCompletionView(
-            result: result,
-            onReveal: {
-                NSWorkspace.shared.activateFileViewerSelecting([result.fileURL])
-                panel?.orderOut(nil)
-            },
-            onOpen: {
-                NSWorkspace.shared.open(result.fileURL)
-                panel?.orderOut(nil)
-            },
-            onCopy: {
-                onCopy()
-                panel?.orderOut(nil)
-            },
-            onDismiss: { panel?.orderOut(nil) }
-        )
-        let hosting = NSHostingView(rootView: view)
-        let size = hosting.fittingSize
-        let p = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        p.level = OverlayWindowLevel.toast.windowLevel
-        p.isOpaque = false
-        p.backgroundColor = .clear
-        p.hasShadow = true
-        p.contentView = hosting
-        if let screen = NSScreen.main {
-            let frame = screen.visibleFrame
-            p.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 80))
-        }
-        p.orderFrontRegardless()
-        panel = p
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(8))
-            p.orderOut(nil)
-        }
-    }
-}
-
-private struct RecordingCompletionView: View {
-    let result: RecordingResult
-    let onReveal: () -> Void
-    let onOpen: () -> Void
-    let onCopy: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.string("recording.completion.title"))
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-            HStack(spacing: 8) {
-                actionButton(L10n.string("recording.completion.reveal"), action: onReveal)
-                actionButton(L10n.string("recording.completion.open"), action: onOpen)
-                actionButton(L10n.string("recording.completion.copy_video"), action: onCopy)
-            }
-        }
-        .padding(14)
-        .background(Color(white: 0.08, opacity: 0.94), in: RoundedRectangle(cornerRadius: 12))
-        .onTapGesture(perform: onDismiss)
-    }
-
-    private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.white.opacity(0.94), in: Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }

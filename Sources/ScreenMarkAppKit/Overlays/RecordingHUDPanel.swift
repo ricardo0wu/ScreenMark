@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 public final class RecordingHUDController {
     private var borderPanels: [RecordingBorderPanel] = []
+    private var dragHandlePanels: [RecordingDragHandlePanel] = []
     private var controlPanel: RecordingControlPanel?
     private var timerTask: Task<Void, Never>?
     private var clock = RecordingSessionClock()
@@ -28,6 +29,17 @@ public final class RecordingHUDController {
         Set(borderPanels.map(\.windowNumber))
     }
 
+    public var dragHandleWindowNumbers: Set<Int> {
+        Set(dragHandlePanels.map(\.windowNumber))
+    }
+
+    public var windowNumbers: Set<Int> {
+        var nums = borderWindowNumbers
+        nums.formUnion(dragHandleWindowNumbers)
+        if let n = controlWindowNumber { nums.insert(n) }
+        return nums
+    }
+
     public func show(
         screen: NSScreen,
         selectionRect: Rect2D,
@@ -48,11 +60,15 @@ public final class RecordingHUDController {
         clock.start(at: ProcessInfo.processInfo.systemUptime)
         isPaused = false
 
-        let panel = RecordingBorderPanel(screen: screen, selectionRect: selectionRect) { [weak self] newRect in
+        let border = RecordingBorderPanel(screen: screen, selectionRect: selectionRect)
+        border.orderFrontRegardless()
+        borderPanels = [border]
+
+        let handle = RecordingDragHandlePanel(screen: screen, selectionRect: selectionRect) { [weak self] newRect in
             self?.applySelectionRect(newRect)
         }
-        panel.orderFrontRegardless()
-        borderPanels = [panel]
+        handle.orderFrontRegardless()
+        dragHandlePanels = [handle]
 
         let control = RecordingControlPanel(
             elapsedProvider: { [weak self] in
@@ -80,6 +96,12 @@ public final class RecordingHUDController {
     private func applySelectionRect(_ rect: Rect2D) {
         activeSelectionRect = rect
         if let screen = activeScreen {
+            for panel in borderPanels {
+                panel.updateSelectionRect(rect)
+            }
+            for panel in dragHandlePanels {
+                panel.updateSelectionRect(rect, on: screen)
+            }
             controlPanel?.positionNear(rect: rect, on: screen)
         }
         onRegionChanged?(rect)
@@ -101,6 +123,8 @@ public final class RecordingHUDController {
         timerTask = nil
         for panel in borderPanels { panel.orderOut(nil) }
         borderPanels.removeAll()
+        for panel in dragHandlePanels { panel.orderOut(nil) }
+        dragHandlePanels.removeAll()
         controlPanel?.orderOut(nil)
         controlPanel = nil
         activeScreen = nil
@@ -114,15 +138,11 @@ public final class RecordingHUDController {
 }
 
 @MainActor
-private final class RecordingBorderPanel: NSPanel {
+final class RecordingBorderPanel: NSPanel {
     private let borderView: RecordingBorderView
 
-    init(screen: NSScreen, selectionRect: Rect2D, onMoved: @escaping (Rect2D) -> Void) {
-        self.borderView = RecordingBorderView(
-            screen: screen,
-            selectionRect: selectionRect,
-            onMoved: onMoved
-        )
+    init(screen: NSScreen, selectionRect: Rect2D) {
+        self.borderView = RecordingBorderView(screen: screen, selectionRect: selectionRect)
         super.init(
             contentRect: screen.frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -133,77 +153,29 @@ private final class RecordingBorderPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
-        ignoresMouseEvents = false
+        ignoresMouseEvents = true
         hasShadow = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         contentView = borderView
     }
+
+    func updateSelectionRect(_ rect: Rect2D) {
+        borderView.selectionRect = rect
+        borderView.needsDisplay = true
+    }
 }
 
 @MainActor
 final class RecordingBorderView: NSView {
-    private let screen: NSScreen
-    private var selectionRect: Rect2D
-    private let onMoved: (Rect2D) -> Void
-    private var dragOrigin: NSPoint?
-    private var rectAtDragStart: Rect2D?
+    fileprivate var selectionRect: Rect2D
 
-    init(screen: NSScreen, selectionRect: Rect2D, onMoved: @escaping (Rect2D) -> Void) {
-        self.screen = screen
+    init(screen: NSScreen, selectionRect: Rect2D) {
         self.selectionRect = selectionRect
-        self.onMoved = onMoved
         super.init(frame: screen.frame)
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = RecordingBorderHitTest.hitTest(point: point, selectionRect: selectionRect) else {
-            return nil
-        }
-        return hit ? self : nil
-    }
-
-    override func resetCursorRects() {
-        discardCursorRects()
-        let inner = selectionRectCGRect
-        let outer = inner.insetBy(dx: -RecordingBorderHitTest.glowOutset, dy: -RecordingBorderHitTest.glowOutset)
-        addCursorRect(outer, cursor: .openHand)
-        addCursorRect(RecordingBorderHitTest.handleRect(for: inner), cursor: .openHand)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard RecordingBorderHitTest.hitTest(point: point, selectionRect: selectionRect) == true else { return }
-        dragOrigin = point
-        rectAtDragStart = selectionRect
-        NSCursor.closedHand.push()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let start = dragOrigin, let originRect = rectAtDragStart else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let deltaX = Double(point.x - start.x)
-        let deltaY = Double(point.y - start.y)
-        let moved = RecordingGeometry.clampedMovedRect(
-            original: originRect,
-            deltaX: deltaX,
-            deltaY: deltaY,
-            displaySize: screen.frame.size
-        )
-        guard moved != selectionRect else { return }
-        selectionRect = moved
-        needsDisplay = true
-        resetCursorRects()
-        onMoved(moved)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        dragOrigin = nil
-        rectAtDragStart = nil
-        NSCursor.pop()
-    }
 
     private var selectionRectCGRect: CGRect {
         CGRect(x: selectionRect.x, y: selectionRect.y, width: selectionRect.width, height: selectionRect.height)
@@ -226,17 +198,135 @@ final class RecordingBorderView: NSView {
         ctx.setStrokeColor(NSColor.systemRed.cgColor)
         ctx.setLineWidth(stroke)
         ctx.stroke(outer)
+    }
+}
 
-        let handle = RecordingBorderHitTest.handleRect(for: inner)
-        ctx.setFillColor(NSColor.systemRed.withAlphaComponent(0.55).cgColor)
-        let path = CGPath(
-            roundedRect: handle,
-            cornerWidth: 4,
-            cornerHeight: 4,
-            transform: nil
+@MainActor
+final class RecordingDragHandlePanel: NSPanel {
+    private let targetScreen: NSScreen
+    private var selectionRect: Rect2D
+    private let onMoved: (Rect2D) -> Void
+    private let dragView: RecordingDragHandleView
+
+    init(screen: NSScreen, selectionRect: Rect2D, onMoved: @escaping (Rect2D) -> Void) {
+        self.targetScreen = screen
+        self.selectionRect = selectionRect
+        self.onMoved = onMoved
+        self.dragView = RecordingDragHandleView()
+        let handleFrame = RecordingBorderHitTest.dragHandleFrame(selectionRect: selectionRect, on: screen)
+        super.init(
+            contentRect: handleFrame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
         )
-        ctx.addPath(path)
-        ctx.fillPath()
+        level = OverlayWindowLevel.regionRecordingHUD.windowLevel
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isFloatingPanel = true
+        becomesKeyOnlyIfNeeded = true
+        isOpaque = false
+        backgroundColor = .clear
+        ignoresMouseEvents = false
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        dragView.frame = NSRect(origin: .zero, size: handleFrame.size)
+        dragView.autoresizingMask = [.width, .height]
+        dragView.onDragSession = { [weak self] deltaX, deltaY, originRect in
+            guard let self else { return originRect }
+            return RecordingGeometry.clampedMovedRect(
+                original: originRect,
+                deltaX: deltaX,
+                deltaY: deltaY,
+                displaySize: self.targetScreen.frame.size
+            )
+        }
+        dragView.onMoved = { [weak self] newRect in
+            self?.commitMove(newRect)
+        }
+        dragView.selectionRectProvider = { [weak self] in self?.selectionRect ?? selectionRect }
+        contentView = dragView
+    }
+
+    private func commitMove(_ rect: Rect2D) {
+        selectionRect = rect
+        onMoved(rect)
+    }
+
+    func updateSelectionRect(_ rect: Rect2D, on screen: NSScreen) {
+        selectionRect = rect
+        let frame = RecordingBorderHitTest.dragHandleFrame(selectionRect: rect, on: screen)
+        setFrame(frame, display: true)
+        dragView.needsDisplay = true
+    }
+}
+
+@MainActor
+final class RecordingDragHandleView: NSView {
+    var selectionRectProvider: (() -> Rect2D)?
+    var onDragSession: ((Double, Double, Rect2D) -> Rect2D)?
+    var onMoved: ((Rect2D) -> Void)?
+    private var dragOrigin: NSPoint?
+    private var rectAtDragStart: Rect2D?
+
+    override var isFlipped: Bool { true }
+
+    override func resetCursorRects() {
+        discardCursorRects()
+        addCursorRect(bounds, cursor: .openHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        dragOrigin = convert(event.locationInWindow, from: nil)
+        rectAtDragStart = selectionRectProvider?()
+        NSCursor.closedHand.push()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragOrigin, let originRect = rectAtDragStart else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let deltaX = Double(point.x - start.x)
+        let deltaY = Double(-(point.y - start.y))
+        let moved = onDragSession?(deltaX, deltaY, originRect) ?? originRect
+        guard moved != originRect else { return }
+        onMoved?(moved)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragOrigin = nil
+        rectAtDragStart = nil
+        NSCursor.pop()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let bounds = bounds
+        let capsule = bounds.insetBy(dx: 1, dy: 2)
+        let path = NSBezierPath(roundedRect: capsule, xRadius: capsule.height * 0.5, yRadius: capsule.height * 0.5)
+        NSColor.systemRed.withAlphaComponent(0.72).setFill()
+        path.fill()
+        NSColor.white.withAlphaComponent(0.22).setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+
+        let title = L10n.string("recording.hud.move")
+        let grip = "⋮⋮"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ]
+        let gripAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9, weight: .bold),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.9)
+        ]
+        let gripSize = (grip as NSString).size(withAttributes: gripAttrs)
+        let titleSize = (title as NSString).size(withAttributes: attrs)
+        let spacing: CGFloat = 5
+        let totalW = gripSize.width + spacing + titleSize.width
+        var x = (bounds.width - totalW) * 0.5
+        let y = (bounds.height - max(gripSize.height, titleSize.height)) * 0.5
+        (grip as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: gripAttrs)
+        x += gripSize.width + spacing
+        (title as NSString).draw(at: NSPoint(x: x, y: y + 0.5), withAttributes: attrs)
     }
 }
 
@@ -362,5 +452,179 @@ private struct RecordingControlCapsuleView: View {
         .padding(.vertical, 10)
         .background(Color(white: 0.08, opacity: 0.94), in: Capsule())
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.2)))
+    }
+}
+
+// MARK: - Recording completion toast
+
+@MainActor
+enum RecordingCompletionPanel {
+    private static var session: RecordingCompletionPanelSession?
+
+    static func show(for result: RecordingResult, onCopy: @escaping () -> Void) {
+        session?.dismiss()
+        let newSession = RecordingCompletionPanelSession()
+        session = newSession
+        newSession.show(for: result, onCopy: onCopy) {
+            if session === newSession {
+                session = nil
+            }
+        }
+    }
+
+    static func dismissForTesting() {
+        session?.dismiss()
+        session = nil
+    }
+}
+
+@MainActor
+private final class RecordingCompletionPanelSession {
+    private var panel: NSPanel?
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var autoDismissTask: Task<Void, Never>?
+
+    func show(for result: RecordingResult, onCopy: @escaping () -> Void, onFullyDismissed: @escaping () -> Void) {
+        let dismissPanel: () -> Void = { [weak self] in
+            self?.dismiss()
+            onFullyDismissed()
+        }
+        let view = RecordingCompletionView(
+            result: result,
+            onReveal: {
+                NSWorkspace.shared.activateFileViewerSelecting([result.fileURL])
+                dismissPanel()
+            },
+            onOpen: {
+                NSWorkspace.shared.open(result.fileURL)
+                dismissPanel()
+            },
+            onCopy: {
+                onCopy()
+                dismissPanel()
+            },
+            onDismiss: dismissPanel
+        )
+        let hosting = NSHostingView(rootView: view)
+        hosting.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        hosting.layoutSubtreeIfNeeded()
+        let size = hosting.fittingSize
+        let p = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.level = OverlayWindowLevel.toast.windowLevel
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.contentView = hosting
+        if let screen = NSScreen.main {
+            let frame = screen.visibleFrame
+            p.setFrameOrigin(NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height - 80))
+        }
+        p.orderFrontRegardless()
+        panel = p
+
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.dismiss()
+            onFullyDismissed()
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let panel = self.panel else { return event }
+            if RecordingBorderHitTest.shouldDismissCompletionPanel(eventWindow: event.window, completionPanel: panel) {
+                self.dismiss()
+                onFullyDismissed()
+            }
+            return event
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 {
+                self.dismiss()
+                onFullyDismissed()
+                return nil
+            }
+            return event
+        }
+        autoDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.dismiss()
+            onFullyDismissed()
+        }
+    }
+
+    func dismiss() {
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
+        }
+        if let localKeyMonitor {
+            NSEvent.removeMonitor(localKeyMonitor)
+            self.localKeyMonitor = nil
+        }
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    deinit {
+        // Monitors must be removed on main actor; dismiss() handles normal flow.
+    }
+}
+
+private struct RecordingCompletionView: View {
+    let result: RecordingResult
+    let onReveal: () -> Void
+    let onOpen: () -> Void
+    let onCopy: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Text(L10n.string("recording.completion.title"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                Spacer(minLength: 8)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: 22, height: 22)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.string("recording.completion.close"))
+            }
+            HStack(spacing: 8) {
+                actionButton(L10n.string("recording.completion.reveal"), action: onReveal)
+                actionButton(L10n.string("recording.completion.open"), action: onOpen)
+                actionButton(L10n.string("recording.completion.copy_video"), action: onCopy)
+            }
+        }
+        .padding(14)
+        .background(Color(white: 0.08, opacity: 0.94), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.white.opacity(0.94), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
