@@ -43,6 +43,25 @@ public struct RecordingPixelSize: Equatable, Sendable {
     }
 }
 
+/// Parses ScreenCaptureKit sample-buffer attachments for video frame gating (testable without CMSampleBuffer).
+public enum RecordingScreenCaptureFrameGate: Sendable {
+    /// `SCFrameStatus.complete` — only complete frames carry displayable pixels.
+    public static let completeStatusRawValue = 0
+
+    /// Status is stored as `Int` or `NSNumber`, never as `SCFrameStatus` in attachments.
+    public static func statusRawValue(from attachment: [AnyHashable: Any], statusKey: AnyHashable) -> Int? {
+        guard let value = attachment[statusKey] else { return nil }
+        if let intValue = value as? Int { return intValue }
+        if let number = value as? NSNumber { return number.intValue }
+        return nil
+    }
+
+    public static func isCompleteFrame(statusRaw: Int?) -> Bool {
+        guard let statusRaw else { return true }
+        return statusRaw == completeStatusRawValue
+    }
+}
+
 public enum RecordingGeometry: Sendable {
     /// Converts display-local AppKit rect (bottom-left origin) to ScreenCaptureKit `sourceRect` (top-left, points)
     /// and even Retina pixel output dimensions for H.264.

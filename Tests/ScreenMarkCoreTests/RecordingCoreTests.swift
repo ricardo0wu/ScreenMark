@@ -4,6 +4,17 @@ import Testing
 
 @Suite("Region recording core models")
 struct RecordingCoreTests {
+    @Test("RecordingScreenCaptureFrameGate parses NSNumber status and gates non-complete frames")
+    func screenCaptureFrameGate() {
+        let key = "status"
+        #expect(RecordingScreenCaptureFrameGate.statusRawValue(from: [key: 0], statusKey: key) == 0)
+        #expect(RecordingScreenCaptureFrameGate.statusRawValue(from: [key: NSNumber(value: 0)], statusKey: key) == 0)
+        #expect(RecordingScreenCaptureFrameGate.statusRawValue(from: [key: "complete"], statusKey: key) == nil)
+        #expect(RecordingScreenCaptureFrameGate.isCompleteFrame(statusRaw: 0))
+        #expect(!RecordingScreenCaptureFrameGate.isCompleteFrame(statusRaw: 1))
+        #expect(RecordingScreenCaptureFrameGate.isCompleteFrame(statusRaw: nil))
+    }
+
     @Test("RecordingGeometry converts AppKit rect to SCK sourceRect and even pixel size")
     func recordingGeometryConversion() {
         let layout = RecordingGeometry.layout(

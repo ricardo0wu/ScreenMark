@@ -2,9 +2,13 @@ import AppKit
 import AVFoundation
 import CoreFoundation
 import CoreMedia
+import CoreVideo
 import Foundation
+import os
 @preconcurrency import ScreenCaptureKit
 import ScreenMarkCore
+
+private let recordingLogger = Logger(subsystem: "com.screenmark.app", category: "ScreenRecording")
 
 public struct RecordingResult: Sendable {
     public let fileURL: URL
@@ -85,6 +89,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
 
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
+    private var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
     private var audioInput: AVAssetWriterInput?
     private var outputURL: URL?
     private var pixelWidth = 0
@@ -162,17 +167,23 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
             }
         }
         do {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                writerQueue.async { [weak self] in
+                    guard let self else {
+                        cont.resume()
+                        return
+                    }
+                    self.stream = preparedStream
+                    self.isActive = true
+                    self.isPaused = false
+                    self.sessionClock.start(at: ProcessInfo.processInfo.systemUptime)
+                    cont.resume()
+                }
+            }
             try await preparedStream.startCapture()
         } catch {
             await rollbackFailedStartCapture(preparedStream: preparedStream)
             throw error
-        }
-        writerQueue.async { [weak self] in
-            guard let self else { return }
-            self.stream = preparedStream
-            self.isActive = true
-            self.isPaused = false
-            self.sessionClock.start(at: ProcessInfo.processInfo.systemUptime)
         }
     }
 
@@ -279,6 +290,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
             height: layout.sourceRect.height
         )
         config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.queueDepth = 5
         if captureSystemAudio {
             config.capturesAudio = true
             config.excludesCurrentProcessAudio = true
@@ -301,6 +313,14 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         vInput.expectsMediaDataInRealTime = true
         guard writer.canAdd(vInput) else { throw RecordingServiceError.writerFailed("video input") }
         writer.add(vInput)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: vInput,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: pixelWidth,
+                kCVPixelBufferHeightKey as String: pixelHeight
+            ]
+        )
 
         var aInput: AVAssetWriterInput?
         if captureSystemAudio || captureMic {
@@ -336,6 +356,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
 
         assetWriter = writer
         videoInput = vInput
+        pixelBufferAdaptor = adaptor
         audioInput = aInput
         self.outputURL = outputURL
         timeline.reset()
@@ -354,15 +375,19 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
 
         switch type {
         case .screen:
-            guard let videoInput, videoInput.isReadyForMoreMediaData else { return }
+            guard Self.isWritableScreenCaptureVideoFrame(sampleBuffer) else { return }
+            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            guard let videoInput, let adaptor = pixelBufferAdaptor else { return }
+            guard videoInput.isReadyForMoreMediaData else { return }
             guard let mappedSeconds = timeline.acceptVideo(sourceSeconds) else { return }
             let mappedPTS = CMTime(seconds: mappedSeconds, preferredTimescale: 600)
-            guard let retimed = copySampleBuffer(sampleBuffer, presentationTime: mappedPTS) else { return }
             if sessionStartPTS == nil {
                 writer.startSession(atSourceTime: mappedPTS)
                 sessionStartPTS = mappedPTS
             }
-            _ = videoInput.append(retimed)
+            if !adaptor.append(pixelBuffer, withPresentationTime: mappedPTS) {
+                recordingLogger.error("Pixel buffer append failed: \(writer.error?.localizedDescription ?? "unknown", privacy: .public)")
+            }
 
         case .audio:
             guard captureSystemAudio else { return }
@@ -434,6 +459,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         await teardownCapture()
 
         guard timeline.hasStartedSession else {
+            recordingLogger.error("No video frames written before stop (writer status \(String(describing: writer.status), privacy: .public))")
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: url)
             resetState()
@@ -487,9 +513,24 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         }
     }
 
+    private static func isWritableScreenCaptureVideoFrame(_ sampleBuffer: CMSampleBuffer) -> Bool {
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[AnyHashable: Any]],
+              let attachment = attachments.first else {
+            return CMSampleBufferGetImageBuffer(sampleBuffer) != nil
+        }
+        let statusKey = SCStreamFrameInfo.status
+        let raw = RecordingScreenCaptureFrameGate.statusRawValue(from: attachment, statusKey: statusKey)
+        if raw == nil, attachment[statusKey] != nil {
+            recordingLogger.debug("Unrecognized SCStreamFrameInfo.status attachment type")
+        }
+        guard RecordingScreenCaptureFrameGate.isCompleteFrame(statusRaw: raw) else { return false }
+        return CMSampleBufferGetImageBuffer(sampleBuffer) != nil
+    }
+
     private func resetState() {
         assetWriter = nil
         videoInput = nil
+        pixelBufferAdaptor = nil
         audioInput = nil
         outputURL = nil
         sessionStartPTS = nil
@@ -688,19 +729,27 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
     }
 
     private func copySampleBuffer(_ sampleBuffer: CMSampleBuffer, presentationTime: CMTime) -> CMSampleBuffer? {
+        var duration = CMSampleBufferGetDuration(sampleBuffer)
+        if !duration.isValid || duration.isIndefinite {
+            duration = CMTime(value: 1, timescale: 600)
+        }
         var timing = CMSampleTimingInfo(
-            duration: CMSampleBufferGetDuration(sampleBuffer),
+            duration: duration,
             presentationTimeStamp: presentationTime,
             decodeTimeStamp: .invalid
         )
         var copy: CMSampleBuffer?
-        guard CMSampleBufferCreateCopyWithNewTiming(
+        let status = CMSampleBufferCreateCopyWithNewTiming(
             allocator: kCFAllocatorDefault,
             sampleBuffer: sampleBuffer,
             sampleTimingEntryCount: 1,
             sampleTimingArray: &timing,
             sampleBufferOut: &copy
-        ) == noErr else { return nil }
+        )
+        guard status == noErr else {
+            recordingLogger.debug("CMSampleBufferCreateCopyWithNewTiming failed: \(status, privacy: .public)")
+            return nil
+        }
         return copy
     }
 }
@@ -714,6 +763,10 @@ private final class RecordingStreamBridge: NSObject, SCStreamOutput, SCStreamDel
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
         processor?.processStreamSample(sampleBuffer, type: outputType)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        recordingLogger.error("SCStream stopped with error: \(error.localizedDescription, privacy: .public)")
     }
 }
 
