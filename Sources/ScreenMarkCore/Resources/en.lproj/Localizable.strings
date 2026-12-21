@@ -372,6 +372,7 @@
 "error.recording.stream_failed" = "Screen capture stream failed: %@";
 "error.recording.not_active" = "No active recording.";
 "error.recording.already_active" = "A recording is already in progress.";
+"error.recording.no_frames_captured" = "No video frames were captured. Try again and keep recording for at least a moment before stopping.";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "Adjustable region capture & copy to clipboard (⌃⇧X)";

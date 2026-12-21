@@ -372,6 +372,7 @@
 "error.recording.stream_failed" = "屏幕采集失败：%@";
 "error.recording.not_active" = "当前没有进行中的录制。";
 "error.recording.already_active" = "已有录制正在进行。";
+"error.recording.no_frames_captured" = "未采集到任何视频画面。请重新录制并保持至少片刻后再停止。";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "框选区域截图并复制到剪贴板（⌃⇧X）";

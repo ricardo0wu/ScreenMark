@@ -135,6 +135,7 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
     var cancelCount = 0
     var failStart: Error?
     var failStop: Error?
+    var failStopWithNoFrames = false
     var microphoneDeniedOnStart = false
 
     func start(
@@ -167,6 +168,7 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
     func stop() async throws -> RecordingResult {
         stopCount += 1
         isRecording = false
+        if failStopWithNoFrames { throw RecordingServiceError.noFramesCaptured }
         if let failStop { throw failStop }
         return RecordingResult(
             fileURL: URL(fileURLWithPath: "/tmp/mock.mp4"),
@@ -572,6 +574,29 @@ struct ScreenMarkAppTests {
         await coordinator.stopAndSave()
         #expect(recording.stopCount == 1)
         #expect(!state.isRegionRecordingActive)
+    }
+
+    @Test("RecordingWorkflowCoordinator handles stop before first frame cleanly")
+    func recordingWorkflowCoordinatorNoFramesStop() async {
+        let recording = MockScreenRecordingService()
+        recording.failStopWithNoFrames = true
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { AppSettings() },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 0, y: 0, width: 80, height: 60))
+        try? await Task.sleep(for: .milliseconds(80))
+        await coordinator.stopAndSave()
+        #expect(!state.isAnyRegionRecordingFlowActive)
     }
 
     @Test("RecordingWorkflowCoordinator cancel clears recording state")

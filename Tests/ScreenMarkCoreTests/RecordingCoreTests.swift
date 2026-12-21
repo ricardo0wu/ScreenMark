@@ -65,6 +65,64 @@ struct RecordingCoreTests {
         #expect(first != second)
     }
 
+    @Test("RecordingMonotonicTimeline rejects decreasing PTS and allows pause-gap continuity")
+    func monotonicTimelinePauseGap() {
+        var timeline = RecordingMonotonicTimeline()
+        #expect(timeline.acceptVideo(1.0) == 1.0)
+        #expect(timeline.acceptVideo(2.0) == 2.0)
+        #expect(timeline.acceptVideo(1.5) == nil)
+        // Simulating dropped frames while paused: next accepted frame jumps forward in source time.
+        #expect(timeline.acceptVideo(6.0) == 6.0)
+        #expect(timeline.acceptAudio(0.5) == nil)
+        #expect(timeline.acceptAudio(2.5) == 2.5)
+        #expect(timeline.acceptAudio(2.4) == nil)
+    }
+
+    @Test("RecordingAudioPCM decodes planar SCK-style and interleaved mic-style PCM with audible mix")
+    func pcmDecodeAndMix() {
+        let planarLeft: [Float] = [0.25, -0.25, 0.5]
+        let planarRight: [Float] = [0.1, 0.2, 0.3]
+        let planarBytes = planarLeft + planarRight
+        let planarData = planarBytes.withUnsafeBufferPointer { Data(buffer: $0) }
+        let system = RecordingAudioPCM.decode(
+            data: planarData,
+            channelCount: 2,
+            bitsPerChannel: 32,
+            isFloat: true,
+            isPlanar: true
+        )
+        #expect(system?.peakMagnitude ?? 0 > 0.09)
+
+        let interleaved: [Float] = [0.2, 0.1, 0.4, -0.2, 0.05, 0.15]
+        let micData = interleaved.withUnsafeBufferPointer { Data(buffer: $0) }
+        let mic = RecordingAudioPCM.decode(
+            data: micData,
+            channelCount: 2,
+            bitsPerChannel: 32,
+            isFloat: true,
+            isPlanar: false
+        )
+        guard let system, let mic else {
+            Issue.record("Expected PCM decode success")
+            return
+        }
+        let mixed = AudioSampleMixer.mixStereo(
+            leftA: system.left, rightA: system.right,
+            leftB: mic.left, rightB: mic.right
+        )
+        #expect(mixed.left.count == 3)
+        #expect(mixed.left[0] > 0.35)
+        #expect(mixed.left.allSatisfy { abs($0) <= 1.0 })
+    }
+
+    @Test("RecordingMonotonicTimeline requires video before audio session")
+    func audioBeforeVideoDropped() {
+        var timeline = RecordingMonotonicTimeline()
+        #expect(timeline.acceptAudio(1.0) == nil)
+        #expect(timeline.acceptVideo(2.0) == 2.0)
+        #expect(timeline.hasStartedSession)
+    }
+
     @Test("AppSettings decodes without recording keys")
     func appSettingsBackwardCompatibleRecording() throws {
         let legacy = """

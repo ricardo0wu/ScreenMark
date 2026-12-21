@@ -131,6 +131,15 @@ public final class RecordingWorkflowCoordinator {
             baseFilename: RecordingOutputNaming.makeFilename()
         )
 
+        hudController.show(
+            screen: screen,
+            selectionRect: rect,
+            onPause: { [weak self] in Task { await self?.pauseRecording() } },
+            onResume: { [weak self] in Task { await self?.resumeRecording() } },
+            onStop: { [weak self] in Task { await self?.stopAndSave() } },
+            onCancel: { [weak self] in Task { await self?.cancelRecording() } }
+        )
+
         var excluded = excludedWindowNumbersProvider()
         excluded.formUnion(recordingWindowNumbers)
 
@@ -143,29 +152,23 @@ public final class RecordingWorkflowCoordinator {
                 outputURL: fileURL
             )
         } catch RecordingServiceError.microphonePermissionDenied {
+            hudController.hide()
             switch microphoneDeniedChoice() {
             case .recordWithoutMicrophone:
                 var cfg = audioConfig
                 cfg.captureMicrophone = false
                 await startRecording(on: screen, rect: rect, audioConfig: cfg)
             case .openSettings, .cancel:
+                hudController.hide()
                 cancelActiveRecording(restoreState: true)
             }
             return
         } catch {
+            hudController.hide()
             showBanner(L10n.format("recording.banner.failed", error.localizedDescription))
             cancelActiveRecording(restoreState: true)
             return
         }
-
-        hudController.show(
-            screen: screen,
-            selectionRect: rect,
-            onPause: { [weak self] in Task { await self?.pauseRecording() } },
-            onResume: { [weak self] in Task { await self?.resumeRecording() } },
-            onStop: { [weak self] in Task { await self?.stopAndSave() } },
-            onCancel: { [weak self] in Task { await self?.cancelRecording() } }
-        )
     }
 
     private func pauseRecording() async {
@@ -184,6 +187,9 @@ public final class RecordingWorkflowCoordinator {
             let result = try await recordingService.stop()
             finishRecordingState()
             presentCompletion(for: result)
+        } catch RecordingServiceError.noFramesCaptured {
+            showBanner(L10n.string("error.recording.no_frames_captured"))
+            cancelActiveRecording(restoreState: true)
         } catch {
             showBanner(L10n.format("recording.banner.failed", error.localizedDescription))
             cancelActiveRecording(restoreState: true)

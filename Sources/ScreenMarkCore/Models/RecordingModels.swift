@@ -198,3 +198,192 @@ public enum AudioSampleMixer: Sendable {
 private func tanh(_ x: Float) -> Float {
     Float(Darwin.tanh(Double(x)))
 }
+
+// MARK: - Writer timeline (monotonic output PTS in seconds)
+
+public struct RecordingMonotonicTimeline: Sendable, Equatable {
+    public private(set) var sessionStartSeconds: Double?
+    public private(set) var lastVideoSeconds: Double?
+    public private(set) var lastAudioSeconds: Double?
+
+    public var hasStartedSession: Bool { sessionStartSeconds != nil }
+
+    public init() {}
+
+    public mutating func reset() {
+        sessionStartSeconds = nil
+        lastVideoSeconds = nil
+        lastAudioSeconds = nil
+    }
+
+    /// Accept a video frame PTS (seconds). Returns output timeline seconds, or `nil` if the frame must be dropped.
+    @discardableResult
+    public mutating func acceptVideo(_ sourceSeconds: Double) -> Double? {
+        if let last = lastVideoSeconds, sourceSeconds <= last + 1e-9 {
+            return nil
+        }
+        lastVideoSeconds = sourceSeconds
+        if sessionStartSeconds == nil {
+            sessionStartSeconds = sourceSeconds
+        }
+        return sourceSeconds
+    }
+
+    /// Accept audio only after the writer session has started on the first video frame.
+    @discardableResult
+    public mutating func acceptAudio(_ sourceSeconds: Double) -> Double? {
+        guard let start = sessionStartSeconds else { return nil }
+        if sourceSeconds + 1e-9 < start { return nil }
+        if let last = lastAudioSeconds, sourceSeconds <= last + 1e-9 {
+            return nil
+        }
+        lastAudioSeconds = sourceSeconds
+        return sourceSeconds
+    }
+}
+
+// MARK: - PCM decode & mix helpers (testable without AVFoundation)
+
+public struct RecordingStereoPCM: Sendable, Equatable {
+    public var left: [Float]
+    public var right: [Float]
+
+    public init(left: [Float], right: [Float]) {
+        self.left = left
+        self.right = right
+    }
+
+    public var frameCount: Int { min(left.count, right.count) }
+
+    public var peakMagnitude: Float {
+        var peak: Float = 0
+        for i in 0..<frameCount {
+            peak = max(peak, abs(left[i]), abs(right[i]))
+        }
+        return peak
+    }
+}
+
+public enum RecordingAudioPCM: Sendable {
+    public static func stereoFromInterleavedFloat32(_ interleaved: [Float]) -> RecordingStereoPCM? {
+        guard interleaved.count >= 2, interleaved.count % 2 == 0 else { return nil }
+        let frames = interleaved.count / 2
+        var left = [Float]()
+        var right = [Float]()
+        left.reserveCapacity(frames)
+        right.reserveCapacity(frames)
+        for i in 0..<frames {
+            left.append(interleaved[i * 2])
+            right.append(interleaved[i * 2 + 1])
+        }
+        return RecordingStereoPCM(left: left, right: right)
+    }
+
+    public static func stereoFromPlanarFloat32(left: [Float], right: [Float]) -> RecordingStereoPCM? {
+        guard !left.isEmpty, left.count == right.count else { return nil }
+        return RecordingStereoPCM(left: left, right: right)
+    }
+
+    public static func stereoFromInterleavedInt16(_ interleaved: [Int16]) -> RecordingStereoPCM? {
+        guard interleaved.count >= 2, interleaved.count % 2 == 0 else { return nil }
+        let frames = interleaved.count / 2
+        let scale: Float = 1.0 / Float(Int16.max)
+        var left = [Float]()
+        var right = [Float]()
+        left.reserveCapacity(frames)
+        right.reserveCapacity(frames)
+        for i in 0..<frames {
+            left.append(Float(interleaved[i * 2]) * scale)
+            right.append(Float(interleaved[i * 2 + 1]) * scale)
+        }
+        return RecordingStereoPCM(left: left, right: right)
+    }
+
+    public static func upmixMonoToStereo(_ mono: [Float]) -> RecordingStereoPCM {
+        RecordingStereoPCM(left: mono, right: mono)
+    }
+
+  /// Decode raw PCM bytes into canonical stereo Float32 (48 kHz framing assumed by caller).
+    public static func decode(
+        data: Data,
+        channelCount: Int,
+        bitsPerChannel: Int,
+        isFloat: Bool,
+        isPlanar: Bool
+    ) -> RecordingStereoPCM? {
+        guard channelCount >= 1, bitsPerChannel == 16 || bitsPerChannel == 32 else { return nil }
+        if isFloat {
+            let floats: [Float] = data.withUnsafeBytes { raw in
+                let buf = raw.bindMemory(to: Float.self)
+                return Array(buf)
+            }
+            if isPlanar {
+                guard channelCount >= 2 else {
+                    return upmixMonoToStereo(floats)
+                }
+                let frames = floats.count / channelCount
+                guard frames > 0 else { return nil }
+                var left = [Float]()
+                var right = [Float]()
+                left.reserveCapacity(frames)
+                right.reserveCapacity(frames)
+                for i in 0..<frames {
+                    left.append(floats[i])
+                    right.append(floats[i + frames])
+                }
+                return RecordingStereoPCM(left: left, right: right)
+            }
+            if channelCount == 1 {
+                return upmixMonoToStereo(floats)
+            }
+            return stereoFromInterleavedFloat32(floats)
+        }
+        let samples: [Int16] = data.withUnsafeBytes { raw in
+            let buf = raw.bindMemory(to: Int16.self)
+            return Array(buf)
+        }
+        if channelCount == 1 {
+            let mono = samples.map { Float($0) / Float(Int16.max) }
+            return upmixMonoToStereo(mono)
+        }
+        return stereoFromInterleavedInt16(samples)
+    }
+}
+
+/// Bounded FIFO for pairing ScreenCaptureKit system-audio chunks with microphone callbacks.
+public struct RecordingStereoPCMRingBuffer: Sendable {
+    public struct Entry: Sendable, Equatable {
+        public var pcm: RecordingStereoPCM
+        public var timestampSeconds: Double
+        public init(pcm: RecordingStereoPCM, timestampSeconds: Double) {
+            self.pcm = pcm
+            self.timestampSeconds = timestampSeconds
+        }
+    }
+
+    public let capacity: Int
+    private var entries: [Entry]
+
+    public init(capacity: Int = 8) {
+        self.capacity = max(1, capacity)
+        self.entries = []
+    }
+
+    public var isEmpty: Bool { entries.isEmpty }
+
+    public mutating func push(_ entry: Entry) {
+        entries.append(entry)
+        if entries.count > capacity {
+            entries.removeFirst(entries.count - capacity)
+        }
+    }
+
+    public mutating func pop() -> Entry? {
+        guard !entries.isEmpty else { return nil }
+        return entries.removeFirst()
+    }
+
+    public mutating func clear() {
+        entries.removeAll()
+    }
+}

@@ -169,6 +169,7 @@ private final class RecordingControlPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         ignoresMouseEvents = false
+        isMovableByWindowBackground = true
         hasShadow = true
         isReleasedWhenClosed = false
         hosting.frame = contentView?.bounds ?? .zero
