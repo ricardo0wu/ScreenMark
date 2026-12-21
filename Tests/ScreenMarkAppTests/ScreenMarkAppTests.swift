@@ -577,6 +577,19 @@ struct ScreenMarkAppTests {
         #expect(store.items.first?.pixelWidth == snapshot.width)
     }
 
+    @Test("Clothesline hang layout spaces three cards 20pt apart on a 348pt rope")
+    func clotheslineHangLayoutThreeCards() {
+        #expect(ClotheslineHangLayout.naturalRopeWidth(itemCount: 3) == 348)
+        let rope3: CGFloat = 348
+        #expect(ClotheslineHangLayout.cardCenterX(index: 1, itemCount: 3, ropeWidth: rope3)
+            - ClotheslineHangLayout.cardCenterX(index: 0, itemCount: 3, ropeWidth: rope3) == 104)
+    }
+
+    @Test("Clothesline hang layout enforces minimum rope width for a single card")
+    func clotheslineHangLayoutSingleCard() {
+        #expect(ClotheslineHangLayout.ropeWidth(itemCount: 1) == 336)
+    }
+
     @Test("Clothesline panel policy shows empty rope when user opens from menu bar")
     func clotheslinePanelVisibilityPolicy() {
         #expect(!ClotheslinePanelPolicy.shouldShow(itemCount: 0, showsEmptyLine: false))

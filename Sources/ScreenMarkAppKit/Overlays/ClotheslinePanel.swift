@@ -57,6 +57,55 @@ struct ClotheslineRopeShape: Shape {
   }
 }
 
+/// Horizontal hang layout: snug rope span, card spacing, and panel width budgets.
+enum ClotheslineHangLayout {
+  static let cardWidth: CGFloat = 84
+  static let cardGap: CGFloat = 20
+  static let ropeEndInset: CGFloat = 28
+  static let minRopeWidth: CGFloat = 336
+  static let maxVisibleRopeWidth: CGFloat = 480
+  static let trailingControlsWidth: CGFloat = 88
+  static let ropeBaselineY: CGFloat = 16
+  static let ropeDip: CGFloat = 10
+  static let hangAreaHeight: CGFloat = 118
+
+  static func naturalRopeWidth(itemCount: Int) -> CGFloat {
+    let count = max(itemCount, 1)
+    let cards = CGFloat(count) * cardWidth + CGFloat(max(0, count - 1)) * cardGap
+    return ropeEndInset * 2 + cards
+  }
+
+  static func ropeWidth(itemCount: Int) -> CGFloat {
+    max(minRopeWidth, naturalRopeWidth(itemCount: itemCount))
+  }
+
+  static func cardCenterX(index: Int, itemCount: Int, ropeWidth: CGFloat) -> CGFloat {
+    guard itemCount > 0 else { return ropeWidth * 0.5 }
+    let contentWidth = CGFloat(itemCount) * cardWidth + CGFloat(max(0, itemCount - 1)) * cardGap
+    let groupStart = (ropeWidth - contentWidth) * 0.5
+    return groupStart + cardWidth * 0.5 + CGFloat(index) * (cardWidth + cardGap)
+  }
+
+  static func expandedPanelWidth(itemCount: Int, screenVisibleWidth: CGFloat) -> CGFloat {
+    let rope = min(maxVisibleRopeWidth, ropeWidth(itemCount: itemCount))
+    let desired = rope + trailingControlsWidth + 36
+    return min(screenVisibleWidth - 32, max(360, desired))
+  }
+}
+
+enum ClotheslineCardMetrics {
+  static let ropeLineFromTop: CGFloat = 8
+  static let totalHeight: CGFloat = 96
+
+  static func centerY(onRopeY ropeY: CGFloat) -> CGFloat {
+    ropeY + (totalHeight * 0.5 - ropeLineFromTop)
+  }
+
+  static var ropeAnchorUnitPoint: UnitPoint {
+    UnitPoint(x: 0.5, y: ropeLineFromTop / totalHeight)
+  }
+}
+
 // MARK: - Manager
 
 @MainActor
@@ -339,8 +388,7 @@ final class ClotheslinePanel: NSPanel {
       if collapsed {
         return min(vf.width - 24, 300)
       }
-      let photoSpan = CGFloat(max(itemCount, 1)) * 88 + 140
-      return min(vf.width - 32, max(400, photoSpan))
+      return ClotheslineHangLayout.expandedPanelWidth(itemCount: itemCount, screenVisibleWidth: vf.width)
     }()
 
     let height: CGFloat = {
@@ -405,46 +453,78 @@ struct ClotheslineShelfView: View {
   }
 
   private var expandedClothesline: some View {
-    GeometryReader { geo in
-      let ropeWidth = geo.size.width - 56
-      let curve = ClotheslineRopeCurve(width: ropeWidth, baselineY: 16, centerDip: 10)
-      let ropeOriginX: CGFloat = 28
+    let itemCount = viewModel.items.count
 
+    return HStack(alignment: .top, spacing: 12) {
+      if viewModel.items.isEmpty, viewModel.showsEmptyLine {
+        emptyRopeStrip
+      } else {
+        ropeAndPhotosRow(itemCount: itemCount)
+      }
+
+      if viewModel.items.isEmpty, viewModel.showsEmptyLine {
+        closeEmptyButton
+          .padding(.top, 2)
+      } else {
+        trailingControls
+          .padding(.top, 4)
+      }
+    }
+    .padding(.horizontal, 10)
+    .padding(.top, 4)
+  }
+
+  private var emptyRopeStrip: some View {
+    let ropeWidth = ClotheslineHangLayout.minRopeWidth
+    let curve = ClotheslineRopeCurve(
+      width: ropeWidth,
+      baselineY: ClotheslineHangLayout.ropeBaselineY,
+      centerDip: ClotheslineHangLayout.ropeDip
+    )
+    return ZStack(alignment: .top) {
+      ropeLayer(curve: curve, originX: 0, width: ropeWidth)
+        .frame(width: ropeWidth + 6, height: 36, alignment: .topLeading)
+      emptyStateHint
+        .padding(.top, 38)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func ropeAndPhotosRow(itemCount: Int) -> some View {
+    let ropeWidth = ClotheslineHangLayout.ropeWidth(itemCount: itemCount)
+    let curve = ClotheslineRopeCurve(
+      width: ropeWidth,
+      baselineY: ClotheslineHangLayout.ropeBaselineY,
+      centerDip: ClotheslineHangLayout.ropeDip
+    )
+    let scrollWidth = min(ropeWidth + 8, ClotheslineHangLayout.maxVisibleRopeWidth)
+
+    return ScrollView(.horizontal, showsIndicators: false) {
       ZStack(alignment: .topLeading) {
-        ropeLayer(curve: curve, originX: ropeOriginX, width: ropeWidth)
+        ropeLayer(curve: curve, originX: 0, width: ropeWidth)
+          .frame(width: ropeWidth + 6, height: 36, alignment: .topLeading)
 
-        if viewModel.items.isEmpty, viewModel.showsEmptyLine {
-          emptyStateHint
-            .position(x: geo.size.width * 0.5, y: 58)
-          closeEmptyButton
-            .position(x: geo.size.width - 22, y: 14)
-        } else {
-          ForEach(Array(viewModel.items.enumerated()), id: \.element.id) { index, item in
-            let fraction = viewModel.items.count <= 1
-              ? 0.5
-              : CGFloat(index) / CGFloat(viewModel.items.count - 1)
-            let anchor = curve.point(atFraction: fraction)
-            ClotheslineCardView(
-              item: item,
-              viewModel: viewModel,
-              index: index
-            )
+        ForEach(Array(viewModel.items.enumerated()), id: \.element.id) { index, item in
+          let centerX = ClotheslineHangLayout.cardCenterX(
+            index: index,
+            itemCount: itemCount,
+            ropeWidth: ropeWidth
+          )
+          let ropeY = curve.y(atX: centerX)
+          ClotheslineCardView(item: item, viewModel: viewModel, index: index)
             .position(
-              x: ropeOriginX + anchor.x,
-              y: anchor.y + 52
+              x: centerX,
+              y: ClotheslineCardMetrics.centerY(onRopeY: ropeY)
             )
             .transition(.asymmetric(
               insertion: .scale(scale: 0.82).combined(with: .offset(y: -24)),
               removal: .opacity.combined(with: .offset(y: 12))
             ))
-          }
-
-          trailingControls
-            .position(x: geo.size.width - 52, y: 20)
         }
       }
+      .frame(width: ropeWidth + 4, height: ClotheslineHangLayout.hangAreaHeight, alignment: .topLeading)
     }
-    .padding(.top, 4)
+    .frame(width: scrollWidth, height: ClotheslineHangLayout.hangAreaHeight, alignment: .topLeading)
   }
 
   private func ropeLayer(curve: ClotheslineRopeCurve, originX: CGFloat, width: CGFloat) -> some View {
@@ -524,10 +604,10 @@ struct ClotheslineShelfView: View {
   }
 
   private var trailingControls: some View {
-    VStack(spacing: 6) {
+    VStack(spacing: 5) {
       Button { viewModel.onToggleCollapsed?() } label: {
         Image(systemName: "chevron.up.circle.fill")
-          .font(.system(size: 15))
+          .font(.system(size: 14))
           .symbolRenderingMode(.hierarchical)
           .foregroundStyle(Color(hex: 0xC4A574))
       }
@@ -535,12 +615,18 @@ struct ClotheslineShelfView: View {
       .help(L10n.string("clothesline.collapse_tooltip"))
 
       if viewModel.items.count > 0 {
-        collectButton(compact: false)
+        collectButton(compact: true)
       }
     }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 6)
-    .background(controlCapsuleBackground)
+    .padding(.horizontal, 6)
+    .padding(.vertical, 5)
+    .background(
+      Capsule(style: .continuous)
+        .fill(.ultraThinMaterial)
+        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+    )
+    .shadow(color: .black.opacity(0.1), radius: 4, y: 1)
+    .fixedSize()
   }
 
   private var collapsedCapsuleBackground: some View {
@@ -548,13 +634,6 @@ struct ClotheslineShelfView: View {
       .fill(.ultraThinMaterial)
       .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.7))
       .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
-  }
-
-  private var controlCapsuleBackground: some View {
-    RoundedRectangle(cornerRadius: 10, style: .continuous)
-      .fill(.ultraThinMaterial)
-      .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.6))
-      .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
   }
 
   private var compactCollectButton: some View {
@@ -616,8 +695,9 @@ private struct ClotheslineCardView: View {
       woodenClothespin
       polaroidCard
     }
-    .rotationEffect(.degrees(isHovered ? 0 : tilt))
-    .scaleEffect(isHovered ? 1.06 : 1.0, anchor: .top)
+    .frame(width: ClotheslineHangLayout.cardWidth, height: ClotheslineCardMetrics.totalHeight, alignment: .top)
+    .rotationEffect(.degrees(isHovered ? 0 : tilt), anchor: ClotheslineCardMetrics.ropeAnchorUnitPoint)
+    .scaleEffect(isHovered ? 1.06 : 1.0, anchor: ClotheslineCardMetrics.ropeAnchorUnitPoint)
     .offset(y: isHovered ? -6 : 0)
     .animation(.spring(response: 0.32, dampingFraction: 0.72), value: isHovered)
     .onHover { isHovered = $0 }
@@ -631,21 +711,21 @@ private struct ClotheslineCardView: View {
   }
 
   private var woodenClothespin: some View {
-    ZStack {
+    ZStack(alignment: .top) {
       RoundedRectangle(cornerRadius: 1.5, style: .continuous)
         .fill(Color(hex: 0xD4A574))
-        .frame(width: 9, height: 15)
-        .offset(x: -4.5, y: 1)
+        .frame(width: 9, height: 14)
+        .offset(x: -4.5, y: 0)
       RoundedRectangle(cornerRadius: 1.5, style: .continuous)
         .fill(Color(hex: 0xB8895A))
-        .frame(width: 9, height: 15)
-        .offset(x: 4.5, y: 1)
+        .frame(width: 9, height: 14)
+        .offset(x: 4.5, y: 0)
       RoundedRectangle(cornerRadius: 0.5, style: .continuous)
         .fill(Color(white: 0.55))
         .frame(width: 14, height: 2.5)
-        .offset(y: -2)
+        .offset(y: ClotheslineCardMetrics.ropeLineFromTop)
     }
-    .offset(y: 6)
+    .frame(height: ClotheslineCardMetrics.ropeLineFromTop + 10, alignment: .top)
   }
 
   private var polaroidCard: some View {
@@ -657,7 +737,7 @@ private struct ClotheslineCardView: View {
         Spacer(minLength: 0)
           .frame(height: 12)
       }
-      .padding(.top, 4)
+      .padding(.top, 2)
       .padding(.horizontal, 4)
       .background(
         RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -710,7 +790,9 @@ enum ClotheslinePreviewSnapshot {
     viewModel.items = items
     viewModel.isCollapsed = false
 
-    let size = NSSize(width: 720, height: 200)
+    let ropeW = ClotheslineHangLayout.ropeWidth(itemCount: items.count)
+    let previewW = ropeW + ClotheslineHangLayout.trailingControlsWidth + 48
+    let size = NSSize(width: max(520, previewW), height: 200)
     let container = NSView(frame: NSRect(origin: .zero, size: size))
     container.wantsLayer = true
 
@@ -724,7 +806,7 @@ enum ClotheslinePreviewSnapshot {
     container.addSubview(rightBG)
 
     let hosting = NSHostingView(rootView: ClotheslineShelfView(viewModel: viewModel))
-    hosting.frame = NSRect(x: 40, y: 16, width: size.width - 80, height: 168)
+    hosting.frame = NSRect(x: 24, y: 16, width: size.width - 48, height: 168)
     container.addSubview(hosting)
     hosting.layoutSubtreeIfNeeded()
 
