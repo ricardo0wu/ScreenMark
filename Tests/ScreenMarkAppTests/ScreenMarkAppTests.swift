@@ -682,6 +682,7 @@ struct ScreenMarkAppTests {
         let controller = AppController(dependencies: AppDependencies(
             hotKeyService: MockHotKeyService(),
             screenCapture: capture,
+            recordingService: MockScreenRecordingService(),
             textRecognizer: MockTextRecognizer(),
             permissions: MockPermissions(),
             pasteboard: pasteboard,
