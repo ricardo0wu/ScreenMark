@@ -176,7 +176,7 @@ enum ClotheslineHangLayout {
   static let ropeEndInset: CGFloat = 28
   static let minRopeWidth: CGFloat = 336
   static let maxVisibleRopeWidth: CGFloat = 480
-  static let trailingControlsWidth: CGFloat = 120
+  static let trailingControlsWidth: CGFloat = 90
   static let ropeBaselineY: CGFloat = 16
   static let ropeDip: CGFloat = 10
   static let hangAreaHeight: CGFloat = 118
@@ -218,6 +218,19 @@ enum ClotheslineCardMetrics {
   }
 }
 
+// MARK: - Native context menu target
+
+@MainActor
+private final class ClotheslineContextMenuTarget: NSObject {
+  static let shared = ClotheslineContextMenuTarget()
+  weak var manager: ClotheslineManager?
+
+  @objc func copyAll() { manager?.copyAllItems() }
+  @objc func collectAll() { _ = manager?.collectAll() }
+  @objc func hide() { manager?.hideClothesline() }
+  @objc func resetPosition() { manager?.resetPosition() }
+}
+
 // MARK: - Manager
 
 @MainActor
@@ -235,8 +248,14 @@ public final class ClotheslineManager {
 
   private var anchoredScreenFrame: CGRect?
   private var hoverPreviewTask: Task<Void, Never>?
+  private var isManuallyHidden = false
 
   public var itemCount: Int { store.items.count }
+  public var isHiddenByUser: Bool { isManuallyHidden }
+  public var isPanelVisible: Bool {
+    guard let panel, !isManuallyHidden else { return false }
+    return panel.isVisible
+  }
   public var windowNumber: Int? { panel?.windowNumber }
   public var windowNumbers: [Int] {
     var nums: [Int] = []
@@ -294,6 +313,11 @@ public final class ClotheslineManager {
       self?.hideHoverPreview()
       self?.dismissEmptyClothesline()
     }
+    viewModel.onHide = { [weak self] in self?.hideClothesline() }
+    viewModel.nativeContextMenuProvider = { [weak self] in
+      guard let self else { return NSMenu() }
+      return self.makeNativeContextMenu()
+    }
     viewModel.onCardHover = { [weak self] item, cardBottomCenter in
       self?.handleCardHover(item: item, cardBottomCenter: cardBottomCenter)
     }
@@ -317,6 +341,7 @@ public final class ClotheslineManager {
   }
 
   public func showClothesline(preferredScreen: NSScreen? = nil) {
+    isManuallyHidden = false
     let screen = preferredScreen ?? targetScreen()
     anchor(to: screen)
     if store.items.isEmpty {
@@ -325,6 +350,12 @@ public final class ClotheslineManager {
     setCollapsed(false)
     viewModel.isCollapsed = false
     updatePanelVisibility()
+  }
+
+  public func hideClothesline() {
+    isManuallyHidden = true
+    hideHoverPreview()
+    panel?.orderOut(nil)
   }
 
   public func dismissEmptyClothesline() {
@@ -338,6 +369,7 @@ public final class ClotheslineManager {
     pixelHeight: Int,
     on screen: NSScreen? = nil
   ) {
+    isManuallyHidden = false
     if let screen {
       anchor(to: screen)
     }
@@ -480,8 +512,29 @@ public final class ClotheslineManager {
     panel?.relayout(for: targetScreen())
   }
 
+  func makeNativeContextMenu() -> NSMenu {
+    let menu = NSMenu()
+    if store.items.count > 0 {
+      menu.addItem(withTitle: L10n.string("clothesline.copy_all"), action: #selector(ClotheslineContextMenuTarget.copyAll), keyEquivalent: "")
+      menu.addItem(withTitle: L10n.format("clothesline.collect_count", store.items.count), action: #selector(ClotheslineContextMenuTarget.collectAll), keyEquivalent: "")
+      menu.addItem(.separator())
+    }
+    menu.addItem(withTitle: L10n.string("clothesline.hide"), action: #selector(ClotheslineContextMenuTarget.hide), keyEquivalent: "")
+    menu.addItem(withTitle: L10n.string("menubar.clothesline_reset_position"), action: #selector(ClotheslineContextMenuTarget.resetPosition), keyEquivalent: "")
+    ClotheslineContextMenuTarget.shared.manager = self
+    for item in menu.items {
+      item.target = ClotheslineContextMenuTarget.shared
+    }
+    return menu
+  }
+
   private func updatePanelVisibility() {
     guard let panel else { return }
+    if isManuallyHidden {
+      hideHoverPreview()
+      panel.orderOut(nil)
+      return
+    }
     if ClotheslinePanelPolicy.shouldShow(
       itemCount: store.items.count,
       showsEmptyLine: viewModel.showsEmptyLine
@@ -526,6 +579,8 @@ final class ClotheslineViewModel: ObservableObject {
   var onDismissEmpty: (() -> Void)?
   var onCardHover: ((ClotheslineItem?, NSPoint?) -> Void)?
   var onCardDragBegan: (() -> Void)?
+  var onHide: (() -> Void)?
+  var nativeContextMenuProvider: (() -> NSMenu)?
   var cardBottomCenterInScreen: ((CGRect) -> NSPoint?)?
   @Published var copyAllAcknowledged = false
 
@@ -623,21 +678,25 @@ private struct ClotheslineHoverPreviewView: View {
 
 struct ClotheslineWindowDragView: NSViewRepresentable {
   var onDoubleClickReset: (() -> Void)?
+  var contextMenuProvider: (() -> NSMenu)?
 
   func makeNSView(context: Context) -> ClotheslineWindowDragHandleView {
     let view = ClotheslineWindowDragHandleView()
     view.onDoubleClickReset = onDoubleClickReset
+    view.contextMenuProvider = contextMenuProvider
     return view
   }
 
   func updateNSView(_ nsView: ClotheslineWindowDragHandleView, context: Context) {
     nsView.onDoubleClickReset = onDoubleClickReset
+    nsView.contextMenuProvider = contextMenuProvider
   }
 }
 
 @MainActor
 final class ClotheslineWindowDragHandleView: NSView {
   var onDoubleClickReset: (() -> Void)?
+  var contextMenuProvider: (() -> NSMenu)?
   private var trackingArea: NSTrackingArea?
 
   override var isFlipped: Bool { true }
@@ -669,6 +728,16 @@ final class ClotheslineWindowDragHandleView: NSView {
       return
     }
     window?.performDrag(with: event)
+  }
+
+  override func rightMouseDown(with event: NSEvent) {
+    if let menu = contextMenuProvider?() {
+      NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+  }
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    contextMenuProvider?()
   }
 }
 
@@ -791,10 +860,78 @@ final class ClotheslinePanel: NSPanel, NSWindowDelegate {
   }
 }
 
+// MARK: - SwiftUI airy control pill
+
+private struct ClotheslineAiryActionPill: View {
+  let systemName: String
+  let title: String
+  let fill: Color
+  let action: () -> Void
+
+  @State private var isHovered = false
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 4) {
+        Image(systemName: systemName)
+          .font(.system(size: 10, weight: .semibold))
+        Text(title)
+          .font(.system(size: 10.5, weight: .medium))
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+      }
+      .foregroundStyle(.primary.opacity(0.9))
+      .shadow(color: .black.opacity(0.45), radius: 0.6, y: 0.6)
+      .shadow(color: .white.opacity(0.35), radius: 0.4, y: -0.4)
+      .frame(maxWidth: .infinity)
+      .frame(height: 23)
+      .padding(.horizontal, 5)
+      .background(
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+          .fill(fill.opacity(isHovered ? 0.34 : 1.0))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .strokeBorder(Color.primary.opacity(isHovered ? 0.22 : 0.14), lineWidth: 0.75)
+          )
+      )
+    }
+    .buttonStyle(.plain)
+    .onHover { isHovered = $0 }
+  }
+}
+
 // MARK: - SwiftUI Shelf
 
 struct ClotheslineShelfView: View {
   @ObservedObject var viewModel: ClotheslineViewModel
+
+  private func windowDragView(width: CGFloat? = nil, height: CGFloat? = nil) -> some View {
+    Group {
+      if let width, let height {
+        ClotheslineWindowDragView(
+          onDoubleClickReset: { viewModel.onResetPosition?() },
+          contextMenuProvider: { viewModel.nativeContextMenuProvider?() ?? NSMenu() }
+        )
+        .frame(width: width, height: height)
+      } else {
+        ClotheslineWindowDragView(
+          onDoubleClickReset: { viewModel.onResetPosition?() },
+          contextMenuProvider: { viewModel.nativeContextMenuProvider?() ?? NSMenu() }
+        )
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var clotheslineWindowContextMenu: some View {
+    if viewModel.items.count > 0 {
+      Button(L10n.string("clothesline.copy_all")) { viewModel.onCopyAll?() }
+      Button(L10n.format("clothesline.collect_count", viewModel.items.count)) { viewModel.onCollectAll?() }
+      Divider()
+    }
+    Button(L10n.string("clothesline.hide")) { viewModel.onHide?() }
+    Button(L10n.string("menubar.clothesline_reset_position")) { viewModel.onResetPosition?() }
+  }
 
   var body: some View {
     Group {
@@ -810,7 +947,7 @@ struct ClotheslineShelfView: View {
 
   private var collapsedBar: some View {
     ZStack {
-      ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
+      windowDragView()
       HStack(spacing: 8) {
       ropePinDot
       Text(L10n.format("clothesline.collapsed_title", viewModel.items.count))
@@ -832,6 +969,7 @@ struct ClotheslineShelfView: View {
       .padding(.vertical, 6)
     }
     .background(collapsedCapsuleBackground)
+    .contextMenu { clotheslineWindowContextMenu }
   }
 
   private var expandedClothesline: some View {
@@ -864,8 +1002,7 @@ struct ClotheslineShelfView: View {
       centerDip: ClotheslineHangLayout.ropeDip
     )
     return ZStack(alignment: .top) {
-      ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
-        .frame(width: ropeWidth + 6, height: 40)
+      windowDragView(width: ropeWidth + 6, height: 40)
       ropeLayer(curve: curve, originX: 0, width: ropeWidth)
         .frame(width: ropeWidth + 6, height: 36, alignment: .topLeading)
         .allowsHitTesting(false)
@@ -873,6 +1010,7 @@ struct ClotheslineShelfView: View {
         .padding(.top, 38)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .contextMenu { clotheslineWindowContextMenu }
   }
 
   private func ropeAndPhotosRow(itemCount: Int) -> some View {
@@ -886,8 +1024,7 @@ struct ClotheslineShelfView: View {
 
     return ScrollView(.horizontal, showsIndicators: false) {
       ZStack(alignment: .topLeading) {
-        ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
-          .frame(width: ropeWidth + 6, height: 38)
+        windowDragView(width: ropeWidth + 6, height: 38)
           .zIndex(0)
 
         ropeLayer(curve: curve, originX: 0, width: ropeWidth)
@@ -917,6 +1054,7 @@ struct ClotheslineShelfView: View {
       .frame(width: ropeWidth + 4, height: ClotheslineHangLayout.hangAreaHeight + 10, alignment: .topLeading)
     }
     .frame(width: scrollWidth, height: ClotheslineHangLayout.hangAreaHeight + 10, alignment: .topLeading)
+    .contextMenu { clotheslineWindowContextMenu }
   }
 
   private func ropeLayer(curve: ClotheslineRopeCurve, originX: CGFloat, width: CGFloat) -> some View {
@@ -996,14 +1134,13 @@ struct ClotheslineShelfView: View {
   }
 
   private var trailingControls: some View {
-    VStack(spacing: 6) {
-      HStack(spacing: 6) {
+    VStack(spacing: 4) {
+      HStack(spacing: 4) {
         ZStack(alignment: .leading) {
-          ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
-            .frame(width: 44, height: 18)
+          windowDragView(width: 36, height: 16)
           Image(systemName: "line.3.horizontal")
-            .font(.system(size: 7.5, weight: .bold))
-            .foregroundStyle(.primary.opacity(0.38))
+            .font(.system(size: 6.5, weight: .bold))
+            .foregroundStyle(.primary.opacity(0.34))
             .allowsHitTesting(false)
         }
         .help(L10n.string("clothesline.drag_handle_tooltip"))
@@ -1012,81 +1149,48 @@ struct ClotheslineShelfView: View {
 
         Button { viewModel.onToggleCollapsed?() } label: {
           Image(systemName: "chevron.up.circle.fill")
-            .font(.system(size: 15))
+            .font(.system(size: 16))
             .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(Color(hex: 0xC4A574))
+            .foregroundStyle(Color(hex: 0xC4A574).opacity(0.92))
         }
         .buttonStyle(.plain)
         .help(L10n.string("clothesline.collapse_tooltip"))
       }
 
       if viewModel.items.count > 0 {
-        Button { viewModel.onCopyAll?() } label: {
-          HStack(spacing: 5) {
-            Image(systemName: viewModel.copyAllAcknowledged ? "checkmark.circle.fill" : "doc.on.doc")
-              .font(.system(size: 10.5, weight: .semibold))
-            Text(L10n.string("clothesline.copy_all"))
-              .font(.system(size: 10.5, weight: .semibold))
-              .lineLimit(1)
-              .minimumScaleFactor(0.85)
-          }
-          .foregroundStyle(.white.opacity(viewModel.copyAllAcknowledged ? 0.95 : 0.9))
-          .frame(maxWidth: .infinity)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 6)
-          .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .fill(
-                viewModel.copyAllAcknowledged
-                  ? Color(hex: 0x3D9A5F).opacity(0.55)
-                  : Color.white.opacity(0.14)
-              )
-          )
-        }
-        .buttonStyle(.plain)
+        ClotheslineAiryActionPill(
+          systemName: viewModel.copyAllAcknowledged ? "checkmark.circle.fill" : "doc.on.doc",
+          title: L10n.string("clothesline.copy_all"),
+          fill: viewModel.copyAllAcknowledged
+            ? Color(hex: 0x3D9A5F).opacity(0.38)
+            : Color.white.opacity(0.14),
+          action: { viewModel.onCopyAll?() }
+        )
         .help(L10n.string("clothesline.copy_all_tooltip"))
         .accessibilityLabel(L10n.string("clothesline.copy_all"))
 
-        Button { viewModel.onCollectAll?() } label: {
-          HStack(spacing: 5) {
-            Image(systemName: "tshirt")
-              .font(.system(size: 10.5, weight: .semibold))
-            Text(L10n.format("clothesline.collect_count", viewModel.items.count))
-              .font(.system(size: 10.5, weight: .semibold))
-              .lineLimit(1)
-              .minimumScaleFactor(0.85)
-          }
-          .foregroundStyle(Color(white: 0.12))
-          .frame(maxWidth: .infinity)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 6)
-          .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-              .fill(
-                LinearGradient(
-                  colors: [Color(hex: 0xF5E6D3), Color(hex: 0xE8C9A8)],
-                  startPoint: .top,
-                  endPoint: .bottom
-                )
-              )
-          )
-        }
-        .buttonStyle(.plain)
+        ClotheslineAiryActionPill(
+          systemName: "tshirt",
+          title: L10n.format("clothesline.collect_count", viewModel.items.count),
+          fill: Color(hex: 0xE8C9A8).opacity(0.22),
+          action: { viewModel.onCollectAll?() }
+        )
         .help(L10n.string("clothesline.collect_tooltip"))
         .accessibilityLabel(L10n.string("clothesline.collect"))
       }
     }
-    .padding(8)
+    .padding(5)
     .frame(width: ClotheslineHangLayout.trailingControlsWidth)
     .background(
-      RoundedRectangle(cornerRadius: 14, style: .continuous)
-        .fill(.ultraThinMaterial)
+      RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .fill(Color.clear)
+        .background(.ultraThinMaterial.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
-          RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5)
+          RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
         )
     )
-    .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
+    .contextMenu { clotheslineWindowContextMenu }
   }
 
   private var collapsedCapsuleBackground: some View {
@@ -1151,6 +1255,8 @@ private struct ClotheslineCardView: View {
       Button(L10n.string("clothesline.menu.reveal")) { viewModel.onReveal?(item) }
       Divider()
       Button(L10n.string("clothesline.menu.remove"), role: .destructive) { viewModel.onRemove?(item.id) }
+      Divider()
+      Button(L10n.string("clothesline.hide")) { viewModel.onHide?() }
     }
   }
 

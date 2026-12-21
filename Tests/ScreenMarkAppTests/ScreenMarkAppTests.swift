@@ -777,6 +777,34 @@ struct ScreenMarkAppTests {
         panel.orderOut(nil)
     }
 
+    @Test("ClotheslineManager hide keeps items and show or hang restores visibility")
+    @MainActor
+    func clotheslineHideShowPreservesItems() async throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineHide-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let manager = ClotheslineManager(store: store, pasteboard: MockPasteboard(), createPanel: true)
+        guard let screen = NSScreen.screens.first else { return }
+        let pngData = try makeSolidPNGData(width: 32, height: 24)
+        manager.hang(pngData: pngData, pixelWidth: 32, pixelHeight: 24, on: screen)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(manager.itemCount == 1)
+        let panel = try #require(manager.panel)
+        #expect(panel.isVisible)
+        manager.hideClothesline()
+        #expect(!panel.isVisible)
+        #expect(manager.itemCount == 1)
+        manager.showClothesline(preferredScreen: screen)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(panel.isVisible)
+        manager.hideClothesline()
+        manager.hang(pngData: pngData, pixelWidth: 32, pixelHeight: 24, on: screen)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(panel.isVisible)
+        panel.orderOut(nil)
+    }
+
     @Test("ClotheslineManager hang shows panel with non-zero frame on preferred screen")
     @MainActor
     func clotheslineHangShowsPanel() async throws {
@@ -866,6 +894,7 @@ struct ScreenMarkAppTests {
             "banner.clothesline_copy_all",
             "clothesline.empty_hint",
             "menubar.clothesline_show",
+            "clothesline.hide",
             "menubar.clothesline_collect",
             "menubar.clothesline_copy_all",
             "menubar.clothesline_reset_position"

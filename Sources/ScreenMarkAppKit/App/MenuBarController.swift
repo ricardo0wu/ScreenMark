@@ -221,11 +221,14 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 action: #selector(restoreLastClosedPin)
             )
         }
+        let clotheslineManager = controller.captureCoordinator.clotheslineManager
         addItem(
-            title: L10n.string("menubar.clothesline_show"),
+            title: clotheslineManager.isPanelVisible
+                ? L10n.string("clothesline.hide")
+                : L10n.string("menubar.clothesline_show"),
             hint: "",
             state: false,
-            action: #selector(showClothesline)
+            action: clotheslineManager.isPanelVisible ? #selector(hideClothesline) : #selector(showClothesline)
         )
         if controller.clotheslineItemCount > 0 {
             let collapsed = controller.captureCoordinator.clotheslineManager.viewModel.isCollapsed
@@ -369,6 +372,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         // immediately hide an NSPanel when the accessory app is inactive again.
         DispatchQueue.main.async { [weak self] in
             self?.controller.showClothesline()
+        }
+    }
+
+    @objc private func hideClothesline() {
+        DispatchQueue.main.async { [weak self] in
+            self?.controller.hideClothesline()
         }
     }
 

@@ -356,6 +356,7 @@
 "clothesline.collect_count" = "Collect (%d)";
 "clothesline.empty_hint" = "Capture a region and tap Hang to pin photos here";
 "clothesline.dismiss" = "Hide Clothesline";
+"clothesline.hide" = "Hide Clothesline";
 "clothesline.copy_all" = "Copy All";
 "clothesline.copy_all_tooltip" = "Copy all hung screenshots to clipboard";
 "clothesline.drag_handle_tooltip" = "Drag to move clothesline (double-click to reset)";

@@ -356,6 +356,7 @@
 "clothesline.collect_count" = "收衣服 (%d)";
 "clothesline.empty_hint" = "划屏截图点「挂起」把照片挂到这里";
 "clothesline.dismiss" = "隐藏晾衣架";
+"clothesline.hide" = "隐藏晾衣架";
 "clothesline.copy_all" = "全部复制";
 "clothesline.copy_all_tooltip" = "将全部挂起截图复制到剪贴板";
 "clothesline.drag_handle_tooltip" = "拖动移动晾衣架（双击重置位置）";

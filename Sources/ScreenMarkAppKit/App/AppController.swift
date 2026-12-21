@@ -360,6 +360,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     public func copyAllClotheslineItems() { captureCoordinator.clotheslineManager.copyAllItems() }
     public func resetClotheslinePosition() { captureCoordinator.clotheslineManager.resetPosition() }
     public func showClothesline() { captureCoordinator.clotheslineManager.showClothesline() }
+    public func hideClothesline() { captureCoordinator.clotheslineManager.hideClothesline() }
 
     public func openPreferences() {
         preferencesWindowController.show(controller: self) { [weak self] in
