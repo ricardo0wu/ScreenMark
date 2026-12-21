@@ -130,6 +130,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         self.recordingCoordinator = RecordingWorkflowCoordinator(
             recordingService: dependencies.recordingService,
             permissions: dependencies.permissions,
+            pasteboard: dependencies.pasteboard,
             getState: { [weak self] in self?.state ?? PresentationCoordinatorState() },
             mutateState: { [weak self] apply in
                 guard let self else { return }

@@ -137,6 +137,7 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
     var failStop: Error?
     var failStopWithNoFrames = false
     var microphoneDeniedOnStart = false
+    private(set) var lastOutputURL: URL?
 
     func start(
         screen: NSScreen,
@@ -152,6 +153,7 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
         if let failStart { throw failStart }
         isRecording = true
         isPaused = false
+        lastOutputURL = outputURL
         try Data().write(to: outputURL)
     }
 
@@ -170,8 +172,9 @@ private final class MockScreenRecordingService: ScreenRecordingServicing {
         isRecording = false
         if failStopWithNoFrames { throw RecordingServiceError.noFramesCaptured }
         if let failStop { throw failStop }
+        let fileURL = lastOutputURL ?? URL(fileURLWithPath: "/tmp/mock.mp4")
         return RecordingResult(
-            fileURL: URL(fileURLWithPath: "/tmp/mock.mp4"),
+            fileURL: fileURL,
             duration: 3.5,
             pixelWidth: 1280,
             pixelHeight: 720,
@@ -566,6 +569,7 @@ struct ScreenMarkAppTests {
         let coordinator = RecordingWorkflowCoordinator(
             recordingService: recording,
             permissions: permissions,
+            pasteboard: MockPasteboard(),
             getState: { state },
             mutateState: { apply in apply(&state) },
             getSettings: { AppSettings() },
@@ -591,6 +595,7 @@ struct ScreenMarkAppTests {
         let coordinator = RecordingWorkflowCoordinator(
             recordingService: recording,
             permissions: MockPermissions(),
+            pasteboard: MockPasteboard(),
             getState: { state },
             mutateState: { apply in apply(&state) },
             getSettings: { AppSettings() },
@@ -613,6 +618,7 @@ struct ScreenMarkAppTests {
         let coordinator = RecordingWorkflowCoordinator(
             recordingService: recording,
             permissions: MockPermissions(),
+            pasteboard: MockPasteboard(),
             getState: { state },
             mutateState: { apply in apply(&state) },
             getSettings: { AppSettings() },
@@ -627,6 +633,97 @@ struct ScreenMarkAppTests {
         await coordinator.cancelRecording()
         #expect(recording.cancelCount == 1)
         #expect(!state.isAnyRegionRecordingFlowActive)
+    }
+
+    @Test("RecordingWorkflowCoordinator auto-copies finished MP4 when setting enabled")
+    func recordingWorkflowAutoCopyOnStop() async throws {
+        let recording = MockScreenRecordingService()
+        let pasteboard = MockPasteboard()
+        var settings = AppSettings()
+        settings.recordingAutoCopyToClipboard = true
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            pasteboard: pasteboard,
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { settings },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 4, y: 4, width: 64, height: 48))
+        try await Task.sleep(for: .milliseconds(120))
+        await coordinator.stopAndSave()
+        let outputURL = try #require(recording.lastOutputURL)
+        #expect(pasteboard.lastWrittenFileURLs.map(\.path) == [outputURL.path])
+    }
+
+    @Test("RecordingWorkflowCoordinator skips auto-copy when setting disabled")
+    func recordingWorkflowAutoCopyDisabled() async throws {
+        let recording = MockScreenRecordingService()
+        let pasteboard = MockPasteboard()
+        var settings = AppSettings()
+        settings.recordingAutoCopyToClipboard = false
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: recording,
+            permissions: MockPermissions(),
+            pasteboard: pasteboard,
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { settings },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        coordinator.beginRecordingHandoff(screen: screen, rect: Rect2D(x: 4, y: 4, width: 64, height: 48))
+        try await Task.sleep(for: .milliseconds(120))
+        await coordinator.stopAndSave()
+        #expect(pasteboard.lastWrittenFileURLs.isEmpty)
+    }
+
+    @Test("RecordingWorkflowCoordinator manual copy writes MP4 file URL to pasteboard")
+    func recordingWorkflowManualCopy() async throws {
+        let pasteboard = MockPasteboard()
+        var state = PresentationCoordinatorState()
+        let coordinator = RecordingWorkflowCoordinator(
+            recordingService: MockScreenRecordingService(),
+            permissions: MockPermissions(),
+            pasteboard: pasteboard,
+            getState: { state },
+            mutateState: { apply in apply(&state) },
+            getSettings: { AppSettings() },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in }
+        )
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("manual-copy-\(UUID().uuidString).mp4")
+        try Data([0x00]).write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        coordinator.copyRecordingFileToPasteboard(tmp)
+        #expect(pasteboard.lastWrittenFileURLs == [tmp])
+    }
+
+    @Test("Independent named pasteboard round-trips a temporary MP4 file URL")
+    func namedPasteboardMp4FileURL() throws {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.screenmark.test.video-copy-\(UUID().uuidString)"))
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("pb-mp4-\(UUID().uuidString).mp4")
+        try Data([0x00, 0x00, 0x00, 0x1C]).write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        pasteboard.clearContents()
+        #expect(pasteboard.writeObjects([tmp as NSURL]))
+        let read = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL]
+        let roundTrip = try #require(read?.first)
+        #expect(roundTrip.standardizedFileURL == tmp.standardizedFileURL)
     }
 
     // MARK: - PinnedScreenshotManager Lazy Decode & MouseTrackerService Alpha Curves

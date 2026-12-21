@@ -10,6 +10,7 @@ public final class RecordingWorkflowCoordinator {
 
     private let recordingService: any ScreenRecordingServicing
     private let permissions: any PermissionChecking
+    private let pasteboard: any PasteboardWriting
     private let getState: () -> PresentationCoordinatorState
     private let mutateState: ((inout PresentationCoordinatorState) -> Void) -> Void
     private let getSettings: () -> AppSettings
@@ -35,6 +36,7 @@ public final class RecordingWorkflowCoordinator {
     public init(
         recordingService: any ScreenRecordingServicing,
         permissions: any PermissionChecking,
+        pasteboard: any PasteboardWriting,
         getState: @escaping () -> PresentationCoordinatorState,
         mutateState: @escaping ((inout PresentationCoordinatorState) -> Void) -> Void,
         getSettings: @escaping () -> AppSettings,
@@ -45,6 +47,7 @@ public final class RecordingWorkflowCoordinator {
     ) {
         self.recordingService = recordingService
         self.permissions = permissions
+        self.pasteboard = pasteboard
         self.getState = getState
         self.mutateState = mutateState
         self.getSettings = getSettings
@@ -228,15 +231,32 @@ public final class RecordingWorkflowCoordinator {
         if !ctx.wasAnnotating { restorePreviousAppFocus() }
     }
 
+    func copyRecordingFileToPasteboard(_ fileURL: URL) {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        _ = pasteboard.writeFileURLs([fileURL])
+        showBanner(L10n.string("recording.banner.copied"))
+    }
+
     private func presentCompletion(for result: RecordingResult) {
-        let message = L10n.format(
-            "recording.banner.saved",
-            result.pixelWidth,
-            result.pixelHeight,
-            Int(result.duration.rounded())
+        let fileExists = FileManager.default.fileExists(atPath: result.fileURL.path)
+        let autoCopy = getSettings().recordingAutoCopyToClipboard
+        if fileExists, autoCopy {
+            _ = pasteboard.writeFileURLs([result.fileURL])
+            showBanner(L10n.string("recording.banner.saved_and_copied"))
+        } else if fileExists {
+            showBanner(L10n.string("recording.banner.saved_only"))
+        } else {
+            showBanner(L10n.format(
+                "recording.banner.saved",
+                result.pixelWidth,
+                result.pixelHeight,
+                Int(result.duration.rounded())
+            ))
+        }
+        RecordingCompletionPanel.show(
+            for: result,
+            onCopy: { [weak self] in self?.copyRecordingFileToPasteboard(result.fileURL) }
         )
-        showBanner(message)
-        RecordingCompletionPanel.show(for: result)
     }
 
     private enum MicrophoneDeniedChoice {
@@ -272,7 +292,7 @@ public final class RecordingWorkflowCoordinator {
 enum RecordingCompletionPanel {
     private static var panel: NSPanel?
 
-    static func show(for result: RecordingResult) {
+    static func show(for result: RecordingResult, onCopy: @escaping () -> Void) {
         panel?.orderOut(nil)
         let view = RecordingCompletionView(
             result: result,
@@ -285,8 +305,7 @@ enum RecordingCompletionPanel {
                 panel?.orderOut(nil)
             },
             onCopy: {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([result.fileURL as NSURL])
+                onCopy()
                 panel?.orderOut(nil)
             },
             onDismiss: { panel?.orderOut(nil) }
@@ -332,7 +351,7 @@ private struct RecordingCompletionView: View {
             HStack(spacing: 8) {
                 actionButton(L10n.string("recording.completion.reveal"), action: onReveal)
                 actionButton(L10n.string("recording.completion.open"), action: onOpen)
-                actionButton(L10n.string("recording.completion.copy_file"), action: onCopy)
+                actionButton(L10n.string("recording.completion.copy_video"), action: onCopy)
             }
         }
         .padding(14)

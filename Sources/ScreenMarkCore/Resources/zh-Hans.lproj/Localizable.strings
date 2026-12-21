@@ -282,6 +282,7 @@
 "prefs.recording.show_cursor" = "录制中显示鼠标指针";
 "prefs.recording.fps" = "录制帧率 (FPS)";
 "prefs.recording.save_directory" = "录屏保存目录（可选）";
+"prefs.recording.auto_copy_clipboard" = "录屏结束后自动复制视频到剪贴板";
 
 "prefs.general.section_screenshots" = "标注截图保存";
 "prefs.general.auto_save_screenshots" = "结束标注会话时自动保存 PNG 截图";
@@ -390,12 +391,16 @@
 "recording.hud.stop" = "停止并保存";
 "recording.hud.discard" = "取消";
 "recording.banner.saved" = "录屏已保存（%1$dx%2$d，%3$d 秒）";
+"recording.banner.saved_only" = "录屏已保存";
+"recording.banner.saved_and_copied" = "录屏已保存并复制到剪贴板，可直接 ⌘V 粘贴";
+"recording.banner.copied" = "视频已复制到剪贴板，可按 ⌘V 粘贴";
 "recording.banner.failed" = "录屏失败：%@";
 "recording.banner.discarded" = "已取消录屏";
 "recording.completion.title" = "录屏完成";
 "recording.completion.reveal" = "在访达中显示";
 "recording.completion.open" = "打开";
 "recording.completion.copy_file" = "复制文件";
+"recording.completion.copy_video" = "复制视频";
 "recording.alert.mic_denied.title" = "无法使用麦克风";
 "recording.alert.mic_denied.message" = "区域录屏需要麦克风权限才能录制配音。可在系统设置 → 隐私与安全性 → 麦克风中授权，或不使用麦克风继续录制。";
 "recording.alert.mic_denied.open_settings" = "打开系统设置";

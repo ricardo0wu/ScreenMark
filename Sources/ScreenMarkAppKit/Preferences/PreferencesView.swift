@@ -133,6 +133,7 @@ private struct GeneralSettingsTab: View {
                 Toggle(L10n.string("prefs.recording.system_audio"), isOn: $controller.settings.recordingCaptureSystemAudio)
                 Toggle(L10n.string("prefs.recording.microphone"), isOn: $controller.settings.recordingCaptureMicrophone)
                 Toggle(L10n.string("prefs.recording.show_cursor"), isOn: $controller.settings.recordingShowCursor)
+                Toggle(L10n.string("prefs.recording.auto_copy_clipboard"), isOn: $controller.settings.recordingAutoCopyToClipboard)
                 Picker(L10n.string("prefs.recording.fps"), selection: $controller.settings.recordingFPS) {
                     Text("24").tag(24)
                     Text("30").tag(30)

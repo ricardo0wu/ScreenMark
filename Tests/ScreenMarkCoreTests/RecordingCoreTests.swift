@@ -144,5 +144,15 @@ struct RecordingCoreTests {
         #expect(decoded.recordingCaptureMicrophone == false)
         #expect(decoded.recordingFPS == 30)
         #expect(decoded.recordingDirectoryPath == nil)
+        #expect(decoded.recordingAutoCopyToClipboard == true)
+    }
+
+    @Test("recordingAutoCopyToClipboard encodes and decodes false")
+    func recordingAutoCopyRoundTrip() throws {
+        var settings = AppSettings()
+        settings.recordingAutoCopyToClipboard = false
+        let data = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded.recordingAutoCopyToClipboard == false)
     }
 }

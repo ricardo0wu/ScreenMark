@@ -139,6 +139,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var recordingShowCursor: Bool
     public var recordingFPS: Int
     public var recordingDirectoryPath: String?
+    public var recordingAutoCopyToClipboard: Bool
 
     // Annotation
     public var favoriteColors: [RGBAColor]
@@ -211,6 +212,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case recordingShowCursor
         case recordingFPS
         case recordingDirectoryPath
+        case recordingAutoCopyToClipboard
         case favoriteColors
         case selectedColorIndex
         case useRandomGradient
@@ -264,6 +266,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         recordingShowCursor: Bool = true,
         recordingFPS: Int = 30,
         recordingDirectoryPath: String? = nil,
+        recordingAutoCopyToClipboard: Bool = true,
         favoriteColors: [RGBAColor] = RGBAColor.defaultFavoriteColors,
         selectedColorIndex: Int = 0,
         useRandomGradient: Bool = false,
@@ -316,6 +319,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.recordingShowCursor = recordingShowCursor
         self.recordingFPS = min(max(recordingFPS, 15), 60)
         self.recordingDirectoryPath = recordingDirectoryPath
+        self.recordingAutoCopyToClipboard = recordingAutoCopyToClipboard
         self.favoriteColors = favoriteColors.isEmpty ? RGBAColor.defaultFavoriteColors : favoriteColors
         self.selectedColorIndex = min(max(selectedColorIndex, 0), max(0, self.favoriteColors.count - 1))
         self.useRandomGradient = useRandomGradient
@@ -413,6 +417,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let rawFPS = decodeLossy(Int.self, forKey: .recordingFPS, default: defaults.recordingFPS)
         self.recordingFPS = min(max(rawFPS, 15), 60)
         self.recordingDirectoryPath = try? container.decodeIfPresent(String.self, forKey: .recordingDirectoryPath)
+        self.recordingAutoCopyToClipboard =
+            (try? container.decodeIfPresent(Bool.self, forKey: .recordingAutoCopyToClipboard)) ?? true
 
         let decodedColors = decodeLossy([RGBAColor].self, forKey: .favoriteColors, default: defaults.favoriteColors)
         self.favoriteColors = decodedColors.isEmpty ? RGBAColor.defaultFavoriteColors : decodedColors

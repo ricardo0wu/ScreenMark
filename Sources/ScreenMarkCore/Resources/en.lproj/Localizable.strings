@@ -282,6 +282,7 @@
 "prefs.recording.show_cursor" = "Show mouse cursor in recording";
 "prefs.recording.fps" = "Recording frame rate (FPS)";
 "prefs.recording.save_directory" = "Recording save directory (optional)";
+"prefs.recording.auto_copy_clipboard" = "Auto-copy recorded video to clipboard";
 
 "prefs.general.section_screenshots" = "Screenshot Saving";
 "prefs.general.auto_save_screenshots" = "Auto-save PNG when ending an annotation session";
@@ -390,12 +391,16 @@
 "recording.hud.stop" = "Stop & Save";
 "recording.hud.discard" = "Cancel";
 "recording.banner.saved" = "Recording saved (%1$dx%2$d, %3$ds)";
+"recording.banner.saved_only" = "Recording saved";
+"recording.banner.saved_and_copied" = "Recording saved & copied to clipboard (⌘V to paste)";
+"recording.banner.copied" = "Video copied to clipboard (⌘V to paste)";
 "recording.banner.failed" = "Recording failed: %@";
 "recording.banner.discarded" = "Recording discarded";
 "recording.completion.title" = "Recording finished";
 "recording.completion.reveal" = "Reveal in Finder";
 "recording.completion.open" = "Open";
 "recording.completion.copy_file" = "Copy File";
+"recording.completion.copy_video" = "Copy Video";
 "recording.alert.mic_denied.title" = "Microphone Access Denied";
 "recording.alert.mic_denied.message" = "ScreenMark needs microphone access to record voice during region screen recording. You can enable it in System Settings → Privacy & Security → Microphone, or continue without microphone.";
 "recording.alert.mic_denied.open_settings" = "Open System Settings";
