@@ -131,6 +131,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoFinishAnnotationAfterRegionCapture: Bool
     public var autoSaveSessionScreenshots: Bool
     public var screenshotDirectoryPath: String
+    public var clotheslineCollapsed: Bool
 
     // Annotation
     public var favoriteColors: [RGBAColor]
@@ -197,6 +198,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case autoFinishAnnotationAfterRegionCapture
         case autoSaveSessionScreenshots
         case screenshotDirectoryPath
+        case clotheslineCollapsed
         case favoriteColors
         case selectedColorIndex
         case useRandomGradient
@@ -244,6 +246,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoFinishAnnotationAfterRegionCapture: Bool = false,
         autoSaveSessionScreenshots: Bool = false,
         screenshotDirectoryPath: String = "~/Desktop/ScreenMark",
+        clotheslineCollapsed: Bool = false,
         favoriteColors: [RGBAColor] = RGBAColor.defaultFavoriteColors,
         selectedColorIndex: Int = 0,
         useRandomGradient: Bool = false,
@@ -290,6 +293,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.autoFinishAnnotationAfterRegionCapture = autoFinishAnnotationAfterRegionCapture
         self.autoSaveSessionScreenshots = autoSaveSessionScreenshots
         self.screenshotDirectoryPath = screenshotDirectoryPath
+        self.clotheslineCollapsed = clotheslineCollapsed
         self.favoriteColors = favoriteColors.isEmpty ? RGBAColor.defaultFavoriteColors : favoriteColors
         self.selectedColorIndex = min(max(selectedColorIndex, 0), max(0, self.favoriteColors.count - 1))
         self.useRandomGradient = useRandomGradient
@@ -366,6 +370,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
         self.autoSaveSessionScreenshots = decodeLossy(Bool.self, forKey: .autoSaveSessionScreenshots, default: defaults.autoSaveSessionScreenshots)
         self.screenshotDirectoryPath = decodeLossy(String.self, forKey: .screenshotDirectoryPath, default: defaults.screenshotDirectoryPath)
+        self.clotheslineCollapsed = (try? container.decodeIfPresent(Bool.self, forKey: .clotheslineCollapsed)) ?? false
 
         let decodedColors = decodeLossy([RGBAColor].self, forKey: .favoriteColors, default: defaults.favoriteColors)
         self.favoriteColors = decodedColors.isEmpty ? RGBAColor.defaultFavoriteColors : decodedColors

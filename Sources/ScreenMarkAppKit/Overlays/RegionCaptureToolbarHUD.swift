@@ -105,6 +105,7 @@ struct RegionCaptureToolbarView: View {
     let onUndo: () -> Void
     let onRedo: () -> Void
     let onPin: () -> Void
+    let onHang: () -> Void
     let onOCR: () -> Void
     let onCancel: () -> Void
     let onSave: () -> Void
@@ -157,6 +158,16 @@ struct RegionCaptureToolbarView: View {
                 ) {
                     onPin()
                 }
+
+                RegionBarIconButton(
+                    systemName: "hanger",
+                    helpText: L10n.string("region.bar.hang"),
+                    isSelected: false,
+                    tint: Color(hex: 0xC4A574)
+                ) {
+                    onHang()
+                }
+                .accessibilityLabel(L10n.string("region.bar.hang"))
 
                 Button(action: onOCR) {
                     Text("OCR")

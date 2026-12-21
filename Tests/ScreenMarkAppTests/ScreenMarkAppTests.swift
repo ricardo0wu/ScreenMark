@@ -522,6 +522,80 @@ struct ScreenMarkAppTests {
         manager.closeAll()
     }
 
+    @Test("CaptureWorkflowCoordinator hang action composes and adds to clothesline store")
+    func regionCaptureHangAction() async throws {
+        let suiteName = "com.screenmark.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineAppTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let capture = MockScreenCapture()
+        let pasteboard = MockPasteboard()
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let clothesline = ClotheslineManager(store: store, pasteboard: pasteboard, createPanel: false)
+        let controller = AppController(dependencies: AppDependencies(
+            hotKeyService: MockHotKeyService(),
+            screenCapture: capture,
+            textRecognizer: MockTextRecognizer(),
+            permissions: MockPermissions(),
+            pasteboard: pasteboard,
+            launchAtLogin: MockPermissions(),
+            settingsDefaults: defaults
+        ), createPanels: false)
+
+        let coordinator = CaptureWorkflowCoordinator(
+            screenCapture: capture,
+            textRecognizer: MockTextRecognizer(),
+            pasteboard: pasteboard,
+            overlayManager: OverlayWindowManager(canvasDelegate: controller, createPanels: false),
+            getState: { controller.state },
+            mutateState: { apply in apply(&controller.state) },
+            getSettings: { controller.settings },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in },
+            clotheslineManager: clothesline
+        )
+
+        let screen = try #require(NSScreen.main ?? NSScreen.screens.first)
+        let snapshot = try #require(makeTinyImage(width: 100, height: 80))
+
+        await coordinator.performHangAction(
+            screen: screen,
+            rect: Rect2D(x: 5, y: 5, width: 50, height: 40),
+            snapshot: snapshot,
+            items: [],
+            settings: AppSettings()
+        )
+
+        #expect(capture.composeCallCount == 1)
+        #expect(clothesline.itemCount == 1)
+        #expect(store.items.first?.pixelWidth == snapshot.width)
+    }
+
+    @Test("Clothesline localization keys exist in EN and zh-Hans with parity")
+    func clotheslineLocalizationParity() throws {
+        let enTable = try #require(L10n.loadStringsTable(for: "en"))
+        let zhTable = try #require(L10n.loadStringsTable(for: "zh-Hans"))
+        let keys = [
+            "region.bar.hang",
+            "clothesline.title",
+            "clothesline.collect",
+            "menubar.clothesline_collect"
+        ]
+        for key in keys {
+            #expect(enTable[key] != nil)
+            #expect(zhTable[key] != nil)
+        }
+        #expect(L10n.string("region.bar.hang", language: .english) == "Hang on Clothesline")
+        #expect(L10n.string("region.bar.hang", language: .simplifiedChinese) == "挂起")
+        #expect(L10n.string("clothesline.collect", language: .simplifiedChinese) == "收衣服")
+    }
+
     @Test("MouseTrackerService computes accurate cursorHighlightAlpha curves across always, whileMoving, and onClick modes")
     func mouseTrackerAlphaCurves() {
         let tracker = MouseTrackerService()

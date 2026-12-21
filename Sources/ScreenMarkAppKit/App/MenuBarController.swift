@@ -206,6 +206,27 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 action: #selector(restoreLastClosedPin)
             )
         }
+        if controller.clotheslineItemCount > 0 {
+            let collapsed = controller.captureCoordinator.clotheslineManager.viewModel.isCollapsed
+            addItem(
+                title: L10n.format("menubar.clothesline_status", controller.clotheslineItemCount),
+                hint: "",
+                state: false,
+                action: #selector(noopClotheslineStatus)
+            )
+            addItem(
+                title: collapsed ? L10n.string("menubar.clothesline_expand") : L10n.string("menubar.clothesline_collapse"),
+                hint: "",
+                state: collapsed,
+                action: #selector(toggleClotheslineCollapsed)
+            )
+            addItem(
+                title: L10n.format("menubar.clothesline_collect", controller.clotheslineItemCount),
+                hint: "",
+                state: false,
+                action: #selector(collectClothesline)
+            )
+        }
         addItem(
             title: L10n.string("menubar.save_screenshot"),
             hint: "",
@@ -298,6 +319,16 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func restoreLastClosedPin() {
         controller.restoreLastClosedPinnedScreenshot()
+    }
+
+    @objc private func noopClotheslineStatus() {}
+
+    @objc private func toggleClotheslineCollapsed() {
+        controller.toggleClotheslineCollapsed()
+    }
+
+    @objc private func collectClothesline() {
+        controller.collectAllClotheslineItems()
     }
 
     @objc private func saveScreenshot() {

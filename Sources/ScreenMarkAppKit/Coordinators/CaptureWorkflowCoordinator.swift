@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 public final class CaptureWorkflowCoordinator {
     public let regionCaptureController = RegionCaptureController()
     public let pinnedScreenshotManager: PinnedScreenshotManager
+    public let clotheslineManager: ClotheslineManager
     public let ocrResultController: OCRResultPanelController
     private var pendingRegionSnapshot: Task<Void, Never>?
 
@@ -39,12 +40,14 @@ public final class CaptureWorkflowCoordinator {
         excludedWindowNumbersProvider: @escaping () -> Set<Int>,
         capturePreviousAppFocus: @escaping () -> Void,
         restorePreviousAppFocus: @escaping () -> Void,
-        showBanner: @escaping (String) -> Void
+        showBanner: @escaping (String) -> Void,
+        clotheslineManager: ClotheslineManager? = nil
     ) {
         self.screenCapture = screenCapture
         self.textRecognizer = textRecognizer
         self.pasteboard = pasteboard
         self.pinnedScreenshotManager = PinnedScreenshotManager(pasteboard: pasteboard)
+        self.clotheslineManager = clotheslineManager ?? ClotheslineManager(pasteboard: pasteboard, createPanel: false, showBanner: showBanner)
         self.ocrResultController = OCRResultPanelController(pasteboard: pasteboard)
         self.overlayManager = overlayManager
         self.getState = getState
@@ -82,6 +85,11 @@ public final class CaptureWorkflowCoordinator {
     public func refreshLocalization() {
         ocrResultController.refreshLocalization()
         pinnedScreenshotManager.refreshLocalization()
+        clotheslineManager.refreshLocalization()
+    }
+
+    public var clotheslineWindowNumber: Int? {
+        clotheslineManager.windowNumber
     }
 
     public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) {
@@ -303,6 +311,19 @@ public final class CaptureWorkflowCoordinator {
                 )
             }
 
+        case .hang(let screen, let rect, let snapshot, let items):
+            let currentSettings = getSettings()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.performHangAction(
+                    screen: screen,
+                    rect: rect,
+                    snapshot: snapshot,
+                    items: items,
+                    settings: currentSettings
+                )
+            }
+
         case .save(let screen, let rect, let snapshot, let items):
             let currentSettings = getSettings()
             let panel = NSSavePanel()
@@ -392,6 +413,37 @@ public final class CaptureWorkflowCoordinator {
                 NSPasteboard.general.setString(primary.payload, forType: .string)
                 showBanner(L10n.format("banner.barcode_detected", primary.payload))
             }
+        } catch {
+            cancelActiveRegionCaptureAndRestoreFocus()
+            showBanner(L10n.format("banner.region_capture_failed", error.localizedDescription))
+        }
+    }
+
+    public func performHangAction(
+        screen: NSScreen,
+        rect: Rect2D,
+        snapshot: CGImage,
+        items: [AnnotationItem],
+        settings: AppSettings
+    ) async {
+        do {
+            let info = try await screenCapture.composeFromSnapshot(
+                snapshotImage: snapshot,
+                screenSize: screen.frame.size,
+                scale: screen.backingScaleFactor,
+                cropRectInView: rect,
+                items: items,
+                settings: settings,
+                copyToClipboard: false,
+                saveToDisk: false,
+                explicitSaveURL: nil
+            )
+            finishActiveRegionCapture(restoreFocusWhenDone: true)
+            clotheslineManager.hang(
+                pngData: info.pngData,
+                pixelWidth: info.pixelWidth,
+                pixelHeight: info.pixelHeight
+            )
         } catch {
             cancelActiveRegionCaptureAndRestoreFocus()
             showBanner(L10n.format("banner.region_capture_failed", error.localizedDescription))

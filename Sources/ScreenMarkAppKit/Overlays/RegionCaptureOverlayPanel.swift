@@ -8,6 +8,7 @@ public enum RegionCaptureAction {
     case copy(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
     case pin(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
     case save(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
+    case hang(screen: NSScreen, rect: Rect2D, snapshot: CGImage, items: [AnnotationItem])
     case ocr(screen: NSScreen, rect: Rect2D, snapshot: CGImage)
 }
 
@@ -246,6 +247,7 @@ private final class RegionCaptureView: NSView {
             onUndo: { [weak self] in self?.undoRegionAnnotation() },
             onRedo: { [weak self] in self?.redoRegionAnnotation() },
             onPin: { [weak self] in self?.triggerAction(.pin) },
+            onHang: { [weak self] in self?.triggerAction(.hang) },
             onOCR: { [weak self] in self?.triggerAction(.ocr) },
             onCancel: { [weak self] in self?.onCancel() },
             onSave: { [weak self] in self?.triggerAction(.save) },
@@ -375,7 +377,7 @@ private final class RegionCaptureView: NSView {
         }
     }
 
-    private enum ActionKind { case copy, pin, save, ocr }
+    private enum ActionKind { case copy, pin, save, hang, ocr }
 
     private func triggerAction(_ kind: ActionKind) {
         commitActiveTextIfNeeded()
@@ -390,6 +392,8 @@ private final class RegionCaptureView: NSView {
             onAction(.pin(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
         case .save:
             onAction(.save(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
+        case .hang:
+            onAction(.hang(screen: screen, rect: rect, snapshot: snapshot, items: document.items))
         case .ocr:
             onAction(.ocr(screen: screen, rect: rect, snapshot: snapshot))
         }

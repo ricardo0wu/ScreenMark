@@ -102,6 +102,12 @@
 "banner.region_copied_and_saved" = "已复制区域截图到剪贴板（%d×%d）并已保存 PNG";
 "banner.region_pinned" = "已原位悬浮并复制到剪贴板（%d×%d · 拖拽移动 / 双击关闭）";
 "banner.region_pinned_and_saved" = "已原位悬浮并复制到剪贴板（%d×%d · 拖拽移动 / 双击关闭）并已保存 PNG";
+"banner.clothesline_hung" = "已挂到晾衣架（%d×%d）";
+"banner.clothesline_hang_failed" = "挂起失败：%@";
+"banner.clothesline_collected" = "已将 %d 张挂起截图移至废纸篓";
+"banner.clothesline_collect_failed" = "收衣服失败：%@";
+"banner.clothesline_remove_failed" = "移除挂起项失败：%@";
+"banner.clothesline_copied" = "已复制挂起截图到剪贴板";
 "banner.region_pin_failed" = "区域贴图失败：%@";
 "banner.png_saved_and_copied" = "已保存 PNG 并复制到剪贴板（%d×%d）";
 "banner.png_save_failed" = "保存 PNG 失败：%@";
@@ -161,6 +167,7 @@
 "region.tool.text" = "文字标注";
 "region.bar.undo" = "撤销上一步标注（⌘Z）";
 "region.bar.pin" = "原位悬浮贴图并复制";
+"region.bar.hang" = "挂起";
 "region.bar.ocr" = "识别选区内中英文文字并自动复制";
 "region.bar.cancel" = "取消截图（Esc）";
 "region.bar.save" = "保存为 PNG 文件";
@@ -331,6 +338,23 @@
 "prefs.shortcuts.inline_hint" = "画屏中单键：V 移动 · F/H/L/A/R/C/M/T/E 工具 · S 全屏截图 · X 框选截图 · 1–6 颜色 · W 白板";
 "prefs.shortcuts.reset_defaults" = "恢复默认快捷键";
 "prefs.shortcuts.press_keys" = "请按下组合键…";
+
+/* Screenshot Clothesline */
+"clothesline.title" = "晾衣架";
+"clothesline.collect" = "收衣服";
+"clothesline.collect_tooltip" = "将所有挂起截图移至废纸篓";
+"clothesline.collapse" = "收起晾衣架";
+"clothesline.expand" = "展开晾衣架";
+"clothesline.collapse_tooltip" = "收起到顶部细绳条";
+"clothesline.expand_tooltip" = "展开挂起截图架";
+"clothesline.menu.copy" = "复制图片";
+"clothesline.menu.preview" = "用「预览」打开";
+"clothesline.menu.reveal" = "在访达中显示";
+"clothesline.menu.remove" = "移除（移至废纸篓）";
+"menubar.clothesline_status" = "晾衣架 · 已挂 %d 张";
+"menubar.clothesline_collapse" = "收起晾衣架";
+"menubar.clothesline_expand" = "展开晾衣架";
+"menubar.clothesline_collect" = "收衣服（%d 张）到废纸篓";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "框选区域截图并复制到剪贴板（⌃⇧X）";
