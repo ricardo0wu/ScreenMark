@@ -20,6 +20,111 @@ public enum ClotheslinePanelPolicy {
   }
 }
 
+// MARK: - Panel positioning
+
+public enum ClotheslinePositioning {
+  public static func topCenter(of frame: NSRect) -> NSPoint {
+    NSPoint(x: frame.midX, y: frame.maxY)
+  }
+
+  /// Resolves clothesline panel frame; `customAnchorTopCenter` is the top-center anchor in screen coordinates.
+  public static func resolveFrame(
+    visibleFrame: NSRect,
+    panelSize: NSSize,
+    customAnchorTopCenter: NSPoint?,
+    topInset: CGFloat = 4
+  ) -> NSRect {
+    let width = panelSize.width
+    let height = panelSize.height
+    guard width > 0, height > 0 else { return .zero }
+
+    if let anchor = customAnchorTopCenter {
+      var x = anchor.x - width * 0.5
+      var y = anchor.y - height
+      x = min(max(x, visibleFrame.minX), visibleFrame.maxX - width)
+      y = min(max(y, visibleFrame.minY), visibleFrame.maxY - height)
+      return NSRect(x: x, y: y, width: width, height: height)
+    }
+
+    let x = visibleFrame.midX - width * 0.5
+    let y = visibleFrame.maxY - height - topInset
+    return NSRect(x: x, y: y, width: width, height: height)
+  }
+}
+
+// MARK: - Hover preview layout
+
+public enum ClotheslineHoverPreviewLayout {
+  public static let maxWidth: CGFloat = 420
+  public static let maxHeight: CGFloat = 320
+  public static let minEdge: CGFloat = 180
+  public static let gapBelowCard: CGFloat = 10
+
+  public struct Placement {
+    public let size: NSSize
+    public let origin: NSPoint
+    public let showsAbove: Bool
+  }
+
+  public static func previewSize(pixelWidth: Int, pixelHeight: Int) -> NSSize {
+    let pw = max(CGFloat(pixelWidth), 1)
+    let ph = max(CGFloat(pixelHeight), 1)
+    let aspect = pw / ph
+    var w = maxWidth
+    var h = w / aspect
+    if h > maxHeight {
+      h = maxHeight
+      w = h * aspect
+    }
+    if min(w, h) < minEdge {
+      if w < h {
+        w = minEdge
+        h = w / aspect
+      } else {
+        h = minEdge
+        w = h * aspect
+      }
+      if w > maxWidth {
+        w = maxWidth
+        h = w / aspect
+      }
+      if h > maxHeight {
+        h = maxHeight
+        w = h * aspect
+      }
+    }
+    return NSSize(width: w, height: h)
+  }
+
+  /// `cardBottomCenter` and `visibleFrame` use AppKit screen coordinates (origin bottom-left).
+  public static func placement(
+    cardBottomCenter: NSPoint,
+    previewSize: NSSize,
+    visibleFrame: NSRect,
+    padding: CGFloat = 8
+  ) -> Placement {
+    let vf = visibleFrame.insetBy(dx: padding, dy: padding)
+    let spaceBelow = cardBottomCenter.y - vf.minY
+    let spaceAbove = vf.maxY - cardBottomCenter.y
+    let needed = previewSize.height + gapBelowCard
+
+    let showsAbove = spaceBelow < needed && spaceAbove > spaceBelow
+    let originY: CGFloat
+    if showsAbove {
+      originY = min(cardBottomCenter.y + gapBelowCard, vf.maxY - previewSize.height)
+    } else {
+      originY = max(cardBottomCenter.y - gapBelowCard - previewSize.height, vf.minY)
+    }
+    var originX = cardBottomCenter.x - previewSize.width * 0.5
+    originX = min(max(originX, vf.minX), vf.maxX - previewSize.width)
+    return Placement(
+      size: previewSize,
+      origin: NSPoint(x: originX, y: originY),
+      showsAbove: showsAbove
+    )
+  }
+}
+
 // MARK: - Rope geometry
 
 struct ClotheslineRopeCurve {
@@ -125,12 +230,20 @@ public final class ClotheslineManager {
   private let showBanner: (String) -> Void
 
   private(set) var panel: ClotheslinePanel?
+  private(set) var hoverPreviewPanel: ClotheslineHoverPreviewPanel?
   let viewModel = ClotheslineViewModel()
 
   private var anchoredScreenFrame: CGRect?
+  private var hoverPreviewTask: Task<Void, Never>?
 
   public var itemCount: Int { store.items.count }
   public var windowNumber: Int? { panel?.windowNumber }
+  public var windowNumbers: [Int] {
+    var nums: [Int] = []
+    if let n = panel?.windowNumber { nums.append(n) }
+    if let n = hoverPreviewPanel?.windowNumber { nums.append(n) }
+    return nums
+  }
   public var onItemCountChanged: ((Int) -> Void)?
 
   public init(
@@ -151,16 +264,40 @@ public final class ClotheslineManager {
     if createPanel {
       let clotheslinePanel = ClotheslinePanel(viewModel: viewModel, manager: self)
       self.panel = clotheslinePanel
+      self.hoverPreviewPanel = ClotheslineHoverPreviewPanel()
+      viewModel.cardBottomCenterInScreen = { [weak clotheslinePanel] hostRect in
+        guard let panel = clotheslinePanel else { return nil }
+        let local = NSPoint(x: hostRect.midX, y: hostRect.maxY)
+        return panel.convertHostingPointToScreen(local)
+      }
       wireViewModelActions()
     }
   }
 
   private func wireViewModelActions() {
-    viewModel.onToggleCollapsed = { [weak self] in self?.toggleCollapsed() }
-    viewModel.onCollectAll = { [weak self] in self?.collectAll() }
-    viewModel.onRemove = { [weak self] id in self?.removeItem(id: id) }
+    viewModel.onToggleCollapsed = { [weak self] in
+      self?.hideHoverPreview()
+      self?.toggleCollapsed()
+    }
+    viewModel.onCollectAll = { [weak self] in
+      self?.hideHoverPreview()
+      self?.collectAll()
+    }
+    viewModel.onCopyAll = { [weak self] in self?.copyAllItems() }
+    viewModel.onResetPosition = { [weak self] in self?.resetPosition() }
+    viewModel.onRemove = { [weak self] id in
+      self?.hideHoverPreview()
+      self?.removeItem(id: id)
+    }
     viewModel.onCopy = { [weak self] item in self?.copyItem(item) }
-    viewModel.onDismissEmpty = { [weak self] in self?.dismissEmptyClothesline() }
+    viewModel.onDismissEmpty = { [weak self] in
+      self?.hideHoverPreview()
+      self?.dismissEmptyClothesline()
+    }
+    viewModel.onCardHover = { [weak self] item, cardBottomCenter in
+      self?.handleCardHover(item: item, cardBottomCenter: cardBottomCenter)
+    }
+    viewModel.onCardDragBegan = { [weak self] in self?.hideHoverPreview() }
     viewModel.onReveal = { item in
       NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
     }
@@ -220,7 +357,61 @@ public final class ClotheslineManager {
   }
 
   @discardableResult
+  public func copyAllItems() -> Int {
+    hideHoverPreview()
+    let urls = store.items.map(\.fileURL)
+    let count = pasteboard.writeFileURLs(urls)
+    if count > 0 {
+      showBanner(L10n.format("banner.clothesline_copy_all", count))
+      viewModel.acknowledgeCopyAll()
+    }
+    return count
+  }
+
+  public func resetPosition() {
+    panel?.customAnchorTopCenter = nil
+    panel?.relayout(for: targetScreen())
+    panel?.orderFrontRegardless()
+  }
+
+  public func hideHoverPreview() {
+    hoverPreviewTask?.cancel()
+    hoverPreviewTask = nil
+    hoverPreviewPanel?.orderOut(nil)
+  }
+
+  private func handleCardHover(item: ClotheslineItem?, cardBottomCenter: NSPoint?) {
+    hoverPreviewTask?.cancel()
+    hoverPreviewTask = nil
+    guard let item, let cardBottomCenter else {
+      hoverPreviewPanel?.orderOut(nil)
+      return
+    }
+    let screen = targetScreen()
+    let vf = screen.visibleFrame
+    hoverPreviewTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 100_000_000)
+      guard !Task.isCancelled, let self else { return }
+      guard self.viewModel.items.contains(where: { $0.id == item.id }) else { return }
+      let previewSize = ClotheslineHoverPreviewLayout.previewSize(
+        pixelWidth: item.pixelWidth,
+        pixelHeight: item.pixelHeight
+      )
+      let placement = ClotheslineHoverPreviewLayout.placement(
+        cardBottomCenter: cardBottomCenter,
+        previewSize: previewSize,
+        visibleFrame: vf
+      )
+      self.hoverPreviewPanel?.present(
+        item: item,
+        frame: NSRect(origin: placement.origin, size: placement.size)
+      )
+    }
+  }
+
+  @discardableResult
   public func collectAll() -> Int {
+    hideHoverPreview()
     let count: Int
     do {
       count = try store.collectAll()
@@ -250,6 +441,7 @@ public final class ClotheslineManager {
   }
 
   public func toggleCollapsed() {
+    hideHoverPreview()
     let next = !viewModel.isCollapsed
     viewModel.isCollapsed = next
     setCollapsed(next)
@@ -297,6 +489,7 @@ public final class ClotheslineManager {
       panel.relayout(for: targetScreen())
       panel.orderFrontRegardless()
     } else {
+      hideHoverPreview()
       panel.orderOut(nil)
     }
   }
@@ -324,21 +517,171 @@ final class ClotheslineViewModel: ObservableObject {
   @Published var showsEmptyLine: Bool = false
   var onToggleCollapsed: (() -> Void)?
   var onCollectAll: (() -> Void)?
+  var onCopyAll: (() -> Void)?
+  var onResetPosition: (() -> Void)?
   var onRemove: ((UUID) -> Void)?
   var onCopy: ((ClotheslineItem) -> Void)?
   var onReveal: ((ClotheslineItem) -> Void)?
   var onOpenInPreview: ((ClotheslineItem) -> Void)?
   var onDismissEmpty: (() -> Void)?
+  var onCardHover: ((ClotheslineItem?, NSPoint?) -> Void)?
+  var onCardDragBegan: (() -> Void)?
+  var cardBottomCenterInScreen: ((CGRect) -> NSPoint?)?
+  @Published var copyAllAcknowledged = false
+
+  func acknowledgeCopyAll() {
+    copyAllAcknowledged = true
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 900_000_000)
+      self?.copyAllAcknowledged = false
+    }
+  }
+}
+
+// MARK: - Hover preview panel
+
+@MainActor
+final class ClotheslineHoverPreviewPanel: NSPanel {
+  private var hostingView: NSHostingView<ClotheslineHoverPreviewView>!
+
+  init() {
+    let hosting = NSHostingView(rootView: ClotheslineHoverPreviewView(image: nil, pixelWidth: 0, pixelHeight: 0))
+    hosting.autoresizingMask = [.width, .height]
+    self.hostingView = hosting
+    super.init(
+      contentRect: NSRect(x: 0, y: 0, width: 240, height: 180),
+      styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered,
+      defer: false
+    )
+    isFloatingPanel = true
+    becomesKeyOnlyIfNeeded = true
+    level = OverlayWindowLevel.floatingToolbar.windowLevel + 1
+    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    isOpaque = false
+    backgroundColor = .clear
+    hasShadow = false
+    ignoresMouseEvents = true
+    hidesOnDeactivate = false
+    isReleasedWhenClosed = false
+    contentView = hosting
+  }
+
+  func present(item: ClotheslineItem, frame: NSRect) {
+    let image = NSImage(contentsOf: item.fileURL)
+    hostingView.rootView = ClotheslineHoverPreviewView(
+      image: image,
+      pixelWidth: item.pixelWidth,
+      pixelHeight: item.pixelHeight
+    )
+    hostingView.frame = NSRect(origin: .zero, size: frame.size)
+    setFrame(frame, display: true)
+    orderFrontRegardless()
+  }
+}
+
+private struct ClotheslineHoverPreviewView: View {
+  let image: NSImage?
+  let pixelWidth: Int
+  let pixelHeight: Int
+
+  var body: some View {
+    ZStack(alignment: .bottomTrailing) {
+      Group {
+        if let image {
+          Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+        } else {
+          Color(white: 0.15)
+        }
+      }
+      .padding(8)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(Color(hex: 0xFAF7F2))
+          .shadow(color: .black.opacity(0.28), radius: 16, y: 8)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(Color.white.opacity(0.55), lineWidth: 1)
+      )
+
+      Text("\(pixelWidth) × \(pixelHeight)")
+        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+        .foregroundStyle(.white.opacity(0.92))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color.black.opacity(0.55)))
+        .padding(10)
+    }
+  }
+}
+
+// MARK: - Window drag handle
+
+struct ClotheslineWindowDragView: NSViewRepresentable {
+  var onDoubleClickReset: (() -> Void)?
+
+  func makeNSView(context: Context) -> ClotheslineWindowDragHandleView {
+    let view = ClotheslineWindowDragHandleView()
+    view.onDoubleClickReset = onDoubleClickReset
+    return view
+  }
+
+  func updateNSView(_ nsView: ClotheslineWindowDragHandleView, context: Context) {
+    nsView.onDoubleClickReset = onDoubleClickReset
+  }
+}
+
+@MainActor
+final class ClotheslineWindowDragHandleView: NSView {
+  var onDoubleClickReset: (() -> Void)?
+  private var trackingArea: NSTrackingArea?
+
+  override var isFlipped: Bool { true }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let trackingArea { removeTrackingArea(trackingArea) }
+    let area = NSTrackingArea(
+      rect: bounds,
+      options: [.activeAlways, .mouseEnteredAndExited, .cursorUpdate],
+      owner: self,
+      userInfo: nil
+    )
+    addTrackingArea(area)
+    trackingArea = area
+  }
+
+  override func cursorUpdate(with event: NSEvent) {
+    NSCursor.openHand.set()
+  }
+
+  override func mouseEntered(with event: NSEvent) {
+    NSCursor.openHand.set()
+  }
+
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount >= 2 {
+      onDoubleClickReset?()
+      return
+    }
+    window?.performDrag(with: event)
+  }
 }
 
 // MARK: - Panel
 
 @MainActor
-final class ClotheslinePanel: NSPanel {
+final class ClotheslinePanel: NSPanel, NSWindowDelegate {
   private let viewModel: ClotheslineViewModel
   private weak var manager: ClotheslineManager?
   private var hostingView: NSHostingView<ClotheslineShelfView>!
   private nonisolated(unsafe) var screenParametersObserver: NSObjectProtocol?
+  private var isProgrammaticFrameUpdate = false
+  var customAnchorTopCenter: NSPoint?
 
   init(viewModel: ClotheslineViewModel, manager: ClotheslineManager) {
     self.viewModel = viewModel
@@ -360,8 +703,9 @@ final class ClotheslinePanel: NSPanel {
     self.isOpaque = false
     self.backgroundColor = .clear
     self.hasShadow = false
-    self.isMovableByWindowBackground = false
+    self.isMovableByWindowBackground = true
     self.acceptsMouseMovedEvents = true
+    self.delegate = self
     self.isReleasedWhenClosed = false
     self.hidesOnDeactivate = false
     hosting.frame = contentRect(forFrameRect: frame)
@@ -377,6 +721,22 @@ final class ClotheslinePanel: NSPanel {
         self?.manager?.handleScreenParametersChanged()
       }
     }
+  }
+
+  func windowDidMove(_ notification: Notification) {
+    guard !isProgrammaticFrameUpdate else { return }
+    customAnchorTopCenter = ClotheslinePositioning.topCenter(of: frame)
+  }
+
+  func applyFrame(_ frame: NSRect, display: Bool) {
+    isProgrammaticFrameUpdate = true
+    setFrame(frame, display: display)
+    isProgrammaticFrameUpdate = false
+  }
+
+  func convertHostingPointToScreen(_ point: NSPoint) -> NSPoint {
+    let windowPoint = hostingView.convert(point, to: nil)
+    return convertToScreen(NSRect(origin: windowPoint, size: .zero)).origin
   }
 
   deinit {
@@ -408,12 +768,15 @@ final class ClotheslinePanel: NSPanel {
     let height: CGFloat = {
       if collapsed { return 34 }
       if itemCount == 0, viewModel.showsEmptyLine { return 92 }
-      return 172
+      return 188
     }()
 
-    let x = vf.midX - width / 2
-    let y = vf.maxY - height - 4
-    setFrame(NSRect(x: x, y: y, width: width, height: height), display: true)
+    let target = ClotheslinePositioning.resolveFrame(
+      visibleFrame: vf,
+      panelSize: NSSize(width: width, height: height),
+      customAnchorTopCenter: customAnchorTopCenter
+    )
+    applyFrame(target, display: true)
     hostingView.frame = NSRect(origin: .zero, size: frame.size)
     hostingView.layoutSubtreeIfNeeded()
   }
@@ -442,10 +805,13 @@ struct ClotheslineShelfView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .coordinateSpace(name: "clotheslineHost")
   }
 
   private var collapsedBar: some View {
-    HStack(spacing: 8) {
+    ZStack {
+      ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
+      HStack(spacing: 8) {
       ropePinDot
       Text(L10n.format("clothesline.collapsed_title", viewModel.items.count))
         .font(.system(size: 11, weight: .semibold))
@@ -461,9 +827,10 @@ struct ClotheslineShelfView: View {
       if viewModel.items.count > 0 {
         compactCollectButton
       }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 6)
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 6)
     .background(collapsedCapsuleBackground)
   }
 
@@ -497,8 +864,11 @@ struct ClotheslineShelfView: View {
       centerDip: ClotheslineHangLayout.ropeDip
     )
     return ZStack(alignment: .top) {
+      ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
+        .frame(width: ropeWidth + 6, height: 40)
       ropeLayer(curve: curve, originX: 0, width: ropeWidth)
         .frame(width: ropeWidth + 6, height: 36, alignment: .topLeading)
+        .allowsHitTesting(false)
       emptyStateHint
         .padding(.top, 38)
     }
@@ -516,8 +886,14 @@ struct ClotheslineShelfView: View {
 
     return ScrollView(.horizontal, showsIndicators: false) {
       ZStack(alignment: .topLeading) {
+        ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
+          .frame(width: ropeWidth + 6, height: 38)
+          .zIndex(0)
+
         ropeLayer(curve: curve, originX: 0, width: ropeWidth)
           .frame(width: ropeWidth + 6, height: 36, alignment: .topLeading)
+          .allowsHitTesting(false)
+          .zIndex(1)
 
         ForEach(Array(viewModel.items.enumerated()), id: \.element.id) { index, item in
           let centerX = ClotheslineHangLayout.cardCenterX(
@@ -535,11 +911,12 @@ struct ClotheslineShelfView: View {
               insertion: .scale(scale: 0.82).combined(with: .offset(y: -24)),
               removal: .opacity.combined(with: .offset(y: 12))
             ))
+            .zIndex(2)
         }
       }
-      .frame(width: ropeWidth + 4, height: ClotheslineHangLayout.hangAreaHeight, alignment: .topLeading)
+      .frame(width: ropeWidth + 4, height: ClotheslineHangLayout.hangAreaHeight + 10, alignment: .topLeading)
     }
-    .frame(width: scrollWidth, height: ClotheslineHangLayout.hangAreaHeight, alignment: .topLeading)
+    .frame(width: scrollWidth, height: ClotheslineHangLayout.hangAreaHeight + 10, alignment: .topLeading)
   }
 
   private func ropeLayer(curve: ClotheslineRopeCurve, originX: CGFloat, width: CGFloat) -> some View {
@@ -620,6 +997,16 @@ struct ClotheslineShelfView: View {
 
   private var trailingControls: some View {
     VStack(spacing: 5) {
+      ZStack {
+        ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
+          .frame(width: 30, height: 12)
+        Image(systemName: "line.3.horizontal")
+          .font(.system(size: 8, weight: .bold))
+          .foregroundStyle(.secondary.opacity(0.55))
+          .allowsHitTesting(false)
+      }
+      .help(L10n.string("clothesline.drag_handle_tooltip"))
+
       Button { viewModel.onToggleCollapsed?() } label: {
         Image(systemName: "chevron.up.circle.fill")
           .font(.system(size: 14))
@@ -630,6 +1017,16 @@ struct ClotheslineShelfView: View {
       .help(L10n.string("clothesline.collapse_tooltip"))
 
       if viewModel.items.count > 0 {
+        Button { viewModel.onCopyAll?() } label: {
+          Image(systemName: viewModel.copyAllAcknowledged ? "checkmark.circle.fill" : "doc.on.doc")
+            .font(.system(size: 13, weight: .semibold))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(viewModel.copyAllAcknowledged ? Color(hex: 0x3D9A5F) : Color(hex: 0x5B8DEF))
+        }
+        .buttonStyle(.plain)
+        .help(L10n.string("clothesline.copy_all_tooltip"))
+        .accessibilityLabel(L10n.string("clothesline.copy_all"))
+
         collectButton(compact: true)
       }
     }
@@ -712,9 +1109,21 @@ private struct ClotheslineCardView: View {
     }
     .frame(width: ClotheslineHangLayout.cardWidth, height: ClotheslineCardMetrics.totalHeight, alignment: .top)
     .rotationEffect(.degrees(isHovered ? 0 : tilt), anchor: ClotheslineCardMetrics.ropeAnchorUnitPoint)
-    .scaleEffect(isHovered ? 1.06 : 1.0, anchor: ClotheslineCardMetrics.ropeAnchorUnitPoint)
-    .offset(y: isHovered ? -6 : 0)
+    .scaleEffect(isHovered ? 1.18 : 1.0, anchor: ClotheslineCardMetrics.ropeAnchorUnitPoint)
+    .offset(y: isHovered ? -8 : 0)
+    .zIndex(isHovered ? 10 : 0)
     .animation(.spring(response: 0.32, dampingFraction: 0.72), value: isHovered)
+    .background {
+      GeometryReader { geo in
+        Color.clear
+          .onChange(of: isHovered) { _, hovering in
+            emitCardHover(geo: geo, hovering: hovering)
+          }
+          .onAppear {
+            if isHovered { emitCardHover(geo: geo, hovering: true) }
+          }
+      }
+    }
     .onHover { isHovered = $0 }
     .contextMenu {
       Button(L10n.string("clothesline.menu.copy")) { viewModel.onCopy?(item) }
@@ -746,7 +1155,7 @@ private struct ClotheslineCardView: View {
   private var polaroidCard: some View {
     ZStack(alignment: .top) {
       VStack(spacing: 0) {
-        ClotheslineDragHost(item: item)
+        ClotheslineDragHost(item: item, onDragBegan: { viewModel.onCardDragBegan?() })
           .frame(width: 76, height: 58)
           .clipped()
         Spacer(minLength: 0)
@@ -773,6 +1182,16 @@ private struct ClotheslineCardView: View {
         .offset(y: -28)
       }
     }
+  }
+
+  private func emitCardHover(geo: GeometryProxy, hovering: Bool) {
+    guard hovering else {
+      viewModel.onCardHover?(nil, nil)
+      return
+    }
+    let hostRect = geo.frame(in: .named("clotheslineHost"))
+    let screenPoint = viewModel.cardBottomCenterInScreen?(hostRect)
+    viewModel.onCardHover?(item, screenPoint)
   }
 
   private func hoverIcon(systemName: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
@@ -861,15 +1280,18 @@ enum ClotheslinePreviewSnapshot {
 
 struct ClotheslineDragHost: NSViewRepresentable {
   let item: ClotheslineItem
+  var onDragBegan: (() -> Void)?
 
   func makeNSView(context: Context) -> ClotheslineDragSourceView {
     let view = ClotheslineDragSourceView()
     view.configure(item: item)
+    view.onDragBegan = onDragBegan
     return view
   }
 
   func updateNSView(_ nsView: ClotheslineDragSourceView, context: Context) {
     nsView.configure(item: item)
+    nsView.onDragBegan = onDragBegan
   }
 }
 
@@ -891,6 +1313,7 @@ final class ClotheslineDragSourceView: NSView {
   private var cachedFilePath: String?
   private var mouseDownLocation: NSPoint?
   private var didStartDragging = false
+  var onDragBegan: (() -> Void)?
 
   override var acceptsFirstResponder: Bool { true }
 
@@ -919,6 +1342,7 @@ final class ClotheslineDragSourceView: NSView {
     guard ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: current) else { return }
 
     didStartDragging = true
+    onDragBegan?()
     let draggingItem = NSDraggingItem(pasteboardWriter: url as NSURL)
     if let img = previewImage {
       let thumb = NSImage(size: NSSize(width: 96, height: 72), flipped: false) { rect in

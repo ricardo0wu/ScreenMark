@@ -227,12 +227,24 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 action: #selector(toggleClotheslineCollapsed)
             )
             addItem(
+                title: L10n.string("menubar.clothesline_copy_all"),
+                hint: "",
+                state: false,
+                action: #selector(copyAllClothesline)
+            )
+            addItem(
                 title: L10n.format("menubar.clothesline_collect", controller.clotheslineItemCount),
                 hint: "",
                 state: false,
                 action: #selector(collectClothesline)
             )
         }
+        addItem(
+            title: L10n.string("menubar.clothesline_reset_position"),
+            hint: "",
+            state: false,
+            action: #selector(resetClotheslinePosition)
+        )
         addItem(
             title: L10n.string("menubar.save_screenshot"),
             hint: "",
@@ -343,6 +355,14 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func collectClothesline() {
         controller.collectAllClotheslineItems()
+    }
+
+    @objc private func copyAllClothesline() {
+        controller.copyAllClotheslineItems()
+    }
+
+    @objc private func resetClotheslinePosition() {
+        controller.resetClotheslinePosition()
     }
 
     @objc private func saveScreenshot() {

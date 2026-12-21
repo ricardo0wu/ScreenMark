@@ -106,6 +106,33 @@ public final class LivePasteboardWriter: PasteboardWriting {
         }
     }
 
+    public func writeFileURLs(_ urls: [URL]) -> Int {
+        let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !existing.isEmpty else { return 0 }
+
+        let pasteboard = NSPasteboard.general
+        if existing.count == 1 {
+            let url = existing[0]
+            pasteboard.clearContents()
+            let pbItem = NSPasteboardItem()
+            pbItem.setString(url.absoluteString, forType: .fileURL)
+            if let data = try? Data(contentsOf: url),
+               let source = CGImageSourceCreateWithData(data as CFData, nil),
+               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                pbItem.setData(data, forType: .png)
+                let provider = LazyTIFFPasteboardProvider(cgImage: cgImage)
+                activePasteboardProvider = provider
+                pbItem.setDataProvider(provider, forTypes: [.tiff])
+            }
+            pasteboard.writeObjects([pbItem])
+            return 1
+        }
+
+        pasteboard.clearContents()
+        pasteboard.writeObjects(existing as [NSURL])
+        return existing.count
+    }
+
     private func playShutterSound() {
         let captureSoundPath = "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
         if FileManager.default.fileExists(atPath: captureSoundPath),

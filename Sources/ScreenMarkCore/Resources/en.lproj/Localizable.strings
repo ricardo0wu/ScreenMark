@@ -108,6 +108,7 @@
 "banner.clothesline_collect_failed" = "Could not collect clothesline: %@";
 "banner.clothesline_remove_failed" = "Could not remove hung item: %@";
 "banner.clothesline_copied" = "Hung screenshot copied to clipboard";
+"banner.clothesline_copy_all" = "Copied %d screenshot(s) to clipboard";
 "banner.region_pin_failed" = "Failed to pin region: %@";
 "banner.png_saved_and_copied" = "Saved PNG and copied to clipboard (%d×%d)";
 "banner.png_save_failed" = "Failed to save PNG: %@";
@@ -345,6 +346,9 @@
 "clothesline.collect_count" = "Collect (%d)";
 "clothesline.empty_hint" = "Capture a region and tap Hang to pin photos here";
 "clothesline.dismiss" = "Hide Clothesline";
+"clothesline.copy_all" = "Copy All";
+"clothesline.copy_all_tooltip" = "Copy all hung screenshots to clipboard";
+"clothesline.drag_handle_tooltip" = "Drag to move clothesline (double-click to reset)";
 "clothesline.collect" = "Collect";
 "clothesline.collect_tooltip" = "Move all hung screenshots to Trash";
 "clothesline.collapse" = "Collapse clothesline";
@@ -360,6 +364,8 @@
 "menubar.clothesline_collapse" = "Collapse Clothesline";
 "menubar.clothesline_expand" = "Expand Clothesline";
 "menubar.clothesline_collect" = "Collect All (%d) to Trash";
+"menubar.clothesline_copy_all" = "Copy All Hung Screenshots";
+"menubar.clothesline_reset_position" = "Reset Clothesline Position";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "Adjustable region capture & copy to clipboard (⌃⇧X)";

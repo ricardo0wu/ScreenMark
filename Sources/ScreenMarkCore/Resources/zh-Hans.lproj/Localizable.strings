@@ -108,6 +108,7 @@
 "banner.clothesline_collect_failed" = "收衣服失败：%@";
 "banner.clothesline_remove_failed" = "移除挂起项失败：%@";
 "banner.clothesline_copied" = "已复制挂起截图到剪贴板";
+"banner.clothesline_copy_all" = "已复制 %d 张截图到剪贴板";
 "banner.region_pin_failed" = "区域贴图失败：%@";
 "banner.png_saved_and_copied" = "已保存 PNG 并复制到剪贴板（%d×%d）";
 "banner.png_save_failed" = "保存 PNG 失败：%@";
@@ -345,6 +346,9 @@
 "clothesline.collect_count" = "收衣服 (%d)";
 "clothesline.empty_hint" = "划屏截图点「挂起」把照片挂到这里";
 "clothesline.dismiss" = "隐藏晾衣架";
+"clothesline.copy_all" = "全部复制";
+"clothesline.copy_all_tooltip" = "将全部挂起截图复制到剪贴板";
+"clothesline.drag_handle_tooltip" = "拖动移动晾衣架（双击重置位置）";
 "clothesline.collect" = "收衣服";
 "clothesline.collect_tooltip" = "将所有挂起截图移至废纸篓";
 "clothesline.collapse" = "收起晾衣架";
@@ -360,6 +364,8 @@
 "menubar.clothesline_collapse" = "收起晾衣架";
 "menubar.clothesline_expand" = "展开晾衣架";
 "menubar.clothesline_collect" = "收衣服（%d 张）到废纸篓";
+"menubar.clothesline_copy_all" = "全部复制挂起截图";
+"menubar.clothesline_reset_position" = "重置晾衣架位置";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "框选区域截图并复制到剪贴板（⌃⇧X）";

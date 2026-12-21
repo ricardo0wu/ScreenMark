@@ -160,6 +160,7 @@ private final class MockPermissions: PermissionChecking, LaunchAtLoginManaging {
 private final class MockPasteboard: PasteboardWriting {
     var writtenStrings: [String] = []
     var writtenPNGCount = 0
+    var lastWrittenFileURLs: [URL] = []
 
     func writeImage(pngData: Data, cgImage: CGImage, playSound: Bool) {
         writtenPNGCount += 1
@@ -167,6 +168,12 @@ private final class MockPasteboard: PasteboardWriting {
 
     func writeString(_ text: String) {
         writtenStrings.append(text)
+    }
+
+    func writeFileURLs(_ urls: [URL]) -> Int {
+        let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        lastWrittenFileURLs = existing
+        return existing.count
     }
 }
 
@@ -717,9 +724,14 @@ struct ScreenMarkAppTests {
             "region.bar.hang",
             "clothesline.title",
             "clothesline.collect",
+            "clothesline.copy_all",
+            "clothesline.drag_handle_tooltip",
+            "banner.clothesline_copy_all",
             "clothesline.empty_hint",
             "menubar.clothesline_show",
-            "menubar.clothesline_collect"
+            "menubar.clothesline_collect",
+            "menubar.clothesline_copy_all",
+            "menubar.clothesline_reset_position"
         ]
         for key in keys {
             #expect(enTable[key] != nil)
@@ -728,6 +740,104 @@ struct ScreenMarkAppTests {
         #expect(L10n.string("region.bar.hang", language: .english) == "Hang on Clothesline")
         #expect(L10n.string("region.bar.hang", language: .simplifiedChinese) == "挂起")
         #expect(L10n.string("clothesline.collect", language: .simplifiedChinese) == "收衣服")
+        #expect(L10n.string("clothesline.copy_all", language: .english) == "Copy All")
+        #expect(L10n.string("clothesline.copy_all", language: .simplifiedChinese) == "全部复制")
+    }
+
+    @Test("ClotheslineManager copyAllItems respects empty list and missing files")
+    func clotheslineCopyAllItems() throws {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineCopyAll-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let pasteboard = MockPasteboard()
+        let manager = ClotheslineManager(store: store, pasteboard: pasteboard, createPanel: false)
+
+        #expect(manager.copyAllItems() == 0)
+        #expect(pasteboard.lastWrittenFileURLs.isEmpty)
+
+        guard let cg = makeTinyImage(), let png = makeTinyPNG(cg) else {
+            Issue.record("Could not create PNG")
+            return
+        }
+        try store.addItem(pngData: png, pixelWidth: 64, pixelHeight: 48)
+        try store.addItem(pngData: png, pixelWidth: 64, pixelHeight: 48)
+        manager.restoreOnLaunch()
+
+        let copied = manager.copyAllItems()
+        #expect(copied == 2)
+        #expect(pasteboard.lastWrittenFileURLs.count == 2)
+    }
+
+    @Test("ClotheslinePositioning keeps custom anchor when panel height changes")
+    func clotheslinePositioningAnchor() {
+        let vf = NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let defaultFrame = ClotheslinePositioning.resolveFrame(
+            visibleFrame: vf,
+            panelSize: NSSize(width: 400, height: 180),
+            customAnchorTopCenter: nil
+        )
+        #expect(abs(defaultFrame.midX - vf.midX) < 0.5)
+
+        let anchor = NSPoint(x: 420, y: 700)
+        let tall = ClotheslinePositioning.resolveFrame(
+            visibleFrame: vf,
+            panelSize: NSSize(width: 360, height: 200),
+            customAnchorTopCenter: anchor
+        )
+        let short = ClotheslinePositioning.resolveFrame(
+            visibleFrame: vf,
+            panelSize: NSSize(width: 360, height: 120),
+            customAnchorTopCenter: anchor
+        )
+        #expect(abs(tall.midX - anchor.x) < 0.5)
+        #expect(abs(short.midX - anchor.x) < 0.5)
+        #expect(abs(tall.maxY - anchor.y) < 0.5)
+        #expect(abs(short.maxY - anchor.y) < 0.5)
+        #expect(vf.contains(tall))
+        #expect(vf.contains(short))
+    }
+
+    @Test("ClotheslineHoverPreviewLayout scales landscape portrait and clamp sizes")
+    func clotheslineHoverPreviewLayoutSizes() {
+        let landscape = ClotheslineHoverPreviewLayout.previewSize(pixelWidth: 1600, pixelHeight: 900)
+        #expect(landscape.width <= ClotheslineHoverPreviewLayout.maxWidth + 0.5)
+        #expect(landscape.height <= ClotheslineHoverPreviewLayout.maxHeight + 0.5)
+        #expect(landscape.width > landscape.height)
+
+        let portrait = ClotheslineHoverPreviewLayout.previewSize(pixelWidth: 900, pixelHeight: 1600)
+        #expect(portrait.height >= portrait.width)
+
+        let tiny = ClotheslineHoverPreviewLayout.previewSize(pixelWidth: 40, pixelHeight: 30)
+        #expect(min(tiny.width, tiny.height) >= ClotheslineHoverPreviewLayout.minEdge - 0.5)
+
+        let vf = NSRect(x: 0, y: 0, width: 800, height: 600)
+        let placement = ClotheslineHoverPreviewLayout.placement(
+            cardBottomCenter: NSPoint(x: 400, y: 40),
+            previewSize: CGSize(width: 300, height: 220),
+            visibleFrame: vf
+        )
+        #expect(placement.showsAbove)
+        #expect(vf.insetBy(dx: 8, dy: 8).contains(NSRect(origin: placement.origin, size: placement.size)))
+    }
+
+    @Test("Clothesline hover preview panel flags and windowNumbers include both panels")
+    func clotheslineHoverPreviewPanelExclusions() async throws {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineHover-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let manager = ClotheslineManager(store: store, pasteboard: MockPasteboard(), createPanel: true)
+        guard let hover = manager.hoverPreviewPanel else {
+            Issue.record("Missing hover preview panel")
+            return
+        }
+        #expect(hover.hidesOnDeactivate == false)
+        #expect(hover.ignoresMouseEvents == true)
+        manager.showClothesline(preferredScreen: NSScreen.main ?? NSScreen.screens.first!)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let nums = manager.windowNumbers
+        #expect(nums.count == 2)
+        #expect(nums.contains(hover.windowNumber))
+        #expect(nums.contains(manager.windowNumber ?? -1))
     }
 
     @Test("MouseTrackerService computes accurate cursorHighlightAlpha curves across always, whileMoving, and onClick modes")

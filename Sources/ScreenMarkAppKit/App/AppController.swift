@@ -335,6 +335,8 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func toggleClotheslineCollapsed() { captureCoordinator.clotheslineManager.toggleCollapsed() }
     public func collectAllClotheslineItems() { captureCoordinator.clotheslineManager.collectAll() }
+    public func copyAllClotheslineItems() { captureCoordinator.clotheslineManager.copyAllItems() }
+    public func resetClotheslinePosition() { captureCoordinator.clotheslineManager.resetPosition() }
     public func showClothesline() { captureCoordinator.clotheslineManager.showClothesline() }
 
     public func openPreferences() {
@@ -487,7 +489,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if let n = toastPresenter.windowNumber { nums.insert(n) }
         if let n = preferencesWindowController.windowNumber { nums.insert(n) }
         if let n = captureCoordinator.ocrWindowNumber { nums.insert(n) }
-        if let n = captureCoordinator.clotheslineWindowNumber { nums.insert(n) }
+        for n in captureCoordinator.clotheslineWindowNumbers { nums.insert(n) }
         return nums
     }
 

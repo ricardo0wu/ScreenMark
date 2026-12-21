@@ -92,6 +92,10 @@ public final class CaptureWorkflowCoordinator {
         clotheslineManager.windowNumber
     }
 
+    public var clotheslineWindowNumbers: [Int] {
+        clotheslineManager.windowNumbers
+    }
+
     public func captureFullScreenToClipboard(saveToDisk: Bool = false, silent: Bool = false) {
         overlayManager.commitAllActiveTextFields()
         let liveMouse = Point2D(NSEvent.mouseLocation)
