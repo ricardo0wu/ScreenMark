@@ -37,6 +37,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     @Published public var hotKeyConflicts: Set<GlobalHotKeyAction> = []
     @Published public var pinnedScreenshotCount: Int = 0
     @Published public var closedPinnedScreenshotCount: Int = 0
+    @Published public var clotheslineItemCount: Int = 0
 
     public var onStateUpdated: (() -> Void)?
 
@@ -85,6 +86,19 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             }
         )
 
+        let clotheslineManager = ClotheslineManager(
+            pasteboard: dependencies.pasteboard,
+            createPanel: createPanels,
+            getCollapsed: { [weak self] in self?.settings.clotheslineCollapsed ?? false },
+            setCollapsed: { [weak self] value in
+                guard let self else { return }
+                if self.settings.clotheslineCollapsed != value {
+                    self.settings.clotheslineCollapsed = value
+                }
+            },
+            showBanner: { [weak self] msg in self?.showBanner(msg) }
+        )
+
         self.captureCoordinator = CaptureWorkflowCoordinator(
             screenCapture: dependencies.screenCapture,
             textRecognizer: dependencies.textRecognizer,
@@ -99,12 +113,18 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
             excludedWindowNumbersProvider: { [weak self] in self?.excludedControlWindowNumbers() ?? [] },
             capturePreviousAppFocus: { [weak self] in self?.capturePreviousAppFocus() },
             restorePreviousAppFocus: { [weak self] in self?.restorePreviousAppFocus() },
-            showBanner: { [weak self] msg in self?.showBanner(msg) }
+            showBanner: { [weak self] msg in self?.showBanner(msg) },
+            clotheslineManager: clotheslineManager
         )
         self.captureCoordinator.onPinnedCountsChanged = { [weak self] active, closed in
             self?.pinnedScreenshotCount = active
             self?.closedPinnedScreenshotCount = closed
         }
+        clotheslineManager.onItemCountChanged = { [weak self] count in
+            self?.clotheslineItemCount = count
+        }
+        clotheslineManager.restoreOnLaunch()
+        clotheslineItemCount = clotheslineManager.itemCount
 
         dependencies.hotKeyService.onAction = { [weak self] action in self?.handleGlobalAction(action) }
         dependencies.hotKeyService.onDynamicEscapePressed = { [weak self] in self?.handleDynamicEscapePressed() }
@@ -313,6 +333,12 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
     public func restoreLastClosedPinnedScreenshot() { captureCoordinator.restoreLastClosedPinnedScreenshot() }
 
+    public func toggleClotheslineCollapsed() { captureCoordinator.clotheslineManager.toggleCollapsed() }
+    public func collectAllClotheslineItems() { captureCoordinator.clotheslineManager.collectAll() }
+    public func copyAllClotheslineItems() { captureCoordinator.clotheslineManager.copyAllItems() }
+    public func resetClotheslinePosition() { captureCoordinator.clotheslineManager.resetPosition() }
+    public func showClothesline() { captureCoordinator.clotheslineManager.showClothesline() }
+
     public func openPreferences() {
         preferencesWindowController.show(controller: self) { [weak self] in
             self?.syncDynamicEscapeHotKey()
@@ -463,6 +489,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if let n = toastPresenter.windowNumber { nums.insert(n) }
         if let n = preferencesWindowController.windowNumber { nums.insert(n) }
         if let n = captureCoordinator.ocrWindowNumber { nums.insert(n) }
+        for n in captureCoordinator.clotheslineWindowNumbers { nums.insert(n) }
         return nums
     }
 

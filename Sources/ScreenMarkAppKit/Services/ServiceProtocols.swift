@@ -66,6 +66,8 @@ public protocol PermissionChecking: AnyObject {
 public protocol PasteboardWriting: AnyObject {
     func writeImage(pngData: Data, cgImage: CGImage, playSound: Bool)
     func writeString(_ text: String)
+    /// Writes existing file URLs to the pasteboard. Returns the count of files written; 0 leaves the pasteboard unchanged.
+    func writeFileURLs(_ urls: [URL]) -> Int
 }
 
 @MainActor

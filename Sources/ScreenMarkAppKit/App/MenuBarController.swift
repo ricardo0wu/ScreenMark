@@ -207,6 +207,45 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             )
         }
         addItem(
+            title: L10n.string("menubar.clothesline_show"),
+            hint: "",
+            state: false,
+            action: #selector(showClothesline)
+        )
+        if controller.clotheslineItemCount > 0 {
+            let collapsed = controller.captureCoordinator.clotheslineManager.viewModel.isCollapsed
+            addItem(
+                title: L10n.format("menubar.clothesline_status", controller.clotheslineItemCount),
+                hint: "",
+                state: false,
+                action: #selector(noopClotheslineStatus)
+            )
+            addItem(
+                title: collapsed ? L10n.string("menubar.clothesline_expand") : L10n.string("menubar.clothesline_collapse"),
+                hint: "",
+                state: collapsed,
+                action: #selector(toggleClotheslineCollapsed)
+            )
+            addItem(
+                title: L10n.string("menubar.clothesline_copy_all"),
+                hint: "",
+                state: false,
+                action: #selector(copyAllClothesline)
+            )
+            addItem(
+                title: L10n.format("menubar.clothesline_collect", controller.clotheslineItemCount),
+                hint: "",
+                state: false,
+                action: #selector(collectClothesline)
+            )
+        }
+        addItem(
+            title: L10n.string("menubar.clothesline_reset_position"),
+            hint: "",
+            state: false,
+            action: #selector(resetClotheslinePosition)
+        )
+        addItem(
             title: L10n.string("menubar.save_screenshot"),
             hint: "",
             state: false,
@@ -298,6 +337,32 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func restoreLastClosedPin() {
         controller.restoreLastClosedPinnedScreenshot()
+    }
+
+    @objc private func noopClotheslineStatus() {}
+
+    @objc private func showClothesline() {
+        // Defer until after the status-item menu finishes tracking so activation does not
+        // immediately hide an NSPanel when the accessory app is inactive again.
+        DispatchQueue.main.async { [weak self] in
+            self?.controller.showClothesline()
+        }
+    }
+
+    @objc private func toggleClotheslineCollapsed() {
+        controller.toggleClotheslineCollapsed()
+    }
+
+    @objc private func collectClothesline() {
+        controller.collectAllClotheslineItems()
+    }
+
+    @objc private func copyAllClothesline() {
+        controller.copyAllClotheslineItems()
+    }
+
+    @objc private func resetClotheslinePosition() {
+        controller.resetClotheslinePosition()
     }
 
     @objc private func saveScreenshot() {

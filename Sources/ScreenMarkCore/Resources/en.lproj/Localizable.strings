@@ -102,6 +102,13 @@
 "banner.region_copied_and_saved" = "Region capture copied to clipboard (%d×%d) and saved as PNG";
 "banner.region_pinned" = "Pinned in place & copied (%d×%d · Drag to move / Double-click to close)";
 "banner.region_pinned_and_saved" = "Pinned in place, copied & saved PNG (%d×%d · Drag to move / Double-click to close)";
+"banner.clothesline_hung" = "Hung on clothesline (%d×%d)";
+"banner.clothesline_hang_failed" = "Could not hang screenshot: %@";
+"banner.clothesline_collected" = "Moved %d hung screenshot(s) to Trash";
+"banner.clothesline_collect_failed" = "Could not collect clothesline: %@";
+"banner.clothesline_remove_failed" = "Could not remove hung item: %@";
+"banner.clothesline_copied" = "Hung screenshot copied to clipboard";
+"banner.clothesline_copy_all" = "Copied %d screenshot(s) to clipboard";
 "banner.region_pin_failed" = "Failed to pin region: %@";
 "banner.png_saved_and_copied" = "Saved PNG and copied to clipboard (%d×%d)";
 "banner.png_save_failed" = "Failed to save PNG: %@";
@@ -161,6 +168,7 @@
 "region.tool.text" = "Text Annotation";
 "region.bar.undo" = "Undo last annotation (⌘Z)";
 "region.bar.pin" = "Pin floating screenshot in place & copy";
+"region.bar.hang" = "Hang on Clothesline";
 "region.bar.ocr" = "Recognize Chinese & English text offline and copy";
 "region.bar.cancel" = "Cancel capture (Esc)";
 "region.bar.save" = "Save as PNG file";
@@ -331,6 +339,33 @@
 "prefs.shortcuts.inline_hint" = "In-annotation keys: V Move · F/H/L/A/R/C/M/T/E Tools · S Full Shot · X Region · 1–6 Colors · W Whiteboard";
 "prefs.shortcuts.reset_defaults" = "Reset Defaults";
 "prefs.shortcuts.press_keys" = "Press shortcut…";
+
+/* Screenshot Clothesline */
+"clothesline.title" = "Clothesline";
+"clothesline.collapsed_title" = "Clothesline · %d";
+"clothesline.collect_count" = "Collect (%d)";
+"clothesline.empty_hint" = "Capture a region and tap Hang to pin photos here";
+"clothesline.dismiss" = "Hide Clothesline";
+"clothesline.copy_all" = "Copy All";
+"clothesline.copy_all_tooltip" = "Copy all hung screenshots to clipboard";
+"clothesline.drag_handle_tooltip" = "Drag to move clothesline (double-click to reset)";
+"clothesline.collect" = "Collect";
+"clothesline.collect_tooltip" = "Move all hung screenshots to Trash";
+"clothesline.collapse" = "Collapse clothesline";
+"clothesline.expand" = "Expand clothesline";
+"clothesline.collapse_tooltip" = "Collapse to thin rope bar";
+"clothesline.expand_tooltip" = "Expand hung screenshots shelf";
+"clothesline.menu.copy" = "Copy Image";
+"clothesline.menu.preview" = "Open in Preview";
+"clothesline.menu.reveal" = "Reveal in Finder";
+"clothesline.menu.remove" = "Remove (Move to Trash)";
+"menubar.clothesline_show" = "Show Clothesline";
+"menubar.clothesline_status" = "Clothesline · %d hung";
+"menubar.clothesline_collapse" = "Collapse Clothesline";
+"menubar.clothesline_expand" = "Expand Clothesline";
+"menubar.clothesline_collect" = "Collect All (%d) to Trash";
+"menubar.clothesline_copy_all" = "Copy All Hung Screenshots";
+"menubar.clothesline_reset_position" = "Reset Clothesline Position";
 
 /* Self-check UI preview samples */
 "selfcheck.tooltip_sample" = "Adjustable region capture & copy to clipboard (⌃⇧X)";
