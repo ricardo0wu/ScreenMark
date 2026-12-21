@@ -85,7 +85,8 @@ private struct ScreenRecordingTarget: Sendable {
 
 private final class RecordingMediaProcessor: @unchecked Sendable {
     private let writerQueue = DispatchQueue(label: "com.screenmark.recording.writer")
-    private weak var streamBridge: RecordingStreamBridge?
+    /// Strong reference required for the lifetime of `SCStream` capture (`addStreamOutput` does not retain the output).
+    private var streamBridge: RecordingStreamBridge?
 
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
@@ -106,6 +107,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
     private var systemPCMRing = RecordingStereoPCMRingBuffer(capacity: 8)
     private var mixedAudioFormat: CMFormatDescription?
     private var sessionStartPTS: CMTime?
+    private var loggedFirstVideoFrame = false
 
     func processStreamSample(_ buffer: CMSampleBuffer, type: SCStreamOutputType) {
         handleStreamSample(buffer, type: type)
@@ -180,7 +182,9 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
                     cont.resume()
                 }
             }
+            recordingLogger.info("SCStream startCapture() beginning")
             try await preparedStream.startCapture()
+            recordingLogger.info("SCStream startCapture() succeeded")
         } catch {
             await rollbackFailedStartCapture(preparedStream: preparedStream)
             throw error
@@ -346,8 +350,10 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         streamBridge = bridge
         let newStream = SCStream(filter: filter, configuration: config, delegate: bridge)
         try newStream.addStreamOutput(bridge, type: .screen, sampleHandlerQueue: writerQueue)
+        recordingLogger.info("SCStream registered screen output (bridge=\(ObjectIdentifier(bridge).hashValue, privacy: .public))")
         if captureSystemAudio {
             try newStream.addStreamOutput(bridge, type: .audio, sampleHandlerQueue: writerQueue)
+            recordingLogger.info("SCStream registered audio output")
         }
 
         if captureMic {
@@ -384,6 +390,10 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
             if sessionStartPTS == nil {
                 writer.startSession(atSourceTime: mappedPTS)
                 sessionStartPTS = mappedPTS
+            }
+            if !loggedFirstVideoFrame {
+                loggedFirstVideoFrame = true
+                recordingLogger.info("First writable screen frame received")
             }
             if !adaptor.append(pixelBuffer, withPresentationTime: mappedPTS) {
                 recordingLogger.error("Pixel buffer append failed: \(writer.error?.localizedDescription ?? "unknown", privacy: .public)")
@@ -536,6 +546,7 @@ private final class RecordingMediaProcessor: @unchecked Sendable {
         sessionStartPTS = nil
         systemPCMRing.clear()
         timeline.reset()
+        loggedFirstVideoFrame = false
     }
 
     private func startMicrophoneCapture() throws {
@@ -759,13 +770,18 @@ private final class RecordingStreamBridge: NSObject, SCStreamOutput, SCStreamDel
 
     init(processor: RecordingMediaProcessor) {
         self.processor = processor
+        super.init()
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
+    @objc func stream(
+        _ stream: SCStream,
+        didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+        of outputType: SCStreamOutputType
+    ) {
         processor?.processStreamSample(sampleBuffer, type: outputType)
     }
 
-    func stream(_ stream: SCStream, didStopWithError error: Error) {
+    @objc func stream(_ stream: SCStream, didStopWithError error: Error) {
         recordingLogger.error("SCStream stopped with error: \(error.localizedDescription, privacy: .public)")
     }
 }
