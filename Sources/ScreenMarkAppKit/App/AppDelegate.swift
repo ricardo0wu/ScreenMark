@@ -67,6 +67,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         snapshotAppleStylePinnedCard(to: dirURL.appendingPathComponent("ui-pinned-card.png"))
         snapshotAppleStyleTextBox(to: dirURL.appendingPathComponent("ui-inline-text-box.png"))
+        snapshotClotheslineShelf(to: dirURL.appendingPathComponent("ui-clothesline.png"))
+    }
+
+    private func snapshotClotheslineShelf(to url: URL) {
+        let tempDir = url.deletingLastPathComponent().appendingPathComponent("_clothesline_samples", isDirectory: true)
+        do {
+            let samples = try ClotheslinePreviewSnapshot.writeSamplePNG(
+                colors: [
+                    (0.25, 0.55, 0.92),
+                    (0.92, 0.45, 0.38),
+                    (0.38, 0.78, 0.52)
+                ],
+                to: tempDir
+            )
+            try ClotheslinePreviewSnapshot.renderCombinedPreview(to: url, sampleItemURLs: samples)
+            try? FileManager.default.removeItem(at: tempDir)
+        } catch {
+            NSLog("Clothesline self-check snapshot failed: %@", error.localizedDescription)
+        }
     }
 
     private func snapshotAppleStylePinnedCard(to url: URL) {

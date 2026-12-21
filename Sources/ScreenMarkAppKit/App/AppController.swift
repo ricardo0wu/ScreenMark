@@ -335,6 +335,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
 
     public func toggleClotheslineCollapsed() { captureCoordinator.clotheslineManager.toggleCollapsed() }
     public func collectAllClotheslineItems() { captureCoordinator.clotheslineManager.collectAll() }
+    public func showClothesline() { captureCoordinator.clotheslineManager.showClothesline() }
 
     public func openPreferences() {
         preferencesWindowController.show(controller: self) { [weak self] in

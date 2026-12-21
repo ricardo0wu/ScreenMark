@@ -341,6 +341,10 @@
 
 /* Screenshot Clothesline */
 "clothesline.title" = "晾衣架";
+"clothesline.collapsed_title" = "晾衣架 · %d";
+"clothesline.collect_count" = "收衣服 (%d)";
+"clothesline.empty_hint" = "划屏截图点「挂起」把照片挂到这里";
+"clothesline.dismiss" = "隐藏晾衣架";
 "clothesline.collect" = "收衣服";
 "clothesline.collect_tooltip" = "将所有挂起截图移至废纸篓";
 "clothesline.collapse" = "收起晾衣架";
@@ -351,6 +355,7 @@
 "clothesline.menu.preview" = "用「预览」打开";
 "clothesline.menu.reveal" = "在访达中显示";
 "clothesline.menu.remove" = "移除（移至废纸篓）";
+"menubar.clothesline_show" = "显示晾衣架";
 "menubar.clothesline_status" = "晾衣架 · 已挂 %d 张";
 "menubar.clothesline_collapse" = "收起晾衣架";
 "menubar.clothesline_expand" = "展开晾衣架";

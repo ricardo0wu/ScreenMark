@@ -442,7 +442,8 @@ public final class CaptureWorkflowCoordinator {
             clotheslineManager.hang(
                 pngData: info.pngData,
                 pixelWidth: info.pixelWidth,
-                pixelHeight: info.pixelHeight
+                pixelHeight: info.pixelHeight,
+                on: screen
             )
         } catch {
             cancelActiveRegionCaptureAndRestoreFocus()

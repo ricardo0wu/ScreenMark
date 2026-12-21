@@ -341,6 +341,10 @@
 
 /* Screenshot Clothesline */
 "clothesline.title" = "Clothesline";
+"clothesline.collapsed_title" = "Clothesline · %d";
+"clothesline.collect_count" = "Collect (%d)";
+"clothesline.empty_hint" = "Capture a region and tap Hang to pin photos here";
+"clothesline.dismiss" = "Hide Clothesline";
 "clothesline.collect" = "Collect";
 "clothesline.collect_tooltip" = "Move all hung screenshots to Trash";
 "clothesline.collapse" = "Collapse clothesline";
@@ -351,6 +355,7 @@
 "clothesline.menu.preview" = "Open in Preview";
 "clothesline.menu.reveal" = "Reveal in Finder";
 "clothesline.menu.remove" = "Remove (Move to Trash)";
+"menubar.clothesline_show" = "Show Clothesline";
 "menubar.clothesline_status" = "Clothesline · %d hung";
 "menubar.clothesline_collapse" = "Collapse Clothesline";
 "menubar.clothesline_expand" = "Expand Clothesline";

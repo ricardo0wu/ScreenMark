@@ -577,6 +577,28 @@ struct ScreenMarkAppTests {
         #expect(store.items.first?.pixelWidth == snapshot.width)
     }
 
+    @Test("Clothesline panel policy shows empty rope when user opens from menu bar")
+    func clotheslinePanelVisibilityPolicy() {
+        #expect(!ClotheslinePanelPolicy.shouldShow(itemCount: 0, showsEmptyLine: false))
+        #expect(ClotheslinePanelPolicy.shouldShow(itemCount: 0, showsEmptyLine: true))
+        #expect(ClotheslinePanelPolicy.shouldShow(itemCount: 2, showsEmptyLine: false))
+        #expect(ClotheslinePanelPolicy.shouldShow(itemCount: 1, showsEmptyLine: true))
+    }
+
+    @Test("ClotheslineManager showClothesline enables empty-line preview when store is empty")
+    func clotheslineShowEmptyFromMenuBar() {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClotheslineShow-\(UUID().uuidString)", isDirectory: true)
+        let store = ClotheslineStore(stagingDirectory: staging)
+        let manager = ClotheslineManager(store: store, pasteboard: MockPasteboard(), createPanel: false)
+        #expect(manager.itemCount == 0)
+        manager.showClothesline()
+        #expect(manager.viewModel.showsEmptyLine)
+        #expect(ClotheslinePanelPolicy.shouldShow(itemCount: manager.itemCount, showsEmptyLine: manager.viewModel.showsEmptyLine))
+        manager.dismissEmptyClothesline()
+        #expect(!manager.viewModel.showsEmptyLine)
+    }
+
     @Test("Clothesline drag threshold uses cumulative distance not per-event delta")
     func clotheslineDragThresholdMath() {
         let start = CGPoint(x: 10, y: 10)
@@ -600,6 +622,8 @@ struct ScreenMarkAppTests {
             "region.bar.hang",
             "clothesline.title",
             "clothesline.collect",
+            "clothesline.empty_hint",
+            "menubar.clothesline_show",
             "menubar.clothesline_collect"
         ]
         for key in keys {

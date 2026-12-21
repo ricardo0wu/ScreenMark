@@ -206,6 +206,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 action: #selector(restoreLastClosedPin)
             )
         }
+        addItem(
+            title: L10n.string("menubar.clothesline_show"),
+            hint: "",
+            state: false,
+            action: #selector(showClothesline)
+        )
         if controller.clotheslineItemCount > 0 {
             let collapsed = controller.captureCoordinator.clotheslineManager.viewModel.isCollapsed
             addItem(
@@ -322,6 +328,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func noopClotheslineStatus() {}
+
+    @objc private func showClothesline() {
+        controller.showClothesline()
+    }
 
     @objc private func toggleClotheslineCollapsed() {
         controller.toggleClotheslineCollapsed()
