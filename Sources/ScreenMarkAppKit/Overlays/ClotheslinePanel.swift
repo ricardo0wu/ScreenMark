@@ -454,12 +454,24 @@ struct ClotheslineDragHost: NSViewRepresentable {
     }
 }
 
+enum ClotheslineDragMetrics {
+    /// Cumulative pointer travel (points) before a file drag session begins.
+    static let beginSessionDistance: CGFloat = 4.0
+
+    static func exceedsDragThreshold(from start: CGPoint, to end: CGPoint) -> Bool {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        return hypot(dx, dy) >= beginSessionDistance
+    }
+}
+
 @MainActor
 final class ClotheslineDragSourceView: NSView {
     private var fileURL: URL?
     private var previewImage: NSImage?
     private var cachedFilePath: String?
-    private var dragThresholdMet = false
+    private var mouseDownLocation: NSPoint?
+    private var didStartDragging = false
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -472,15 +484,22 @@ final class ClotheslineDragSourceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragThresholdMet = false
+        mouseDownLocation = convert(event.locationInWindow, from: nil)
+        didStartDragging = false
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        mouseDownLocation = nil
+        didStartDragging = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let url = fileURL else { return }
-        if !dragThresholdMet {
-            guard event.deltaX * event.deltaX + event.deltaY * event.deltaY >= 9 else { return }
-            dragThresholdMet = true
-        }
+        guard let url = fileURL, !didStartDragging else { return }
+        guard let start = mouseDownLocation else { return }
+        let current = convert(event.locationInWindow, from: nil)
+        guard ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: current) else { return }
+
+        didStartDragging = true
         let draggingItem = NSDraggingItem(pasteboardWriter: url as NSURL)
         if let img = previewImage {
             let thumb = NSImage(size: NSSize(width: 96, height: 72), flipped: false) { rect in
@@ -507,6 +526,11 @@ final class ClotheslineDragSourceView: NSView {
 extension ClotheslineDragSourceView: NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        didStartDragging = false
+        mouseDownLocation = nil
     }
 }
 

@@ -577,6 +577,21 @@ struct ScreenMarkAppTests {
         #expect(store.items.first?.pixelWidth == snapshot.width)
     }
 
+    @Test("Clothesline drag threshold uses cumulative distance not per-event delta")
+    func clotheslineDragThresholdMath() {
+        let start = CGPoint(x: 10, y: 10)
+        #expect(!ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: CGPoint(x: 11, y: 10)))
+        #expect(!ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: CGPoint(x: 12, y: 11)))
+        #expect(ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: CGPoint(x: 14, y: 10)))
+        #expect(ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: CGPoint(x: 10, y: 14)))
+        let slowSteps = [CGPoint(x: 11, y: 10), CGPoint(x: 12, y: 10), CGPoint(x: 13, y: 10), CGPoint(x: 14, y: 10)]
+        var passed = false
+        for step in slowSteps where ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: step) {
+            passed = true
+        }
+        #expect(passed)
+    }
+
     @Test("Clothesline localization keys exist in EN and zh-Hans with parity")
     func clotheslineLocalizationParity() throws {
         let enTable = try #require(L10n.loadStringsTable(for: "en"))
