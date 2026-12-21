@@ -176,7 +176,7 @@ enum ClotheslineHangLayout {
   static let ropeEndInset: CGFloat = 28
   static let minRopeWidth: CGFloat = 336
   static let maxVisibleRopeWidth: CGFloat = 480
-  static let trailingControlsWidth: CGFloat = 88
+  static let trailingControlsWidth: CGFloat = 120
   static let ropeBaselineY: CGFloat = 16
   static let ropeDip: CGFloat = 10
   static let hangAreaHeight: CGFloat = 118
@@ -996,49 +996,97 @@ struct ClotheslineShelfView: View {
   }
 
   private var trailingControls: some View {
-    VStack(spacing: 5) {
-      ZStack {
-        ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
-          .frame(width: 30, height: 12)
-        Image(systemName: "line.3.horizontal")
-          .font(.system(size: 8, weight: .bold))
-          .foregroundStyle(.secondary.opacity(0.55))
-          .allowsHitTesting(false)
-      }
-      .help(L10n.string("clothesline.drag_handle_tooltip"))
+    VStack(spacing: 6) {
+      HStack(spacing: 6) {
+        ZStack(alignment: .leading) {
+          ClotheslineWindowDragView(onDoubleClickReset: { viewModel.onResetPosition?() })
+            .frame(width: 44, height: 18)
+          Image(systemName: "line.3.horizontal")
+            .font(.system(size: 7.5, weight: .bold))
+            .foregroundStyle(.primary.opacity(0.38))
+            .allowsHitTesting(false)
+        }
+        .help(L10n.string("clothesline.drag_handle_tooltip"))
 
-      Button { viewModel.onToggleCollapsed?() } label: {
-        Image(systemName: "chevron.up.circle.fill")
-          .font(.system(size: 14))
-          .symbolRenderingMode(.hierarchical)
-          .foregroundStyle(Color(hex: 0xC4A574))
+        Spacer(minLength: 0)
+
+        Button { viewModel.onToggleCollapsed?() } label: {
+          Image(systemName: "chevron.up.circle.fill")
+            .font(.system(size: 15))
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(Color(hex: 0xC4A574))
+        }
+        .buttonStyle(.plain)
+        .help(L10n.string("clothesline.collapse_tooltip"))
       }
-      .buttonStyle(.plain)
-      .help(L10n.string("clothesline.collapse_tooltip"))
 
       if viewModel.items.count > 0 {
         Button { viewModel.onCopyAll?() } label: {
-          Image(systemName: viewModel.copyAllAcknowledged ? "checkmark.circle.fill" : "doc.on.doc")
-            .font(.system(size: 13, weight: .semibold))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(viewModel.copyAllAcknowledged ? Color(hex: 0x3D9A5F) : Color(hex: 0x5B8DEF))
+          HStack(spacing: 5) {
+            Image(systemName: viewModel.copyAllAcknowledged ? "checkmark.circle.fill" : "doc.on.doc")
+              .font(.system(size: 10.5, weight: .semibold))
+            Text(L10n.string("clothesline.copy_all"))
+              .font(.system(size: 10.5, weight: .semibold))
+              .lineLimit(1)
+              .minimumScaleFactor(0.85)
+          }
+          .foregroundStyle(.white.opacity(viewModel.copyAllAcknowledged ? 0.95 : 0.9))
+          .frame(maxWidth: .infinity)
+          .padding(.horizontal, 8)
+          .padding(.vertical, 6)
+          .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .fill(
+                viewModel.copyAllAcknowledged
+                  ? Color(hex: 0x3D9A5F).opacity(0.55)
+                  : Color.white.opacity(0.14)
+              )
+          )
         }
         .buttonStyle(.plain)
         .help(L10n.string("clothesline.copy_all_tooltip"))
         .accessibilityLabel(L10n.string("clothesline.copy_all"))
 
-        collectButton(compact: true)
+        Button { viewModel.onCollectAll?() } label: {
+          HStack(spacing: 5) {
+            Image(systemName: "tshirt")
+              .font(.system(size: 10.5, weight: .semibold))
+            Text(L10n.format("clothesline.collect_count", viewModel.items.count))
+              .font(.system(size: 10.5, weight: .semibold))
+              .lineLimit(1)
+              .minimumScaleFactor(0.85)
+          }
+          .foregroundStyle(Color(white: 0.12))
+          .frame(maxWidth: .infinity)
+          .padding(.horizontal, 8)
+          .padding(.vertical, 6)
+          .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .fill(
+                LinearGradient(
+                  colors: [Color(hex: 0xF5E6D3), Color(hex: 0xE8C9A8)],
+                  startPoint: .top,
+                  endPoint: .bottom
+                )
+              )
+          )
+        }
+        .buttonStyle(.plain)
+        .help(L10n.string("clothesline.collect_tooltip"))
+        .accessibilityLabel(L10n.string("clothesline.collect"))
       }
     }
-    .padding(.horizontal, 6)
-    .padding(.vertical, 5)
+    .padding(8)
+    .frame(width: ClotheslineHangLayout.trailingControlsWidth)
     .background(
-      Capsule(style: .continuous)
+      RoundedRectangle(cornerRadius: 14, style: .continuous)
         .fill(.ultraThinMaterial)
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+        .overlay(
+          RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5)
+        )
     )
-    .shadow(color: .black.opacity(0.1), radius: 4, y: 1)
-    .fixedSize()
+    .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
   }
 
   private var collapsedCapsuleBackground: some View {
@@ -1058,34 +1106,6 @@ struct ClotheslineShelfView: View {
     .help(L10n.string("clothesline.collect_tooltip"))
   }
 
-  private func collectButton(compact: Bool) -> some View {
-    Button {
-      viewModel.onCollectAll?()
-    } label: {
-      HStack(spacing: 4) {
-        Image(systemName: "tshirt")
-          .font(.system(size: compact ? 10 : 11, weight: .semibold))
-        Text(L10n.format("clothesline.collect_count", viewModel.items.count))
-          .font(.system(size: 10.5, weight: .semibold))
-      }
-      .foregroundStyle(Color(white: 0.12))
-      .padding(.horizontal, 8)
-      .padding(.vertical, 5)
-      .background(
-        Capsule(style: .continuous)
-          .fill(
-            LinearGradient(
-              colors: [Color(hex: 0xF5E6D3), Color(hex: 0xE8C9A8)],
-              startPoint: .top,
-              endPoint: .bottom
-            )
-          )
-      )
-    }
-    .buttonStyle(.plain)
-    .help(L10n.string("clothesline.collect_tooltip"))
-    .accessibilityLabel(L10n.string("clothesline.collect"))
-  }
 }
 
 // MARK: - Card
