@@ -7,9 +7,28 @@
 
 [English](README.md) | **简体中文**
 
-原生 macOS 屏幕标注、演示聚光灯与悬浮贴图工具，基于 **Swift 6、AppKit、CoreGraphics、SwiftUI 与 ScreenCaptureKit** 构建，轻量常驻菜单栏（`LSUIElement`），原生支持**简体中文 / English 双语界面**，专为屏幕演示、教学录制、代码评审与日常截图标注打造。
+原生 macOS 屏幕标注、区域录屏、截图晾衣架、演示聚光灯与悬浮贴图工具，基于 **Swift 6、AppKit、CoreGraphics、SwiftUI 与 ScreenCaptureKit** 构建，轻量常驻菜单栏（`LSUIElement`），原生支持**简体中文 / English 双语界面**，专为屏幕演示、教学录制、代码评审与日常截图标注打造。
+
+**最新版本：[v1.2.0](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.0)** — 截图晾衣架、区域录屏、选区截图 2.0、Quick Beautify、贴图增强与演示模式 2.0。
 
 ![ScreenMark 屏幕标注与悬浮胶囊工具条、箭头、毛玻璃多行文字及 Esc 交互穿透演示](docs/images/zh/hero-annotation.png)
+
+---
+
+## v1.2.0 新特性
+
+### 截图晾衣架（Screenshot Clothesline）
+划屏截图点 **「挂起」**，拍立得卡片挂在微垂弧形绳索与木夹上，不再淹没在剪贴板历史里。悬停即可预览高清大图，原生拖拽到微信 / 飞书 / Finder 等应用，支持 **「全部复制」** 与一键 **「收衣服」** 移入系统废纸篓。窗口可自由拖动，右键隐藏，或收起到顶部紧凑透明细绳条。
+
+![截图晾衣架：弧形绳索、木夹拍立得卡片与悬停大图预览](docs/images/zh/clothesline.png)
+
+### 区域录屏（Region Screen Recording）
+菜单栏、**`⇧⌘6`** 或划屏工具栏即可进入。实时半透明框选 + **窗口吸附**，可开关 **系统声音** 与 **麦克风**；录制中红框内 **100% 鼠标穿透**，外置 **「拖动框」** 无重叠控件，实时平移采集区域（`SCStream.updateConfiguration`）。录完自动将 MP4 **复制到剪贴板**（`⌘V` 即发），并自动 **挂上晾衣架**；完成提示点击外部即可关闭。
+
+### 选区截图 2.0 / Quick Beautify / 贴图增强 / 演示模式 2.0
+- **选区 2.0**：窗口吸附、**RGB/HEX 取色**、序号气泡、高斯模糊、二维码/条码识别、一键 **Quick Beautify** 美化导出（圆角卡片 + 渐变壁纸）。
+- **贴图增强**：悬浮贴图支持离线 **OCR**、点击穿透与二次标注。
+- **演示模式 2.0**：激光尾迹、按键回显 HUD、多页白板，适合长演示与教学。
 
 ---
 
@@ -71,6 +90,7 @@
 | 光标高亮 / 聚光灯 / 屏幕放大镜 | `⌃S` / `⌃L` / `⌃Z` |
 | 缩小 / 放大光标与镜头尺寸 | `⌃-` / `⌃=` |
 | 全屏截图 / 框选区域截图 | `⌃⇧S` / `⌃⇧X` |
+| 区域录屏 | `⇧⌘6` |
 | 恢复最近关闭的悬浮截图 | `⌃⇧R` |
 
 ### 标注模式内快捷键
@@ -94,7 +114,7 @@
 
 ### 方式一：直接下载预编译压缩包（推荐）
 
-前往本仓库的 [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases) 页面下载最新的 `ScreenMark-v1.0.0-macOS-arm64.zip`：
+前往本仓库 [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases/latest) 下载最新的 **`ScreenMark-v1.2.0-macOS-arm64.zip`**（Apple 芯片；Intel 设备可从源码编译）：
 
 1. 解压后将 `ScreenMark.app` 拖入 `/Applications`（应用程序）文件夹。
 2. 由于安装包采用本地 Ad-hoc 签名（无 Apple Developer ID 公证），首次打开若提示「无法验证开发者」或「已损坏」，请在终端执行一次以下命令解除隔离属性后即可正常打开：

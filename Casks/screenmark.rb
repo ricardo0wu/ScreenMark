@@ -1,12 +1,12 @@
 cask "screenmark" do
-  version File.read(File.expand_path("../../VERSION", __dir__)).strip
-  sha256 :no_check
+  version "1.2.0"
+  sha256 "86d7f73f580723a25d3c238b057959193adf331cf83037c8226fd412a3014cfb"
 
   name "ScreenMark"
-  desc "Presentify-style screen annotation and capture for macOS"
+  desc "Presentify-style screen annotation, region recording, and screenshot clothesline for macOS"
   homepage "https://github.com/ricardo0wu/ScreenMark"
 
-  url "https://github.com/ricardo0wu/ScreenMark/releases/download/v#{version}/ScreenMark-#{version}.dmg"
+  url "https://github.com/ricardo0wu/ScreenMark/releases/download/v#{version}/ScreenMark-v#{version}-macOS-arm64.dmg"
   app "ScreenMark.app"
 
   zap trash: [

@@ -21,5 +21,21 @@ for LOCALE in en zh-Hans; do
   "$APP/Contents/MacOS/ScreenMark" --self-check-ui "$LOCALE_DIR"
 done
 
-echo "Showcase PNGs written under $BUILD_DIR"
-echo "Copy into docs/images/en and docs/images/zh as needed for README refresh."
+DOCS_EN="$ROOT_DIR/docs/images/en"
+DOCS_ZH="$ROOT_DIR/docs/images/zh"
+mkdir -p "$DOCS_EN" "$DOCS_ZH"
+
+copy_if_exists() {
+  local src="$1" dest_en="$2" dest_zh="$3"
+  if [[ -f "$BUILD_DIR/en/$src" && -f "$BUILD_DIR/zh/$src" ]]; then
+    cp "$BUILD_DIR/en/$src" "$DOCS_EN/$dest_en"
+    cp "$BUILD_DIR/zh/$src" "$DOCS_ZH/$dest_zh"
+    echo "[showcase] docs/images/{en,zh}/$dest_en"
+  else
+    echo "[showcase] skip $src (missing in build output)" >&2
+  fi
+}
+
+copy_if_exists "ui-clothesline.png" "clothesline.png" "clothesline.png"
+
+echo "Showcase PNGs written under $BUILD_DIR; clothesline synced to docs/images/"
