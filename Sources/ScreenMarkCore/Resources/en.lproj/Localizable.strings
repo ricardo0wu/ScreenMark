@@ -197,11 +197,13 @@
 /* Pinned Screenshot */
 "pin.menu.copy" = "Copy to Clipboard (⌘C)";
 "pin.menu.ocr" = "Recognize Text (OCR)";
-"pin.menu.reannotate" = "Re-annotate";
-"pin.menu.click_through" = "Toggle Click-Through";
-"pin.status.click_through_on" = "Pin click-through enabled";
-"pin.status.click_through_off" = "Pin click-through disabled";
-"pin.status.reannotate" = "Double-click pin to re-annotate — draw on the pinned image";
+"pin.menu.reannotate" = "Re-annotate (Double-click)";
+"pin.status.reannotate" = "Re-annotating pin — draw directly, press Return or ✓ to apply, Esc to cancel";
+"pin.status.reannotate_applied" = "Updated pinned screenshot and copied to clipboard";
+"pin.status.reannotate_cancelled" = "Cancelled pin re-annotation";
+"pin.bar.done" = "Apply & Copy (Return)";
+"pin.bar.cancel" = "Cancel Annotation (Esc)";
+"pin.bar.save" = "Apply & Save PNG (⌘S)";
 "banner.closed_topmost_pin" = "Closed the topmost pinned screenshot";
 "banner.pins_hidden" = "All pins hidden";
 "banner.pins_shown" = "All pins shown";
@@ -215,7 +217,7 @@
 "pin.menu.opacity_100" = "Opacity: 100%";
 "pin.menu.opacity_75" = "Opacity: 75%";
 "pin.menu.opacity_45" = "Opacity: 45%";
-"pin.menu.close" = "Close Pinned Screenshot (Double-click / Esc)";
+"pin.menu.close" = "Close Pinned Screenshot (Esc / ⌘W)";
 "pin.status.copied" = "Copied pinned screenshot to clipboard";
 "pin.status.saved" = "Saved screenshot: %@";
 "pin.status.save_failed" = "Save failed: %@";
@@ -223,7 +225,7 @@
 "pin.a11y.copy" = "Copy to clipboard";
 "pin.tooltip.copy" = "Copy to Clipboard (⌘C)";
 "pin.tooltip.save" = "Save as PNG (⌘S)";
-"pin.tooltip.close" = "Close Pin (Double-click / Esc)";
+"pin.tooltip.close" = "Close Pin (Esc / ⌘W)";
 
 /* Shortcuts Cheatsheet */
 "shortcuts.title" = "ScreenMark Guide & Shortcuts Cheatsheet";

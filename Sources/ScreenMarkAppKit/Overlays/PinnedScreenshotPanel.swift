@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import QuartzCore
 import ScreenMarkCore
+import UniformTypeIdentifiers
 
 private struct ClosedPinnedEntry {
     let pngData: Data
@@ -28,6 +29,7 @@ public final class PinnedScreenshotManager {
 
     public var onStateChanged: ((Int, Int) -> Void)?
     public var onPanelCreated: ((PinnedScreenshotPanel) -> Void)?
+    public var onPanelWillClose: ((PinnedScreenshotPanel) -> Void)?
 
     public init(pasteboard: any PasteboardWriting = LivePasteboardWriter()) {
         self.pasteboard = pasteboard
@@ -110,6 +112,7 @@ public final class PinnedScreenshotManager {
         let copy = panels
         panels.removeAll()
         for panel in copy {
+            onPanelWillClose?(panel)
             panel.pinnedView.cancelPendingTasks()
             if !panel.pinnedView.pngData.isEmpty {
                 closedHistory.append(ClosedPinnedEntry(
@@ -125,6 +128,7 @@ public final class PinnedScreenshotManager {
     }
 
     private func recordAndRemove(_ panel: PinnedScreenshotPanel) {
+        onPanelWillClose?(panel)
         panel.pinnedView.cancelPendingTasks()
         if !panel.pinnedView.pngData.isEmpty {
             closedHistory.append(ClosedPinnedEntry(
@@ -162,9 +166,12 @@ public final class PinnedScreenshotManager {
 @MainActor
 public final class PinnedScreenshotPanel: NSPanel {
     public let pinnedView: PinnedScreenshotContentView
-    private let baseImageSize: NSSize
+    public let baseImageSize: NSSize
     private var currentScale: CGFloat = 1.0
     private let onClose: @MainActor (PinnedScreenshotPanel) -> Void
+    private nonisolated(unsafe) var moveObserver: NSObjectProtocol?
+
+    public var onFrameChanged: (() -> Void)?
 
     public init(
         cgImage: CGImage,
@@ -180,6 +187,7 @@ public final class PinnedScreenshotPanel: NSPanel {
 
         self.pinnedView = PinnedScreenshotContentView(
             frame: NSRect(origin: .zero, size: initialFrame.size),
+            baseLogicalSize: initialFrame.size,
             cgImage: cgImage,
             pngData: pngData,
             pasteboard: pasteboard,
@@ -221,6 +229,22 @@ public final class PinnedScreenshotPanel: NSPanel {
             self?.pinnedView.syncOpacitySlider(alpha)
         }
         self.pinnedView.syncOpacitySlider(initialAlpha)
+
+        self.moveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: self,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.onFrameChanged?()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = moveObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public override var canBecomeKey: Bool { true }
@@ -252,6 +276,7 @@ public final class PinnedScreenshotPanel: NSPanel {
     public func setScale(_ target: CGFloat) {
         let clamped = min(max(target, 0.30), 3.0)
         guard abs(clamped - currentScale) > 0.005 else { return }
+        pinnedView.commitActiveTextIfNeeded()
         currentScale = clamped
 
         let newImgW = max(48, round(baseImageSize.width * clamped))
@@ -267,6 +292,7 @@ public final class PinnedScreenshotPanel: NSPanel {
         pinnedView.frame = NSRect(origin: .zero, size: newFrame.size)
         invalidateShadow()
         pinnedView.updateScaleBadge(clamped)
+        onFrameChanged?()
     }
 }
 
@@ -435,20 +461,25 @@ private final class SlimTrackControl: NSView {
 
 @MainActor
 public final class PinnedScreenshotContentView: NSView {
-    public let cgImage: CGImage
-    public let pngData: Data
+    public let baseLogicalSize: CGSize
+    public let annotationBaseImage: CGImage
+    public private(set) var cgImage: CGImage
+    public private(set) var pngData: Data
+    public private(set) var committedAnnotations: [AnnotationItem] = []
+    public private(set) var isReannotating = false
+
     private let pasteboard: any PasteboardWriting
     private let onStatusMessage: @MainActor (String) -> Void
 
     public var onRequestClose: (() -> Void)?
     public var onRequestReannotate: (() -> Void)?
     public var onRequestOCR: (() -> Void)?
-    public var onRequestToggleClickThrough: (() -> Void)?
     public var onRequestScaleDelta: ((CGFloat) -> Void)?
     public var onRequestResetScale: (() -> Void)?
     public var onRequestOpacity: ((CGFloat) -> Void)?
-
-    public private(set) var isClickThroughEnabled = false
+    public var onReannotationToolbarNeedsLayout: (() -> Void)?
+    public var onReannotationFinishRequested: ((_ saveToDisk: Bool) -> Void)?
+    public var onReannotationCancelRequested: (() -> Void)?
 
     private var isHovered = false
     private var isSlidingOpacity = false
@@ -464,13 +495,27 @@ public final class PinnedScreenshotContentView: NSView {
     private nonisolated(unsafe) var copyResetTask: Task<Void, Never>?
     private nonisolated(unsafe) var liftTask: Task<Void, Never>?
 
+    // In-place re-annotation session state
+    private var reannotationSettings = AppSettings()
+    internal var reannotationToolbarModel: RegionToolbarModel?
+    public private(set) var reannotationDocument = AnnotationDocument()
+    private var reannotationInteraction = AnnotationInteractionSession(configuration: .regionCaptureDefault)
+    private let textEditor = InlineTextEditorOverlay()
+    private let mosaicCache = MosaicPixelCache()
+    private var isSpacePanningPin = false
+    private var activeTextScaleX: CGFloat = 1.0
+    private var activeTextScaleY: CGFloat = 1.0
+
     public init(
         frame: NSRect,
+        baseLogicalSize: CGSize? = nil,
         cgImage: CGImage,
         pngData: Data,
         pasteboard: any PasteboardWriting = LivePasteboardWriter(),
         onStatusMessage: @escaping @MainActor (String) -> Void
     ) {
+        self.baseLogicalSize = baseLogicalSize ?? frame.size
+        self.annotationBaseImage = cgImage
         self.cgImage = cgImage
         self.pngData = pngData
         self.pasteboard = pasteboard
@@ -482,6 +527,7 @@ public final class PinnedScreenshotContentView: NSView {
         setupHoverBar()
         setupOpacityBar()
         setupScaleBadge()
+        bindTextEditor()
     }
 
     required init?(coder: NSCoder) {
@@ -514,6 +560,311 @@ public final class PinnedScreenshotContentView: NSView {
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     public override var isOpaque: Bool { false }
 
+    // MARK: - In-Place Re-Annotation Lifecycle
+
+    private var displayScaleX: CGFloat {
+        max(0.001, bounds.width / max(1.0, baseLogicalSize.width))
+    }
+
+    private var displayScaleY: CGFloat {
+        max(0.001, bounds.height / max(1.0, baseLogicalSize.height))
+    }
+
+    private var logicalBoundsRect: Rect2D {
+        Rect2D(x: 0, y: 0, width: Double(max(1.0, baseLogicalSize.width)), height: Double(max(1.0, baseLogicalSize.height)))
+    }
+
+    private func viewToLogical(_ pt: CGPoint) -> Point2D {
+        Point2D(x: Double(pt.x / displayScaleX), y: Double(pt.y / displayScaleY))
+    }
+
+    private func bindTextEditor() {
+        textEditor.onCommit = { [weak self] text, viewOrigin, viewFontSize, style, existing in
+            guard let self, self.isReannotating else { return }
+            let logicalOrigin = Point2D(
+                x: viewOrigin.x / Double(max(0.001, self.activeTextScaleX)),
+                y: viewOrigin.y / Double(max(0.001, self.activeTextScaleY))
+            )
+            let logicalFontSize = max(10.0, viewFontSize / Double(max(0.001, self.activeTextScaleY)))
+            let effSettings = self.effectiveReannotationSettings()
+            let effects = self.reannotationInteraction.commitText(
+                text,
+                origin: logicalOrigin,
+                fontSize: logicalFontSize,
+                style: style,
+                existing: existing,
+                settings: effSettings,
+                displayID: nil
+            )
+            self.executeReannotationEffects(effects)
+            self.needsDisplay = true
+        }
+    }
+
+    internal func beginReannotation(
+        settings: AppSettings,
+        initialTool: DrawingTool,
+        toolbarModel: RegionToolbarModel
+    ) {
+        if isReannotating {
+            window?.makeKeyAndOrderFront(nil)
+            window?.makeFirstResponder(self)
+            needsDisplay = true
+            return
+        }
+
+        isReannotating = true
+        isSpacePanningPin = false
+        reannotationSettings = settings
+        reannotationToolbarModel = toolbarModel
+        reannotationDocument = AnnotationDocument(items: committedAnnotations)
+        reannotationInteraction = AnnotationInteractionSession(configuration: .regionCaptureDefault)
+
+        var maxBubble = 0
+        for item in committedAnnotations {
+            if case .numberedBubble(_, let number) = item.geometry {
+                maxBubble = max(maxBubble, number)
+            }
+        }
+        reannotationInteraction.numberedBubbleCounter = NumberedBubbleCounter(nextNumber: maxBubble + 1)
+
+        mosaicCache.setSource(annotationBaseImage)
+        toolbarModel.activeTool = initialTool
+        toolbarModel.isVisible = true
+        syncReannotationConfiguration()
+        syncReannotationUndoRedo()
+
+        if initialTool == .mosaic {
+            mosaicCache.prewarm(
+                pixelSize: toolbarModel.currentMosaicPixelSize,
+                canvasWidth: max(1.0, baseLogicalSize.width)
+            )
+        }
+
+        updateControlsVisibility()
+        needsDisplay = true
+        updateCursorForCurrentMouse()
+    }
+
+    internal func selectReannotationTool(_ tool: DrawingTool) {
+        guard isReannotating, let toolbarModel = reannotationToolbarModel else { return }
+        commitActiveTextIfNeeded()
+        if toolbarModel.activeTool == tool {
+            toolbarModel.activeTool = nil
+            reannotationInteraction.selectedItemID = nil
+        } else {
+            toolbarModel.activeTool = tool
+            syncReannotationConfiguration()
+            if tool == .mosaic {
+                mosaicCache.prewarm(
+                    pixelSize: toolbarModel.currentMosaicPixelSize,
+                    canvasWidth: max(1.0, baseLogicalSize.width)
+                )
+            }
+        }
+        onReannotationToolbarNeedsLayout?()
+        updateCursorForCurrentMouse()
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+    }
+
+    internal func handleReannotationStyleChanged(updateSize: Bool, updateColor: Bool) {
+        guard isReannotating, let toolbarModel = reannotationToolbarModel else { return }
+        syncReannotationConfiguration()
+        if toolbarModel.activeTool == .mosaic {
+            mosaicCache.prewarm(
+                pixelSize: toolbarModel.currentMosaicPixelSize,
+                canvasWidth: max(1.0, baseLogicalSize.width)
+            )
+        }
+        let colorStyle = toolbarModel.nextStrokeStyle()
+        if textEditor.isActive {
+            textEditor.applyLiveStyleUpdate(
+                fontSize: updateSize ? max(10.0, toolbarModel.currentFontSize * Double(activeTextScaleY)) : nil,
+                style: updateColor ? colorStyle : nil
+            )
+            return
+        }
+        if (updateSize || updateColor),
+           let selID = reannotationInteraction.selectedItemID,
+           let existing = reannotationDocument.item(id: selID) {
+            let effSettings = toolbarModel.effectiveSettings(basedOn: reannotationSettings)
+            let updated = AnnotationInteractionSession.applyingStyleUpdate(
+                to: existing,
+                settings: effSettings,
+                colorStyle: colorStyle,
+                updateSize: updateSize,
+                updateColor: updateColor,
+                configuration: reannotationInteraction.configuration
+            )
+            guard updated != existing else { return }
+            let key = UndoCoalescingKey(itemID: selID, action: updateSize ? "size" : "color")
+            _ = reannotationDocument.updateItem(id: selID, newItem: updated, coalescingKey: key)
+            syncReannotationUndoRedo()
+            needsDisplay = true
+        }
+    }
+
+    internal func undoReannotation() {
+        guard isReannotating else { return }
+        commitActiveTextIfNeeded()
+        if reannotationDocument.undo() {
+            if let selID = reannotationInteraction.selectedItemID,
+               reannotationDocument.item(id: selID) == nil {
+                reannotationInteraction.selectedItemID = nil
+            }
+            syncReannotationUndoRedo()
+            needsDisplay = true
+        }
+    }
+
+    internal func redoReannotation() {
+        guard isReannotating else { return }
+        commitActiveTextIfNeeded()
+        if reannotationDocument.redo() {
+            syncReannotationUndoRedo()
+            needsDisplay = true
+        }
+    }
+
+    internal func appendReannotationItem(_ item: AnnotationItem) {
+        guard isReannotating else { return }
+        reannotationDocument.append(item)
+        syncReannotationUndoRedo()
+        needsDisplay = true
+    }
+
+    public func commitActiveTextIfNeeded() {
+        _ = textEditor.commitIfActive()
+    }
+
+    @discardableResult
+    internal func applyReannotation(copyToClipboard: Bool) -> Bool {
+        guard isReannotating else { return false }
+        commitActiveTextIfNeeded()
+
+        let finalItems = reannotationDocument.items
+        let effSettings = effectiveReannotationSettings()
+
+        guard let composited = PinAnnotationCompositor.renderComposite(
+            baseImage: annotationBaseImage,
+            logicalSize: baseLogicalSize,
+            items: finalItems,
+            settings: effSettings
+        ), let encodedPNG = Self.encodePNG(from: composited) else {
+            return false
+        }
+
+        cgImage = composited
+        pngData = encodedPNG
+        committedAnnotations = finalItems
+        cleanupReannotationSession()
+
+        if copyToClipboard {
+            pasteboard.writeImage(pngData: encodedPNG, cgImage: composited, playSound: false)
+            flashCopyCheckmark()
+        }
+        return true
+    }
+
+    internal func cancelReannotation() {
+        guard isReannotating else { return }
+        textEditor.dismissWithoutCommit()
+        cleanupReannotationSession()
+    }
+
+    private func cleanupReannotationSession() {
+        isReannotating = false
+        isSpacePanningPin = false
+        reannotationInteraction.clearAllState()
+        reannotationDocument = AnnotationDocument()
+        reannotationToolbarModel?.isVisible = false
+        reannotationToolbarModel = nil
+        mosaicCache.setSource(nil)
+        updateControlsVisibility()
+        NSCursor.arrow.set()
+        needsDisplay = true
+    }
+
+    private func effectiveReannotationSettings() -> AppSettings {
+        reannotationToolbarModel?.effectiveSettings(basedOn: reannotationSettings) ?? reannotationSettings
+    }
+
+    private func syncReannotationConfiguration() {
+        guard let toolbarModel = reannotationToolbarModel else { return }
+        reannotationInteraction.configuration.mosaicBlockMode = (toolbarModel.mosaicMode == .block)
+        reannotationInteraction.configuration.overrideLineWidth = toolbarModel.currentLineWidth
+        reannotationInteraction.configuration.overrideHighlighterWidth = toolbarModel.currentHighlighterWidth
+        reannotationInteraction.configuration.overrideFontSize = toolbarModel.currentFontSize
+        reannotationInteraction.configuration.overrideMosaicPixelSize = toolbarModel.currentMosaicPixelSize
+        reannotationInteraction.configuration.overrideMosaicBrushWidth = toolbarModel.currentMosaicBrushWidth
+    }
+
+    private func syncReannotationUndoRedo() {
+        reannotationToolbarModel?.canUndo = reannotationDocument.canUndo
+        reannotationToolbarModel?.canRedo = reannotationDocument.canRedo
+    }
+
+    private func executeReannotationEffects(_ effects: [InteractionEffect]) {
+        for effect in effects {
+            switch effect {
+            case .commitNew(let item):
+                reannotationDocument.append(item)
+                syncReannotationUndoRedo()
+            case .updateExisting(let id, let item, let key):
+                _ = reannotationDocument.updateItem(id: id, newItem: item, coalescingKey: key)
+                syncReannotationUndoRedo()
+            case .moveExisting(let id, let dx, let dy, let key):
+                _ = reannotationDocument.moveItem(id: id, dx: dx, dy: dy, coalescingKey: key)
+                syncReannotationUndoRedo()
+            case .removeExisting(let id):
+                _ = reannotationDocument.removeItem(id: id)
+                syncReannotationUndoRedo()
+            case .eraseAt(let point):
+                if reannotationDocument.eraseItem(at: point) {
+                    syncReannotationUndoRedo()
+                }
+            case .deleteIntersecting(let rect):
+                if reannotationDocument.deleteItems(intersecting: rect) > 0 {
+                    syncReannotationUndoRedo()
+                }
+            case .openTextEditor(let request):
+                activeTextScaleX = displayScaleX
+                activeTextScaleY = displayScaleY
+                let scaledRequest = TextEditorRequest(
+                    origin: Point2D(
+                        x: request.origin.x * Double(activeTextScaleX),
+                        y: request.origin.y * Double(activeTextScaleY)
+                    ),
+                    initialText: request.initialText,
+                    fontSize: max(10.0, request.fontSize * Double(activeTextScaleY)),
+                    style: request.style,
+                    editingItem: request.editingItem
+                )
+                textEditor.open(request: scaledRequest, in: self)
+            case .requestMosaicPrewarm(let pixelSize):
+                mosaicCache.prewarm(pixelSize: pixelSize, canvasWidth: max(1.0, baseLogicalSize.width))
+            }
+        }
+    }
+
+    private static func encodePNG(from cgImage: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            data as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        guard CGImageDestinationFinalize(dest) else {
+            return nil
+        }
+        return data as Data
+    }
+
     public func playSubtleLiftAnimation() {
         isLifting = true
         needsDisplay = true
@@ -533,12 +884,16 @@ public final class PinnedScreenshotContentView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
         addTrackingArea(area)
         trackingAreaRef = area
+    }
+
+    public override func cursorUpdate(with event: NSEvent) {
+        updateCursorForCurrentMouse()
     }
 
     public func syncOpacitySlider(_ alpha: CGFloat) {
@@ -552,6 +907,11 @@ public final class PinnedScreenshotContentView: NSView {
     }
 
     private func updateControlsVisibility() {
+        if isReannotating {
+            hoverBar.isHidden = true
+            opacityBar.isHidden = true
+            return
+        }
         let show = isHovered || isSlidingOpacity
         hoverBar.isHidden = !show
         let hasRoomForSlider = bounds.width >= 96 && bounds.height >= 48
@@ -599,7 +959,33 @@ public final class PinnedScreenshotContentView: NSView {
         ctx.addPath(cardPath)
         ctx.clip()
         ctx.interpolationQuality = .high
-        ctx.draw(cgImage, in: rect)
+        ctx.draw(isReannotating ? annotationBaseImage : cgImage, in: rect)
+
+        // Live in-place annotations rendered in logical base-image coordinates scaled to current zoom
+        if isReannotating {
+            ctx.saveGState()
+            ctx.scaleBy(x: displayScaleX, y: displayScaleY)
+            let hiddenID = reannotationInteraction.hiddenItemID(editingTextItemID: textEditor.editingItemID)
+            let effectiveSelectedID: UUID? = reannotationInteraction.previewDraftItem != nil ? nil : reannotationInteraction.selectedItemID
+            AnnotationRenderer.renderAnnotations(
+                in: ctx,
+                items: reannotationDocument.items,
+                draftItem: reannotationInteraction.previewDraftItem,
+                selectionRect: reannotationInteraction.selectionRect,
+                settings: effectiveReannotationSettings(),
+                now: Date().timeIntervalSinceReferenceDate,
+                hoveredItemID: reannotationInteraction.hoveredItemID,
+                hoveredMovableID: reannotationInteraction.hoveredMovableID,
+                selectedItemID: effectiveSelectedID,
+                hoveredHandle: reannotationInteraction.hoveredHandle,
+                isDeleteBadgeHovered: reannotationInteraction.isDeleteBadgeHovered,
+                hiddenItemID: hiddenID,
+                mosaicSourceImage: annotationBaseImage,
+                mosaicCache: mosaicCache,
+                canvasBounds: CGRect(origin: .zero, size: baseLogicalSize)
+            )
+            ctx.restoreGState()
+        }
 
         // 2. Subtle inner edge vignette gradient (barely-there macOS window bevel depth, zero colored border!)
         let cs = CGColorSpaceCreateDeviceRGB()
@@ -631,6 +1017,23 @@ public final class PinnedScreenshotContentView: NSView {
             )
         }
         ctx.restoreGState()
+
+        if isReannotating {
+            // Crisp cyan-blue accent border indicating active re-annotation mode
+            ctx.saveGState()
+            ctx.setStrokeColor(CGColor(srgbRed: 0.22, green: 0.714, blue: 1.0, alpha: 0.92))
+            ctx.setLineWidth(2.0)
+            let accentRect = rect.insetBy(dx: 1.0, dy: 1.0)
+            ctx.addPath(CGPath(
+                roundedRect: accentRect,
+                cornerWidth: max(1, cornerRadius - 1.0),
+                cornerHeight: max(1, cornerRadius - 1.0),
+                transform: nil
+            ))
+            ctx.strokePath()
+            ctx.restoreGState()
+            return
+        }
 
         // 3. Seamless Apple macOS hairline treatment:
         //    (a) Ultra-fine outer dark hairline (0.5pt) for light desktops
@@ -681,33 +1084,153 @@ public final class PinnedScreenshotContentView: NSView {
 
     // MARK: - Mouse & Keyboard Interaction
 
+    private func updateCursorForCurrentMouse() {
+        guard isReannotating, let win = window else {
+            NSCursor.arrow.set()
+            return
+        }
+        let viewPt = convert(win.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(viewPt) else {
+            NSCursor.arrow.set()
+            return
+        }
+        if isSpacePanningPin || reannotationToolbarModel?.activeTool == nil {
+            NSCursor.openHand.set()
+            return
+        }
+        if let tool = reannotationToolbarModel?.activeTool {
+            reannotationInteraction
+                .cursorHint(activeTool: tool, modifiers: NSEvent.modifierFlags.pointerModifiers)
+                .applyCursor(eraserCursor: AnnotationCanvasView.eraserCursor)
+        }
+    }
+
     public override func mouseEntered(with event: NSEvent) {
         isHovered = true
         updateControlsVisibility()
         needsDisplay = true
+        if isReannotating {
+            updateCursorForCurrentMouse()
+        }
     }
 
     public override func mouseExited(with event: NSEvent) {
         isHovered = false
         updateControlsVisibility()
         needsDisplay = true
+        if isReannotating {
+            NSCursor.arrow.set()
+        }
     }
 
-    public func setClickThroughEnabled(_ enabled: Bool) {
-        isClickThroughEnabled = enabled
-        window?.ignoresMouseEvents = enabled
-        onStatusMessage(enabled ? L10n.string("pin.status.click_through_on") : L10n.string("pin.status.click_through_off"))
+    public override func mouseMoved(with event: NSEvent) {
+        guard isReannotating else { return }
+        let viewPt = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(viewPt) else {
+            NSCursor.arrow.set()
+            return
+        }
+        if isSpacePanningPin || reannotationToolbarModel?.activeTool == nil {
+            NSCursor.openHand.set()
+            return
+        }
+        if let tool = reannotationToolbarModel?.activeTool {
+            let logicalPt = viewToLogical(viewPt)
+            let needsRedraw = reannotationInteraction.pointerMoved(
+                to: logicalPt,
+                modifiers: event.modifierFlags.pointerModifiers,
+                activeTool: tool,
+                document: reannotationDocument,
+                displayID: nil
+            )
+            if needsRedraw { needsDisplay = true }
+            reannotationInteraction
+                .cursorHint(activeTool: tool, modifiers: event.modifierFlags.pointerModifiers)
+                .applyCursor(eraserCursor: AnnotationCanvasView.eraserCursor)
+        }
     }
 
     public override func mouseDown(with event: NSEvent) {
-        if isClickThroughEnabled { return }
         window?.makeKey()
+
+        if isReannotating {
+            let viewPt = convert(event.locationInWindow, from: nil)
+            if textEditor.isActive && !textEditor.contains(pointInHost: viewPt) {
+                commitActiveTextIfNeeded()
+                window?.makeFirstResponder(self)
+                return
+            }
+            window?.makeFirstResponder(self)
+
+            if isSpacePanningPin || reannotationToolbarModel?.activeTool == nil {
+                NSCursor.closedHand.set()
+                window?.performDrag(with: event)
+                updateCursorForCurrentMouse()
+                return
+            }
+
+            guard let tool = reannotationToolbarModel?.activeTool,
+                  let toolbarModel = reannotationToolbarModel else { return }
+            syncReannotationConfiguration()
+            let logicalPt = viewToLogical(viewPt)
+            let effects = reannotationInteraction.pointerDown(
+                at: logicalPt,
+                clickCount: event.clickCount,
+                modifiers: event.modifierFlags.pointerModifiers,
+                activeTool: tool,
+                document: reannotationDocument,
+                settings: effectiveReannotationSettings(),
+                nextStyle: { toolbarModel.nextStrokeStyle() },
+                displayID: nil
+            )
+            executeReannotationEffects(effects)
+            updateCursorForCurrentMouse()
+            needsDisplay = true
+            return
+        }
+
         window?.makeFirstResponder(self)
         if event.clickCount >= 2 {
             onRequestReannotate?()
             return
         }
         window?.performDrag(with: event)
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        guard isReannotating,
+              let tool = reannotationToolbarModel?.activeTool,
+              reannotationInteraction.isActivelyDragging else {
+            return
+        }
+        let viewPt = convert(event.locationInWindow, from: nil)
+        let logicalPt = viewToLogical(viewPt)
+        let effects = reannotationInteraction.pointerDragged(
+            to: logicalPt,
+            modifiers: event.modifierFlags.pointerModifiers,
+            activeTool: tool,
+            settings: effectiveReannotationSettings(),
+            clampRect: logicalBoundsRect
+        )
+        executeReannotationEffects(effects)
+        updateCursorForCurrentMouse()
+        needsDisplay = true
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        guard isReannotating, reannotationInteraction.isActivelyDragging else { return }
+        let viewPt = convert(event.locationInWindow, from: nil)
+        let logicalPt = viewToLogical(viewPt)
+        let effects = reannotationInteraction.pointerUp(
+            at: logicalPt,
+            modifiers: event.modifierFlags.pointerModifiers,
+            settings: effectiveReannotationSettings(),
+            displayID: nil,
+            clampRect: logicalBoundsRect
+        )
+        executeReannotationEffects(effects)
+        updateCursorForCurrentMouse()
+        needsDisplay = true
     }
 
     public override func scrollWheel(with event: NSEvent) {
@@ -718,12 +1241,22 @@ public final class PinnedScreenshotContentView: NSView {
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        if isReannotating {
+            if let toolbarModel = reannotationToolbarModel, toolbarModel.activeTool != nil {
+                commitActiveTextIfNeeded()
+                toolbarModel.activeTool = nil
+                reannotationInteraction.selectedItemID = nil
+                onReannotationToolbarNeedsLayout?()
+                updateCursorForCurrentMouse()
+                needsDisplay = true
+            }
+            return
+        }
         let menu = NSMenu()
         menu.addItem(makeMenuItem(L10n.string("pin.menu.copy"), action: #selector(copyToClipboard)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.save_png"), action: #selector(saveAsPNG)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.ocr"), action: #selector(runOCR)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.reannotate"), action: #selector(reannotate)))
-        menu.addItem(makeMenuItem(L10n.string("pin.menu.click_through"), action: #selector(toggleClickThrough)))
         menu.addItem(.separator())
         menu.addItem(makeMenuItem(L10n.string("pin.menu.reset_scale"), action: #selector(resetScale)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.opacity_100"), action: #selector(setOpacity100)))
@@ -735,6 +1268,10 @@ public final class PinnedScreenshotContentView: NSView {
     }
 
     public override func keyDown(with event: NSEvent) {
+        if isReannotating {
+            handleReannotationKeyDown(event)
+            return
+        }
         if event.keyCode == 53 { // Esc
             onRequestClose?()
             return
@@ -747,6 +1284,121 @@ public final class PinnedScreenshotContentView: NSView {
             if key == "0" { onRequestResetScale?(); return }
         }
         super.keyDown(with: event)
+    }
+
+    public override func keyUp(with event: NSEvent) {
+        if isReannotating && event.keyCode == 49 {
+            isSpacePanningPin = false
+            updateCursorForCurrentMouse()
+            return
+        }
+        super.keyUp(with: event)
+    }
+
+    private func handleReannotationKeyDown(_ event: NSEvent) {
+        if event.modifierFlags.contains(.command) {
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if key == "z" {
+                if event.modifierFlags.contains(.shift) {
+                    redoReannotation()
+                } else {
+                    undoReannotation()
+                }
+                return
+            }
+            if key == "c" {
+                onReannotationFinishRequested?(false)
+                return
+            }
+            if key == "s" {
+                onReannotationFinishRequested?(true)
+                return
+            }
+            if key == "0" {
+                onRequestResetScale?()
+                return
+            }
+            if key == "w" {
+                onReannotationCancelRequested?()
+                onRequestClose?()
+                return
+            }
+        }
+
+        switch event.keyCode {
+        case 53: // Esc
+            if reannotationInteraction.selectedItemID != nil {
+                reannotationInteraction.selectedItemID = nil
+                needsDisplay = true
+                return
+            }
+            onReannotationCancelRequested?()
+            return
+        case 36, 76: // Return / Enter -> apply annotations & copy
+            onReannotationFinishRequested?(false)
+            return
+        case 51, 117: // Backspace / Delete selected annotation
+            let effects = reannotationInteraction.deleteSelected()
+            if !effects.isEmpty {
+                executeReannotationEffects(effects)
+                needsDisplay = true
+                return
+            }
+        case 49: // Space -> temporarily pan pin window
+            isSpacePanningPin = true
+            updateCursorForCurrentMouse()
+            return
+        case 123, 124, 125, 126: // Arrow keys nudge selected annotation
+            if reannotationInteraction.selectedItemID != nil {
+                let step: Double = event.modifierFlags.contains(.shift) ? 10.0 : 2.0
+                let dx: Double = (event.keyCode == 123 ? -step : (event.keyCode == 124 ? step : 0))
+                let dy: Double = (event.keyCode == 125 ? -step : (event.keyCode == 126 ? step : 0))
+                let effects = reannotationInteraction.nudgeSelected(dx: dx, dy: dy, document: reannotationDocument)
+                executeReannotationEffects(effects)
+                needsDisplay = true
+                return
+            }
+        default:
+            break
+        }
+
+        guard let chars = event.charactersIgnoringModifiers?.lowercased(), !chars.isEmpty,
+              let toolbarModel = reannotationToolbarModel else {
+            super.keyDown(with: event)
+            return
+        }
+
+        switch chars {
+        case "v": selectReannotationTool(.select)
+        case "f": selectReannotationTool(.freehand)
+        case "h": selectReannotationTool(.highlighter)
+        case "l": selectReannotationTool(.line)
+        case "a": selectReannotationTool(.arrow)
+        case "r": selectReannotationTool(.rectangle)
+        case "c": selectReannotationTool(.circle)
+        case "m": selectReannotationTool(.mosaic)
+        case "b": selectReannotationTool(.gaussianBlur)
+        case "n": selectReannotationTool(.numberedBubble)
+        case "t": selectReannotationTool(.text)
+        case "e": selectReannotationTool(.eraser)
+        case "1", "2", "3", "4", "5":
+            if let idx = Int(chars).map({ $0 - 1 }), idx < toolbarModel.colors.count {
+                toolbarModel.useRandomGradient = false
+                toolbarModel.selectedColorIndex = idx
+                handleReannotationStyleChanged(updateSize: false, updateColor: true)
+            }
+        case "6":
+            toolbarModel.useRandomGradient.toggle()
+            handleReannotationStyleChanged(updateSize: false, updateColor: true)
+        case "[":
+            toolbarModel.strokeSizeTier = max(0, toolbarModel.strokeSizeTier - 1)
+            handleReannotationStyleChanged(updateSize: true, updateColor: false)
+        case "]":
+            toolbarModel.strokeSizeTier = min(2, toolbarModel.strokeSizeTier + 1)
+            handleReannotationStyleChanged(updateSize: true, updateColor: false)
+        default:
+            super.keyDown(with: event)
+        }
     }
 
     // MARK: - Actions
@@ -770,7 +1422,7 @@ public final class PinnedScreenshotContentView: NSView {
         }
     }
 
-    @objc private func saveAsPNG() {
+    @objc internal func saveAsPNG() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         let formatter = DateFormatter()
@@ -789,7 +1441,6 @@ public final class PinnedScreenshotContentView: NSView {
 
     @objc private func runOCR() { onRequestOCR?() }
     @objc private func reannotate() { onRequestReannotate?() }
-    @objc private func toggleClickThrough() { onRequestToggleClickThrough?() }
 
     @objc private func resetScale() { onRequestResetScale?() }
     @objc private func setOpacity100() { onRequestOpacity?(1.0) }

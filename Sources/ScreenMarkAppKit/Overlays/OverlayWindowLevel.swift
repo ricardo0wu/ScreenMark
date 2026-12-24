@@ -6,15 +6,16 @@ import Foundation
 /// between `OCRResultPanel` and `RegionCapturePanel`.
 public enum OverlayWindowLevel: Int, Comparable, CaseIterable, Sendable {
     case pinnedCard = 0
-    case annotationCanvas = 1
-    case cursorEffects = 2
-    case floatingToolbar = 3
-    case shortcutsCheatsheet = 4
-    case ocrResult = 5
-    case regionCapture = 6
-    case regionRecordingHUD = 7
-    case recordingControls = 8
-    case toast = 9
+    case pinAnnotationToolbar = 1
+    case annotationCanvas = 2
+    case cursorEffects = 3
+    case floatingToolbar = 4
+    case shortcutsCheatsheet = 5
+    case ocrResult = 6
+    case regionCapture = 7
+    case regionRecordingHUD = 8
+    case recordingControls = 9
+    case toast = 10
 
     public static func < (lhs: OverlayWindowLevel, rhs: OverlayWindowLevel) -> Bool {
         lhs.rawValue < rhs.rawValue
@@ -24,6 +25,8 @@ public enum OverlayWindowLevel: Int, Comparable, CaseIterable, Sendable {
         switch self {
         case .pinnedCard:
             return .floating
+        case .pinAnnotationToolbar:
+            return NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         case .annotationCanvas:
             return NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
         case .cursorEffects:

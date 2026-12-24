@@ -13,6 +13,8 @@ public final class CaptureWorkflowCoordinator {
     public let clotheslineManager: ClotheslineManager
     public let ocrResultController: OCRResultPanelController
     private var pendingRegionSnapshot: Task<Void, Never>?
+    private weak var activeReannotatingPanel: PinnedScreenshotPanel?
+    private var pinAnnotationToolbarPanel: PinAnnotationToolbarPanel?
 
     private let screenCapture: any ScreenCapturing
     private let textRecognizer: any TextRecognizing
@@ -72,15 +74,44 @@ public final class CaptureWorkflowCoordinator {
                 guard let self, let panel else { return }
                 self.beginPinReannotation(panel)
             }
-            panel.pinnedView.onRequestToggleClickThrough = { [weak panel] in
-                guard let panel else { return }
-                panel.pinnedView.setClickThroughEnabled(!panel.pinnedView.isClickThroughEnabled)
+            panel.pinnedView.onReannotationToolbarNeedsLayout = { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.pinAnnotationToolbarPanel?.reposition(relativeTo: panel.frame)
+                DispatchQueue.main.async { [weak self, weak panel] in
+                    guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                    self.pinAnnotationToolbarPanel?.reposition(relativeTo: panel.frame)
+                }
             }
+            panel.pinnedView.onReannotationFinishRequested = { [weak self, weak panel] saveToDisk in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.finishActivePinReannotation(copyToClipboard: !saveToDisk, saveToDisk: saveToDisk)
+            }
+            panel.pinnedView.onReannotationCancelRequested = { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.cancelActivePinReannotation()
+            }
+            panel.onFrameChanged = { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.pinAnnotationToolbarPanel?.reposition(relativeTo: panel.frame)
+            }
+        }
+        pinnedScreenshotManager.onPanelWillClose = { [weak self] panel in
+            guard let self, self.activeReannotatingPanel === panel else { return }
+            self.teardownPinReannotation(cancelOnPanel: true, restoreFocus: false)
         }
     }
 
     public var ocrWindowNumber: Int? {
         ocrResultController.windowNumber
+    }
+
+    public var pinAnnotationToolbarWindowNumber: Int? {
+        guard let panel = pinAnnotationToolbarPanel, panel.isVisible else { return nil }
+        return panel.windowNumber
+    }
+
+    public var isReannotatingPin: Bool {
+        activeReannotatingPanel?.pinnedView.isReannotating == true
     }
 
     public func refreshLocalization() {
@@ -153,6 +184,9 @@ public final class CaptureWorkflowCoordinator {
             return
         }
         overlayManager.commitAllActiveTextFields()
+        if isReannotatingPin {
+            finishActivePinReannotation(copyToClipboard: false, saveToDisk: false, silent: true, restoreFocus: false)
+        }
         let initialState = getState()
         let wasAnnotating = initialState.isAnnotating || initialState.isWhiteboardActive
         if !wasAnnotating {
@@ -249,6 +283,9 @@ public final class CaptureWorkflowCoordinator {
     }
 
     public func toggleAllPinsVisibility() {
+        if !pinnedScreenshotManager.allPinsHidden && isReannotatingPin {
+            finishActivePinReannotation(copyToClipboard: false, saveToDisk: false, silent: true, restoreFocus: false)
+        }
         pinnedScreenshotManager.toggleAllVisibility()
         let key = pinnedScreenshotManager.allPinsHidden ? "banner.pins_hidden" : "banner.pins_shown"
         showBanner(L10n.string(key))
@@ -281,9 +318,115 @@ public final class CaptureWorkflowCoordinator {
     }
 
     public func beginPinReannotation(_ panel: PinnedScreenshotPanel) {
-        showBanner(L10n.string("pin.status.reannotate"))
+        if let current = activeReannotatingPanel, current !== panel {
+            finishActivePinReannotation(copyToClipboard: false, saveToDisk: false, silent: true, restoreFocus: false)
+        }
+        if activeReannotatingPanel === panel, panel.pinnedView.isReannotating {
+            panel.orderFrontRegardless()
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(panel.pinnedView)
+            pinAnnotationToolbarPanel?.reposition(relativeTo: panel.frame)
+            pinAnnotationToolbarPanel?.orderFrontRegardless()
+            return
+        }
+
+        capturePreviousAppFocus()
+
+        let settings = getSettings()
+        let currentTool = getState().activeTool
+        let initialTool: DrawingTool = (currentTool == .select || currentTool == .eraser) ? .freehand : currentTool
+        let toolbarModel = RegionToolbarModel(settings: settings)
+
+        activeReannotatingPanel = panel
+        panel.pinnedView.beginReannotation(
+            settings: settings,
+            initialTool: initialTool,
+            toolbarModel: toolbarModel
+        )
+
+        let toolbar = PinAnnotationToolbarPanel(
+            model: toolbarModel,
+            onSelectTool: { [weak self, weak panel] tool in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                panel.pinnedView.selectReannotationTool(tool)
+            },
+            onStyleChanged: { [weak self, weak panel] updateSize, updateColor in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                panel.pinnedView.handleReannotationStyleChanged(updateSize: updateSize, updateColor: updateColor)
+            },
+            onUndo: { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                panel.pinnedView.undoReannotation()
+            },
+            onRedo: { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                panel.pinnedView.redoReannotation()
+            },
+            onCancel: { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.cancelActivePinReannotation()
+            },
+            onSave: { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.finishActivePinReannotation(copyToClipboard: false, saveToDisk: true)
+            },
+            onDone: { [weak self, weak panel] in
+                guard let self, let panel, self.activeReannotatingPanel === panel else { return }
+                self.finishActivePinReannotation(copyToClipboard: true, saveToDisk: false)
+            }
+        )
+        pinAnnotationToolbarPanel?.orderOut(nil)
+        pinAnnotationToolbarPanel = toolbar
+        toolbar.reposition(relativeTo: panel.frame)
+
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
-        panel.pinnedView.window?.makeFirstResponder(panel.pinnedView)
+        panel.makeFirstResponder(panel.pinnedView)
+        toolbar.orderFrontRegardless()
+
+        showBanner(L10n.string("pin.status.reannotate"))
+    }
+
+    @discardableResult
+    public func finishActivePinReannotation(
+        copyToClipboard: Bool = true,
+        saveToDisk: Bool = false,
+        silent: Bool = false,
+        restoreFocus: Bool = true
+    ) -> Bool {
+        guard let panel = activeReannotatingPanel else { return false }
+        let applied = panel.pinnedView.applyReannotation(copyToClipboard: copyToClipboard)
+        teardownPinReannotation(cancelOnPanel: false, restoreFocus: restoreFocus && !saveToDisk)
+        if applied {
+            if saveToDisk {
+                panel.pinnedView.saveAsPNG()
+            } else if !silent {
+                showBanner(L10n.string("pin.status.reannotate_applied"))
+            }
+        }
+        return applied
+    }
+
+    public func cancelActivePinReannotation(silent: Bool = false) {
+        guard activeReannotatingPanel != nil else { return }
+        teardownPinReannotation(cancelOnPanel: true, restoreFocus: true)
+        if !silent {
+            showBanner(L10n.string("pin.status.reannotate_cancelled"))
+        }
+    }
+
+    private func teardownPinReannotation(cancelOnPanel: Bool, restoreFocus: Bool) {
+        let panel = activeReannotatingPanel
+        activeReannotatingPanel = nil
+        if cancelOnPanel {
+            panel?.pinnedView.cancelReannotation()
+        }
+        pinAnnotationToolbarPanel?.orderOut(nil)
+        pinAnnotationToolbarPanel = nil
+        if restoreFocus {
+            restorePreviousAppFocus()
+        }
     }
 
     // MARK: - Region actions

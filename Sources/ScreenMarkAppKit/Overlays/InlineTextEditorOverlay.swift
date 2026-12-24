@@ -294,11 +294,13 @@ public final class InlineTextEditorOverlay: NSObject, NSTextFieldDelegate {
             let w = (sample as NSString).size(withAttributes: [.font: font]).width
             maxLineW = max(maxLineW, w)
         }
-        let maxAvailW = max(200.0, parentBounds.width - CGFloat(originX) - 24.0)
-        let width = min(maxAvailW, max(168.0, ceil(maxLineW) + padX * 2 + 36.0))
+        let minW = min(168.0, max(64.0, parentBounds.width - 24.0))
+        let maxBoundW = max(minW, parentBounds.width - 24.0)
+        let maxAvailW = min(maxBoundW, max(min(200.0, maxBoundW), parentBounds.width - CGFloat(originX) - 24.0))
+        let width = min(maxAvailW, max(minW, ceil(maxLineW) + padX * 2 + 36.0))
         let lineCount = max(1, lines.count)
         let lineHeight = ceil(font.pointSize * 1.30)
-        let maxAvailH = max(80.0, parentBounds.height - 32.0)
+        let maxAvailH = max(36.0, parentBounds.height - 24.0)
         let height = min(maxAvailH, CGFloat(lineCount) * lineHeight + ceil(font.pointSize * 0.12) + padY * 2)
         return NSSize(width: width, height: height)
     }

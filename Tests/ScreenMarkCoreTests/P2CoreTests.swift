@@ -88,4 +88,111 @@ struct P2CoreTests {
         #expect(keys.visibleEntries(at: 51).count == 1)
         #expect(keys.visibleEntries(at: 53).isEmpty)
     }
+
+    @Test("PinAnnotationCompositor bakes annotations at native Retina pixel resolution")
+    func pinAnnotationCompositorRetinaBaking() throws {
+        // Create a 200x120 (2x Retina) solid white base image for a 100x60 logical pin
+        let width = 200
+        let height = 120
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            Issue.record("Failed to create base bitmap context")
+            return
+        }
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let baseImage = try #require(ctx.makeImage())
+
+        let redRect = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 20, y: 15, width: 60, height: 30), filled: true),
+            style: .solid(.presentifyRed),
+            lineWidth: 4.0
+        )
+        var settings = AppSettings()
+        settings.shapeFillOpacity = 1.0
+
+        let composited = try #require(PinAnnotationCompositor.renderComposite(
+            baseImage: baseImage,
+            logicalSize: CGSize(width: 100, height: 60),
+            items: [redRect],
+            settings: settings
+        ))
+        #expect(composited.width == width)
+        #expect(composited.height == height)
+
+        // Read RGBA pixels: center (100, 60) should be red-tinted, corner (2, 2) stays white
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let readCtx = try #require(CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        readCtx.draw(composited, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        let centerIdx = (60 * width + 100) * 4
+        #expect(pixels[centerIdx] > 200)
+        #expect(pixels[centerIdx + 1] < 100)
+
+        let cornerIdx = (2 * width + 2) * 4
+        #expect(pixels[cornerIdx] == 255)
+        #expect(pixels[cornerIdx + 1] == 255)
+        #expect(pixels[cornerIdx + 2] == 255)
+    }
+
+    @Test("PinAnnotationToolbarLayout anchors below, flips above near bottom, and clamps to visible screen")
+    func pinAnnotationToolbarLayoutPlacement() {
+        let screen = Rect2D(x: 0, y: 0, width: 1440, height: 900)
+        let toolbarSize = CGSize(width: 520, height: 80)
+
+        // Centered pin with room below -> toolbar appears below pin
+        let midPin = Rect2D(x: 500, y: 300, width: 320, height: 200)
+        let below = PinAnnotationToolbarLayout.resolveFrame(
+            pinFrame: midPin,
+            toolbarSize: toolbarSize,
+            visibleFrames: [screen]
+        )
+        #expect(abs(below.maxY - (midPin.minY - 10)) < 1.0)
+        #expect(below.minX >= screen.minX + 8)
+        #expect(below.maxX <= screen.maxX - 8)
+
+        // Pin near bottom edge -> toolbar flips above pin
+        let bottomPin = Rect2D(x: 500, y: 20, width: 320, height: 180)
+        let above = PinAnnotationToolbarLayout.resolveFrame(
+            pinFrame: bottomPin,
+            toolbarSize: toolbarSize,
+            visibleFrames: [screen]
+        )
+        #expect(abs(above.minY - (bottomPin.maxY + 10)) < 1.0)
+
+        // Pin near left edge -> toolbar clamps horizontally to left margin
+        let leftPin = Rect2D(x: 10, y: 300, width: 120, height: 120)
+        let clampedLeft = PinAnnotationToolbarLayout.resolveFrame(
+            pinFrame: leftPin,
+            toolbarSize: toolbarSize,
+            visibleFrames: [screen]
+        )
+        #expect(clampedLeft.minX >= screen.minX + 8)
+
+        // Full-height pin -> toolbar falls back inside bottom margin
+        let tallPin = Rect2D(x: 400, y: 0, width: 400, height: 900)
+        let inside = PinAnnotationToolbarLayout.resolveFrame(
+            pinFrame: tallPin,
+            toolbarSize: toolbarSize,
+            visibleFrames: [screen]
+        )
+        #expect(inside.minY >= screen.minY + 8)
+        #expect(inside.maxY <= screen.maxY - 8)
+    }
 }

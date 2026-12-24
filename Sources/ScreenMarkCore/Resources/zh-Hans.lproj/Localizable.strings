@@ -197,11 +197,13 @@
 /* Pinned Screenshot */
 "pin.menu.copy" = "复制到剪贴板（⌘C）";
 "pin.menu.ocr" = "识别文字（OCR）";
-"pin.menu.reannotate" = "重新标注";
-"pin.menu.click_through" = "切换点击穿透";
-"pin.status.click_through_on" = "已启用 Pin 点击穿透";
-"pin.status.click_through_off" = "已关闭 Pin 点击穿透";
-"pin.status.reannotate" = "双击 Pin 可重新标注——在贴图上继续绘制";
+"pin.menu.reannotate" = "重新标注（双击）";
+"pin.status.reannotate" = "已进入贴图二次标注：直接绘制，按回车或点 ✓ 应用，按 Esc 取消";
+"pin.status.reannotate_applied" = "已更新悬浮贴图并复制到剪贴板";
+"pin.status.reannotate_cancelled" = "已取消贴图二次标注";
+"pin.bar.done" = "完成并复制（回车）";
+"pin.bar.cancel" = "取消标注（Esc）";
+"pin.bar.save" = "应用并保存 PNG（⌘S）";
 "banner.closed_topmost_pin" = "已关闭最上层 Pin";
 "banner.pins_hidden" = "已隐藏全部 Pin";
 "banner.pins_shown" = "已显示全部 Pin";
@@ -215,7 +217,7 @@
 "pin.menu.opacity_100" = "不透明度：100%";
 "pin.menu.opacity_75" = "不透明度：75%";
 "pin.menu.opacity_45" = "不透明度：45%";
-"pin.menu.close" = "关闭此悬浮截图（双击 / Esc）";
+"pin.menu.close" = "关闭此悬浮截图（Esc / ⌘W）";
 "pin.status.copied" = "已重新复制悬浮截图到剪贴板";
 "pin.status.saved" = "已保存截图：%@";
 "pin.status.save_failed" = "保存失败：%@";
@@ -223,7 +225,7 @@
 "pin.a11y.copy" = "复制到剪贴板";
 "pin.tooltip.copy" = "复制到剪贴板（⌘C）";
 "pin.tooltip.save" = "保存为 PNG（⌘S）";
-"pin.tooltip.close" = "关闭悬浮截图（双击 / Esc）";
+"pin.tooltip.close" = "关闭悬浮截图（Esc / ⌘W）";
 
 /* Shortcuts Cheatsheet */
 "shortcuts.title" = "ScreenMark 使用指南与快捷键速查";

@@ -9,7 +9,7 @@
 
 A native macOS screen annotation, cursor spotlight, region screen recording, screenshot clothesline, and pinned screenshot app built with **Swift 6, AppKit, CoreGraphics, SwiftUI, and ScreenCaptureKit**. Lightweight and resident in the menu bar (`LSUIElement`), with full **English & Simplified Chinese** UI support, designed for live demos, screen recordings, code reviews, and everyday screenshot markup.
 
-**Latest release: [v1.2.0](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.0)** — Screenshot Clothesline, Region Screen Recording, Region Capture 2.0, Quick Beautify, pinned-window upgrades, and Presentation Mode 2.0.
+**Latest release: [v1.2.1](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.1)** — In-place pinned screenshot re-annotation, pin click-through removal, and menu bar ghost tooltip fix (building on v1.2.0).
 
 ![ScreenMark screen annotation with floating capsule toolbar, arrows, frosted multiline text, and Esc click-through](docs/images/en/hero-annotation.png)
 
@@ -27,7 +27,7 @@ Start from the menu bar, **`⇧⌘6`**, or the region-capture toolbar. Draw a li
 
 ### Region Capture 2.0, Quick Beautify, Pins & Presentation Mode 2.0
 - **Region Capture 2.0**: Window snapping while selecting, **RGB/HEX** color picker, numbered callout bubbles, Gaussian blur, QR/barcode scanning, and one-click **Quick Beautify** export (rounded card on gradient wallpaper).
-- **Pinned screenshots**: Offline **OCR**, click-through, and secondary annotation on floating pins.
+- **Pinned screenshots**: Offline **OCR** and non-destructive in-place secondary annotation on floating pins (double-click or right-click → Re-annotate).
 - **Presentation Mode 2.0**: Laser pointer trail, key-stroke echo HUD, and multi-page whiteboard for longer demos.
 
 ---
@@ -37,7 +37,7 @@ Start from the menu bar, **`⇧⌘6`**, or the region-capture toolbar. Draw a li
 1. **Annotate on Screen (`⌃A`)**: Draw arrows, boxes, circles, highlighter strokes, pixel mosaic, or frosted-glass text directly over any application window. Use the Select tool (`V`) or hold `Space` to reposition drawings and text at any time, and click the translucent `×` button at the top-right corner of the selection box for one-click deletion.
 2. **Toggle Click-Through (`Esc`)**: Press `Esc` while annotating to switch immediately into **interactive click-through mode** so you can scroll, switch tabs, or click underlying apps; press `Esc` again to return to drawing mode.
 3. **Adjustable Region Capture (`X` / `⌘S` / `⌃⇧X`)**: Dragging a selection keeps it editable—move the region by dragging inside it, refine edges with 8 resize handles, or nudge pixel-by-pixel with arrow keys. The floating capture toolbar includes **rectangle, circle, line, arrow, freehand pen, pixel mosaic (brush / rectangle block), text, undo**, **offline Chinese/English `OCR`**, **`↓` save PNG**, **`📌` pin floating screenshot in place**, and **`✓` (or Return / double-click selection) to copy to clipboard and finish**.
-4. **Floating Pinned Screenshots**: Clicking **`📌`** on the capture toolbar pins the region directly in place on screen and copies it to the clipboard. Drag to reposition, scroll to zoom, hover near the bottom edge for a slim opacity slider, or click the top-right copy button; you can even annotate over pinned screenshots and recapture them. Double-click or press `Esc` to close a pin, and press `⌃⇧R` to restore the last 5 closed pins.
+4. **Floating Pinned Screenshots**: Clicking **`📌`** on the capture toolbar pins the region directly in place on screen and copies it to the clipboard. Drag to reposition, scroll to zoom, hover near the bottom edge for a slim opacity slider, or click the top-right copy button; double-click a pin (or right-click → **Re-annotate**) to draw directly on it with a floating annotation toolbar and apply updates at full Retina resolution. Press `Esc` or `⌘W` to close a pin, and press `⌃⇧R` to restore the last 5 closed pins.
 
 ---
 
@@ -114,7 +114,7 @@ Start from the menu bar, **`⇧⌘6`**, or the region-capture toolbar. Draw a li
 
 ### Option 1: Download Prebuilt Release (Recommended)
 
-Download the latest **`ScreenMark-v1.2.0-macOS-arm64.zip`** from the repository's [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases/latest) page (Apple silicon; Intel Macs can build from source):
+Download the latest **`ScreenMark-v1.2.1-macOS-arm64.zip`** from the repository's [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases/latest) page (Apple silicon; Intel Macs can build from source):
 
 1. Unzip the archive and drag `ScreenMark.app` into `/Applications`.
 2. Because the prebuilt bundle uses local ad-hoc signing (not notarized with an Apple Developer ID), if macOS warns that the developer cannot be verified or the app is damaged on first launch, remove the quarantine attribute once in Terminal:

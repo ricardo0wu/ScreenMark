@@ -1460,4 +1460,127 @@ struct ScreenMarkAppTests {
         settings.cursorTriggerMode = .onClick
         #expect(abs(tracker.cursorHighlightAlpha(settings: settings, now: t0)) < 0.001)
     }
+
+    @Test("CaptureWorkflowCoordinator pin re-annotation edits, bakes, preserves items for re-edit, cancels, and cleans up on close")
+    func pinReannotationEndToEndLifecycle() throws {
+        let pasteboard = MockPasteboard()
+        let suiteName = "com.screenmark.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let controller = AppController(dependencies: AppDependencies(
+            hotKeyService: MockHotKeyService(),
+            screenCapture: MockScreenCapture(),
+            recordingService: MockScreenRecordingService(),
+            textRecognizer: MockTextRecognizer(),
+            permissions: MockPermissions(),
+            pasteboard: pasteboard,
+            launchAtLogin: MockPermissions(),
+            settingsDefaults: defaults
+        ), createPanels: false)
+        var banners: [String] = []
+
+        let coordinator = CaptureWorkflowCoordinator(
+            screenCapture: MockScreenCapture(),
+            textRecognizer: MockTextRecognizer(),
+            pasteboard: pasteboard,
+            overlayManager: OverlayWindowManager(canvasDelegate: controller, createPanels: false),
+            getState: { controller.state },
+            mutateState: { apply in apply(&controller.state) },
+            getSettings: { controller.settings },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { banners.append($0) }
+        )
+
+        let img = try #require(makeTinyImage(width: 120, height: 80))
+        let png = try #require(makeTinyPNG(img))
+        let panel = coordinator.pinnedScreenshotManager.pin(
+            cgImage: img,
+            pngData: png,
+            atScreenRect: NSRect(x: 200, y: 200, width: 120, height: 80),
+            onStatusMessage: { banners.append($0) }
+        )
+        let originalPNG = panel.pinnedView.pngData
+
+        coordinator.beginPinReannotation(panel)
+        #expect(coordinator.isReannotatingPin == true)
+        #expect(panel.pinnedView.isReannotating == true)
+        #expect(coordinator.pinAnnotationToolbarWindowNumber != nil)
+
+        // Add an annotation, test undo/redo, then apply
+        let stroke = AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 10, y: 10, width: 80, height: 50), filled: true),
+            style: .solid(.presentifyRed),
+            lineWidth: 4.0
+        )
+        panel.pinnedView.appendReannotationItem(stroke)
+        #expect(panel.pinnedView.reannotationDocument.items.count == 1)
+        panel.pinnedView.undoReannotation()
+        #expect(panel.pinnedView.reannotationDocument.items.isEmpty)
+        panel.pinnedView.redoReannotation()
+        #expect(panel.pinnedView.reannotationDocument.items.count == 1)
+
+        let applied = coordinator.finishActivePinReannotation(copyToClipboard: true, saveToDisk: false)
+        #expect(applied == true)
+        #expect(coordinator.isReannotatingPin == false)
+        #expect(panel.pinnedView.isReannotating == false)
+        #expect(coordinator.pinAnnotationToolbarWindowNumber == nil)
+        #expect(panel.pinnedView.committedAnnotations.count == 1)
+        #expect(panel.pinnedView.pngData != originalPNG)
+        #expect(pasteboard.writtenPNGCount == 1)
+
+        // Re-enter re-annotation -> previous committed annotation is restored for non-destructive editing
+        coordinator.beginPinReannotation(panel)
+        #expect(panel.pinnedView.reannotationDocument.items.count == 1)
+        let extra = AnnotationItem(
+            geometry: .arrow(start: Point2D(x: 5, y: 5), end: Point2D(x: 90, y: 60)),
+            style: .solid(.presentifyBlue),
+            lineWidth: 4.0
+        )
+        panel.pinnedView.appendReannotationItem(extra)
+        #expect(panel.pinnedView.reannotationDocument.items.count == 2)
+
+        // Cancel discards unsaved edits and keeps previous committed item + PNG intact
+        let bakedPNG = panel.pinnedView.pngData
+        coordinator.cancelActivePinReannotation()
+        #expect(coordinator.isReannotatingPin == false)
+        #expect(coordinator.pinAnnotationToolbarWindowNumber == nil)
+        #expect(panel.pinnedView.committedAnnotations.count == 1)
+        #expect(panel.pinnedView.pngData == bakedPNG)
+        #expect(pasteboard.writtenPNGCount == 1)
+
+        // Closing the pin while re-annotating tears down the toolbar cleanly
+        coordinator.beginPinReannotation(panel)
+        #expect(coordinator.pinAnnotationToolbarWindowNumber != nil)
+        coordinator.closeAllPinnedScreenshots()
+        #expect(coordinator.isReannotatingPin == false)
+        #expect(coordinator.pinAnnotationToolbarWindowNumber == nil)
+    }
+
+    @Test("Pin re-annotation localization keys exist in EN and zh-Hans with parity")
+    func pinReannotationLocalizationParity() {
+        let keys = [
+            "pin.menu.reannotate",
+            "pin.status.reannotate",
+            "pin.status.reannotate_applied",
+            "pin.status.reannotate_cancelled",
+            "pin.bar.done",
+            "pin.bar.cancel",
+            "pin.bar.save",
+            "pin.menu.close",
+            "pin.tooltip.close"
+        ]
+        let prev = L10n.language
+        defer { L10n.language = prev }
+
+        for lang in [AppLanguage.english, AppLanguage.simplifiedChinese] {
+            L10n.language = lang
+            for key in keys {
+                let value = L10n.string(key)
+                #expect(value != key, "Missing localization key '\(key)' for \(lang)")
+                #expect(!value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
 }

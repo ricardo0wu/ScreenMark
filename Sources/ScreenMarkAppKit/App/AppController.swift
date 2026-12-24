@@ -516,6 +516,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if let n = toastPresenter.windowNumber { nums.insert(n) }
         if let n = preferencesWindowController.windowNumber { nums.insert(n) }
         if let n = captureCoordinator.ocrWindowNumber { nums.insert(n) }
+        if let n = captureCoordinator.pinAnnotationToolbarWindowNumber { nums.insert(n) }
         for n in captureCoordinator.clotheslineWindowNumbers { nums.insert(n) }
         nums.formUnion(recordingCoordinator.recordingWindowNumbers)
         return nums

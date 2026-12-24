@@ -49,7 +49,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let icon = Self.makeTechMenuBarIcon(active: isActive)
         icon.isTemplate = !isActive
         button.image = icon
-        button.toolTip = isActive ? L10n.string("menubar.tooltip.active") : L10n.string("menubar.tooltip.idle")
+        // Avoid setting NSStatusBarButton.toolTip: on macOS, NSToolTipManager can misfire
+        // for LSUIElement status bar buttons and show an orphaned tooltip pill anywhere on screen.
+        button.toolTip = nil
+        let accessibilityLabel = isActive ? L10n.string("menubar.tooltip.active") : L10n.string("menubar.tooltip.idle")
+        button.setAccessibilityTitle(accessibilityLabel)
+        icon.accessibilityDescription = accessibilityLabel
     }
 
     private static func makeTechMenuBarIcon(active: Bool) -> NSImage {
