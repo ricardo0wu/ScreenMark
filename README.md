@@ -9,13 +9,13 @@
 
 A native macOS screen annotation, cursor spotlight, region screen recording, screenshot clothesline, and pinned screenshot app built with **Swift 6, AppKit, CoreGraphics, SwiftUI, and ScreenCaptureKit**. Lightweight and resident in the menu bar (`LSUIElement`), with full **English & Simplified Chinese** UI support, designed for live demos, screen recordings, code reviews, and everyday screenshot markup.
 
-**Latest release: [v1.2.1](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.1)** — In-place pinned screenshot re-annotation, pin click-through removal, and menu bar ghost tooltip fix (building on v1.2.0).
+**Latest release [v1.2.2](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.2)** — Drag to reorder clothesline cards, return pinned screenshots to the clothesline, and press `Esc` to dismiss the magnifier and other presentation effects one at a time.
 
 ![ScreenMark screen annotation with floating capsule toolbar, arrows, frosted multiline text, and Esc click-through](docs/images/en/hero-annotation.png)
 
 ---
 
-## What's New in v1.2.0
+## Feature Highlights
 
 ### Screenshot Clothesline
 Hang captures on a draggable **clothesline** shelf instead of losing them to the clipboard: from region capture tap **Hang** to pin Polaroid-style cards on a gently curved rope with wooden clips. Hover for a crisp full-size preview, drag files natively into WeChat, Lark, Finder, and other apps, **Copy All**, or **Collect** everything to the Trash in one gesture. Move the shelf anywhere, right-click to hide, or collapse to a slim transparent rope bar.
@@ -57,7 +57,8 @@ Start from the menu bar, **`⇧⌘6`**, or the region-capture toolbar. Draw a li
 
 ![Adjustable region capture HUD with 8-handle resize, true pixel mosaic redaction, and offline Vision OCR result panel](docs/images/en/region-capture-ocr.png)
 
-- **Pinned Screenshot Controls**: Drag to move, scroll wheel to zoom, hover the bottom edge for a slim real-time opacity slider, right-click menu to save PNG or reset to 100%, annotate directly on top of pinned cards, double-click or `Esc` to close, and `⌃⇧R` to restore recently closed pins.
+- **Pinned screenshots** support dragging, scrolling to zoom, and a bottom opacity slider. Double-click to re-annotate. Right-click and choose **Hang on Clothesline** or click the hanger button. The pin closes once the full-resolution PNG with applied annotations is on the shelf.
+- **Organize the clothesline** by dragging an image or recording left or right. Cards move aside as you drag. Dropping saves the order for **Copy All** and future launches. Drag out to copy a file to another app. Press `Esc` to cancel a reorder or hide the focused shelf while keeping its files.
 
 ![Floating pinned screenshot cards with scroll zoom badge, slim opacity slider, and secondary annotation](docs/images/en/pinned-screenshots.png)
 
@@ -93,11 +94,13 @@ Start from the menu bar, **`⇧⌘6`**, or the region-capture toolbar. Draw a li
 | Region Screen Recording | `⇧⌘6` |
 | Restore Recently Closed Pinned Screenshot | `⌃⇧R` |
 
+Each press of `Esc` dismisses one layer, in order from the shortcuts guide to the magnifier, spotlight, and cursor highlight (including the laser pointer). Region selections, focused pins, text editors, and dialogs handle `Esc` first. Pressing `Esc` during a recording keeps the recording running.
+
 ### In-Annotation Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Esc` | Toggle between **interactive click-through mode** and **drawing mode** (closes the shortcuts panel first if open) |
+| `Esc` | Toggle **interactive click-through** and **drawing** once the shortcuts guide and presentation effects are closed |
 | Hold `Fn` | Temporary interactive click-through to operate underlying windows |
 | `V` / Hold `Space` | Select and drag any stroke or text (nudge with arrow keys) |
 | `F` / `H` / `L` / `A` | Freehand Pen / Highlighter / Line / Arrow |
@@ -114,9 +117,9 @@ Start from the menu bar, **`⇧⌘6`**, or the region-capture toolbar. Draw a li
 
 ### Option 1: Download Prebuilt Release (Recommended)
 
-Download the latest **`ScreenMark-v1.2.1-macOS-arm64.zip`** from the repository's [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases/latest) page (Apple silicon; Intel Macs can build from source):
+Download the [**DMG**](https://github.com/ricardo0wu/ScreenMark/releases/download/v1.2.2/ScreenMark-v1.2.2-macOS-arm64.dmg) or [**ZIP**](https://github.com/ricardo0wu/ScreenMark/releases/download/v1.2.2/ScreenMark-v1.2.2-macOS-arm64.zip) for [v1.2.2](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.2) on Apple silicon. Intel Mac users can build from source.
 
-1. Unzip the archive and drag `ScreenMark.app` into `/Applications`.
+1. Open the DMG or unzip the ZIP, then drag `ScreenMark.app` into `/Applications`.
 2. Because the prebuilt bundle uses local ad-hoc signing (not notarized with an Apple Developer ID), if macOS warns that the developer cannot be verified or the app is damaged on first launch, remove the quarantine attribute once in Terminal:
    ```bash
    xattr -cr /Applications/ScreenMark.app

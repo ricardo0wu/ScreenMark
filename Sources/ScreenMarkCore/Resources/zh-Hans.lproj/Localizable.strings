@@ -111,6 +111,7 @@
 "banner.clothesline_collected" = "已将 %d 张挂起截图移至废纸篓";
 "banner.clothesline_collect_failed" = "收衣服失败：%@";
 "banner.clothesline_remove_failed" = "移除挂起项失败：%@";
+"banner.clothesline_reorder_failed" = "无法保存晾衣架顺序：%@";
 "banner.clothesline_copied" = "已复制挂起截图到剪贴板";
 "banner.clothesline_copy_all" = "已复制 %d 张截图到剪贴板";
 "banner.region_pin_failed" = "区域贴图失败：%@";
@@ -198,6 +199,7 @@
 "pin.menu.copy" = "复制到剪贴板（⌘C）";
 "pin.menu.ocr" = "识别文字（OCR）";
 "pin.menu.reannotate" = "重新标注（双击）";
+"pin.menu.hang" = "挂回晾衣架";
 "pin.status.reannotate" = "已进入贴图二次标注：直接绘制，按回车或点 ✓ 应用，按 Esc 取消";
 "pin.status.reannotate_applied" = "已更新悬浮贴图并复制到剪贴板";
 "pin.status.reannotate_cancelled" = "已取消贴图二次标注";
@@ -230,19 +232,19 @@
 /* Shortcuts Cheatsheet */
 "shortcuts.title" = "ScreenMark 使用指南与快捷键速查";
 "shortcuts.close" = "关闭";
-"shortcuts.workflow_header" = "核心工作流：桌面标注 → 框选截图原位悬浮 → 双击关闭";
+"shortcuts.workflow_header" = "桌面标注 → 框选截图 → 悬浮贴图 → 挂回晾衣架";
 "shortcuts.workflow.step1.title" = "1. 桌面标注";
 "shortcuts.workflow.step1.keys" = "⌃A";
-"shortcuts.workflow.step1.desc" = "画箭头、圆框、荧光笔、马赛克(M)或写字；用 V 可拖拽调整线条/文字，点选中框右上角半透明 × 精准删除；按 Esc 可随时在穿透模式与绘制模式间一键切换。";
+"shortcuts.workflow.step1.desc" = "用 V 选择并移动标注。按 Esc 依次关闭速查面板、放大镜、聚光灯和鼠标高亮，再按可切换穿透与绘制。";
 "shortcuts.workflow.step2.title" = "2. 框选截图";
 "shortcuts.workflow.step2.keys" = "X / ⌘S / ⌃⇧X";
 "shortcuts.workflow.step2.desc" = "拖拽拉框后可继续拖边角精调选区，底部工具条支持画框/箭头/马赛克/文字、OCR 识字、保存 PNG、📌 原位贴图，点 ✓ 或回车/双击直接复制到剪贴板。";
 "shortcuts.workflow.step3.title" = "3. 原位悬浮";
 "shortcuts.workflow.step3.keys" = "点击工具条 📌";
-"shortcuts.workflow.step3.desc" = "点击框选工具条上的 📌 即可原位悬浮贴图，同时默认保留当前标注画布；贴图可拖动摆位、滚轮缩放、悬停底部细滑块调透明度、右上角复制（变绿 ✓），支持二次标注再截图。";
-"shortcuts.workflow.step4.title" = "4. 双击关闭";
-"shortcuts.workflow.step4.keys" = "双击 / Esc · ⌃⇧R";
-"shortcuts.workflow.step4.desc" = "用完双击贴图即可平滑关闭；手滑误删可随时按 ⌃⇧R 或菜单栏一键恢复最近关闭的 5 张贴图。";
+"shortcuts.workflow.step3.desc" = "拖动贴图可摆放位置，滚轮缩放，双击重新标注。按 Esc 关闭当前贴图，按 ⌃⇧R 恢复。";
+"shortcuts.workflow.step4.title" = "4. 整理贴图";
+"shortcuts.workflow.step4.keys" = "右键 · 拖动";
+"shortcuts.workflow.step4.desc" = "右键贴图选「挂回晾衣架」。左右拖动缩略图排序，拖到其他应用即可复制文件。";
 "shortcuts.global_section" = "全局快捷键（可在偏好设置中自定义）";
 "shortcuts.annotation_section" = "画屏标注模式快捷键";
 "shortcuts.row.select.keys" = "V · 按住空格";

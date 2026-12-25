@@ -460,6 +460,120 @@ struct ScreenMarkAppTests {
         #expect(hotKeys.isDynamicEscapeHotKeyRegistered)
     }
 
+    @Test("Esc dismisses one presentation layer at a time and releases the shortcut when idle")
+    func escapeUnwindsPresentationEffects() {
+        let (controller, hotKeys, _, _, defaults, suiteName) = makeIsolatedController()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        controller.toggleZoom()
+        #expect(hotKeys.isDynamicEscapeHotKeyRegistered)
+        controller.toggleSpotlight()
+        controller.toggleLaserPointer()
+        controller.state.laserTrail.append(location: Point2D(x: 20, y: 20), at: 0)
+        controller.toggleShortcutsCheatsheet()
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.isShortcutsCheatsheetVisible)
+        #expect(controller.state.isZoomActive)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.isZoomActive)
+        #expect(controller.state.isSpotlightActive)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.isSpotlightActive)
+        #expect(controller.state.isLaserPointerActive)
+        #expect(controller.state.isCursorHighlightActive)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.anyCursorEffectActive)
+        #expect(controller.state.laserTrail.points.isEmpty)
+        #expect(hotKeys.dynamicEscapeChanges == [true, false])
+
+        controller.toggleShortcutsCheatsheet()
+        #expect(hotKeys.isDynamicEscapeHotKeyRegistered)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.isShortcutsCheatsheetVisible)
+        #expect(!hotKeys.isDynamicEscapeHotKeyRegistered)
+    }
+
+    @Test("A focused pin, text editor or dialog takes precedence over global Esc")
+    func globalEscapeRespectsKeyWindow() throws {
+        let (controller, _, _, _, defaults, suiteName) = makeIsolatedController()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let image = try #require(makeTinyImage())
+        let pin = PinnedScreenshotPanel(
+            cgImage: image, pngData: try #require(makeTinyPNG(image)),
+            initialFrame: NSRect(x: 0, y: 0, width: 160, height: 80),
+            pasteboard: MockPasteboard(), onStatusMessage: { _ in }, onClose: { _ in }
+        )
+        controller.toggleZoom()
+        #expect(controller.shouldRegisterDynamicEscape(keyWindow: nil, modalWindow: nil))
+        #expect(!controller.shouldRegisterDynamicEscape(keyWindow: pin, modalWindow: nil))
+        #expect(!controller.shouldRegisterDynamicEscape(keyWindow: nil, modalWindow: NSPanel()))
+        let screen = try #require(NSScreen.screens.first)
+        let canvas = AnnotationOverlayPanel(for: screen, delegate: controller)
+        controller.toggleAnnotation(showControls: false)
+        #expect(!controller.shouldRegisterDynamicEscape(keyWindow: canvas, modalWindow: nil))
+        controller.enterInteractivePassThrough()
+        #expect(controller.shouldRegisterDynamicEscape(keyWindow: canvas, modalWindow: nil))
+        let text = NSTextView(frame: canvas.contentView!.bounds)
+        canvas.contentView?.addSubview(text)
+        try #require(canvas.makeFirstResponder(text))
+        #expect(!controller.shouldRegisterDynamicEscape(keyWindow: canvas, modalWindow: nil))
+        #expect(controller.shouldRegisterDynamicEscape(keyWindow: nil, modalWindow: nil))
+    }
+
+    @Test("Selection owns Esc and dismissing the magnifier during a recording leaves the recording intact")
+    func escapeDuringCaptureAndRecording() {
+        let (controller, hotKeys, _, _, defaults, suiteName) = makeIsolatedController()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        controller.toggleZoom()
+        controller.state.beginRegionCapture()
+        #expect(!hotKeys.isDynamicEscapeHotKeyRegistered)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(controller.state.isZoomActive)
+        controller.state.cancelRegionCapture()
+        #expect(hotKeys.isDynamicEscapeHotKeyRegistered)
+        controller.state.beginRegionRecordingSelection()
+        #expect(!hotKeys.isDynamicEscapeHotKeyRegistered)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(controller.state.isZoomActive)
+        controller.state.beginRegionRecording()
+        #expect(hotKeys.isDynamicEscapeHotKeyRegistered)
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.isZoomActive)
+        #expect(controller.state.isRegionRecordingActive)
+        #expect(!hotKeys.isDynamicEscapeHotKeyRegistered)
+    }
+
+    @Test("Canvas Esc closes effects before toggling pass-through and preserves whiteboard content")
+    func escapeOnWhiteboard() throws {
+        let (controller, hotKeys, _, _, defaults, suiteName) = makeIsolatedController()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        controller.toggleWhiteboard()
+        controller.commitAnnotation(AnnotationItem(
+            geometry: .line(start: Point2D(x: 0, y: 1), end: Point2D(x: 4, y: 5)),
+            style: .solid(.presentifyBlue), lineWidth: 2
+        ))
+        let document = controller.state.whiteboardDocument
+        controller.toggleZoom()
+        let canvas = AnnotationCanvasView(frame: .zero, displayID: 0)
+        canvas.delegate = controller
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
+            isARepeat: false, keyCode: 53
+        ))
+        canvas.keyDown(with: escape)
+        #expect(!controller.state.isZoomActive)
+        #expect(!controller.state.isInteractivePassThrough)
+        canvas.keyDown(with: escape)
+        #expect(controller.state.isInteractivePassThrough)
+        controller.toggleSpotlight()
+        hotKeys.onDynamicEscapePressed?()
+        #expect(!controller.state.isSpotlightActive)
+        #expect(controller.state.isInteractivePassThrough)
+        #expect(controller.state.whiteboardDocument == document)
+    }
+
     @Test("Exit auto-save keeps the pre-exit document while the toolbar hides", .timeLimit(.minutes(1)))
     func autoSaveUsesCapturedDocument() async throws {
         _ = try #require(NSScreen.screens.first)
@@ -1316,6 +1430,90 @@ struct ScreenMarkAppTests {
         #expect(passed)
     }
 
+    @Test("Clothesline drag preview makes room in either direction and clamps to the rope")
+    func clotheslineReorderPositions() {
+        let id = UUID()
+        let right = ClotheslineReorder(id: id, source: 0, count: 4, centerX: 1_000)
+        #expect((0..<4).map(right.previewIndex) == [3, 0, 1, 2])
+        let left = ClotheslineReorder(id: id, source: 2, count: 4, centerX: -30)
+        #expect((0..<4).map(left.previewIndex) == [1, 2, 0, 3])
+        let two = ClotheslineReorder(id: id, source: 1, count: 2, centerX: 165)
+        #expect(two.destination == 0)
+        let stay = ClotheslineReorder(id: id, source: 1, count: 3, centerX: 160)
+        #expect((0..<3).map(stay.previewIndex) == [0, 1, 2])
+    }
+
+    @Test("Dragging previews without writing, Esc cancels, and a drop updates Copy All and saved order")
+    func clotheslineDragLifecycle() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ClotheslineDrag-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pasteboard = MockPasteboard()
+        let store = ClotheslineStore(stagingDirectory: dir)
+        let manager = ClotheslineManager(store: store, pasteboard: pasteboard, createPanel: true)
+        let png = try makeSolidPNGData(width: 32, height: 24)
+        for i in 0..<7 {
+            try store.addItem(pngData: png, pixelWidth: 32, pixelHeight: 24, now: Date(timeIntervalSince1970: Double(i)))
+        }
+        manager.restoreOnLaunch()
+        defer { manager.hideClothesline() }
+        let panel = try #require(manager.panel)
+        try await Task.sleep(for: .milliseconds(80))
+        let root = try #require(panel.contentView)
+        root.layoutSubtreeIfNeeded()
+        func findFirstCard(_ view: NSView) -> ClotheslineDragSourceView? {
+            if let card = view as? ClotheslineDragSourceView { return card }
+            for child in view.subviews {
+                if let card = findFirstCard(child) { return card }
+            }
+            return nil
+        }
+        let card = try #require(findFirstCard(root))
+        let clip = try #require(card.enclosingScrollView?.contentView)
+        let start = card.convert(NSPoint(x: card.bounds.midX, y: card.bounds.midY), to: nil)
+        let third = NSPoint(x: start.x + 208, y: start.y)
+        let original = store.items
+        func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        ))
+        card.mouseDown(with: try event(.leftMouseDown, at: start))
+        card.mouseDragged(with: try event(.leftMouseDragged, at: third))
+        #expect(manager.viewModel.reorder?.destination == 2)
+        #expect(store.items == original)
+        panel.sendEvent(escape)
+        card.mouseUp(with: try event(.leftMouseUp, at: third))
+        #expect(manager.viewModel.reorder == nil)
+        #expect(!manager.isHiddenByUser)
+        #expect(store.items == original)
+
+        card.mouseDown(with: try event(.leftMouseDown, at: start))
+        let edge = clip.convert(NSPoint(x: clip.bounds.maxX - 3, y: clip.bounds.midY), to: nil)
+        card.mouseDragged(with: try event(.leftMouseDragged, at: edge))
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(clip.bounds.minX > 0)
+        let target = try #require(manager.viewModel.reorder?.destination)
+        #expect(target >= 4)
+        card.mouseUp(with: try event(.leftMouseUp, at: edge))
+        var expected = original
+        let first = expected.removeFirst()
+        expected.insert(first, at: target)
+        #expect(store.items == expected)
+        #expect(manager.viewModel.items == expected)
+        #expect(manager.copyAllItems() == 7)
+        #expect(pasteboard.lastWrittenFileURLs == expected.map(\.fileURL))
+        panel.sendEvent(escape)
+        #expect(manager.isHiddenByUser)
+        #expect(!panel.isVisible)
+        let restored = ClotheslineStore(stagingDirectory: dir).loadExistingItems()
+        #expect(restored.map(\.fileURL) == expected.map(\.fileURL))
+    }
+
     @Test("Clothesline localization keys exist in EN and zh-Hans with parity")
     func clotheslineLocalizationParity() throws {
         let enTable = try #require(L10n.loadStringsTable(for: "en"))
@@ -1326,6 +1524,7 @@ struct ScreenMarkAppTests {
             "clothesline.collect",
             "clothesline.copy_all",
             "clothesline.drag_handle_tooltip",
+            "banner.clothesline_reorder_failed",
             "banner.clothesline_copy_all",
             "clothesline.empty_hint",
             "menubar.clothesline_show",
@@ -1558,9 +1757,100 @@ struct ScreenMarkAppTests {
         #expect(coordinator.pinAnnotationToolbarWindowNumber == nil)
     }
 
-    @Test("Pin re-annotation localization keys exist in EN and zh-Hans with parity")
+    @Test("A pin hangs its applied full-resolution PNG only once and stays open on write failure")
+    func pinHangOnClothesline() throws {
+        let (controller, _, capture, _, defaults, suiteName) = makeIsolatedController()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("PinHang-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let pasteboard = MockPasteboard()
+        let store = ClotheslineStore(stagingDirectory: staging)
+        var banners: [String] = []
+        let clothesline = ClotheslineManager(
+            store: store, pasteboard: pasteboard, createPanel: false, showBanner: { banners.append($0) }
+        )
+        let coordinator = CaptureWorkflowCoordinator(
+            screenCapture: capture,
+            textRecognizer: MockTextRecognizer(),
+            pasteboard: pasteboard,
+            overlayManager: OverlayWindowManager(canvasDelegate: controller, createPanels: false),
+            getState: { controller.state },
+            mutateState: { apply in apply(&controller.state) },
+            getSettings: { controller.settings },
+            excludedWindowNumbersProvider: { [] },
+            capturePreviousAppFocus: {},
+            restorePreviousAppFocus: {},
+            showBanner: { _ in },
+            clotheslineManager: clothesline
+        )
+        let pins = coordinator.pinnedScreenshotManager
+        defer { pins.closeAll() }
+        let image = try #require(makeTinyImage(width: 400, height: 240))
+        let png = try #require(makeTinyPNG(image))
+        let frame = NSRect(x: 200, y: 200, width: 200, height: 120)
+        let panel = pins.pin(cgImage: image, pngData: png, atScreenRect: frame, onStatusMessage: { _ in })
+        let other = pins.pin(cgImage: image, pngData: png, atScreenRect: frame, onStatusMessage: { _ in })
+        let view = panel.pinnedView
+        coordinator.beginPinReannotation(panel)
+        view.appendReannotationItem(AnnotationItem(
+            geometry: .rectangle(rect: Rect2D(x: 10, y: 10, width: 80, height: 50), filled: true),
+            style: .solid(.presentifyRed),
+            lineWidth: 4
+        ))
+        view.onRequestHang?()
+        #expect(store.items.isEmpty)
+        #expect(coordinator.isReannotatingPin)
+        try #require(coordinator.finishActivePinReannotation(copyToClipboard: false, silent: true))
+        let annotated = view.pngData
+        #expect(annotated != png)
+
+        // A file in place of the staging directory forces a write failure.
+        try Data().write(to: staging)
+        view.setControlsVisibleForPreview(true)
+        view.layoutSubtreeIfNeeded()
+        let button = try #require(view.subviews.flatMap(\.subviews).compactMap { $0 as? NSButton }
+            .first { $0.toolTip == L10n.string("pin.menu.hang") })
+        #expect(!button.isHidden)
+        let buttonAction = try #require(button.action)
+        #expect(NSApp.sendAction(buttonAction, to: button.target, from: button))
+        #expect(banners.count == 1)
+        #expect(pins.count == 2)
+        #expect(pins.closedCount == 0)
+        #expect(store.items.isEmpty)
+        #expect(view.pngData == annotated)
+
+        try FileManager.default.removeItem(at: staging)
+        panel.setScale(0.5)
+        view.layoutSubtreeIfNeeded()
+        #expect(button.isHidden)
+        let menu = view.makePinContextMenu()
+        let menuItem = try #require(menu.items.first { $0.title == L10n.string("pin.menu.hang") })
+        let menuAction = try #require(menuItem.action)
+        #expect(NSApp.sendAction(menuAction, to: menuItem.target, from: menuItem))
+        #expect(store.items.count == 1)
+        view.onRequestHang?() // A second click during the fade must not create a duplicate.
+        #expect(pins.count == 1)
+        #expect(pins.panels.first === other)
+        #expect(pins.closedCount == 1)
+        #expect(store.items.count == 1)
+        let item = try #require(store.items.first)
+        #expect(item.pixelWidth == image.width)
+        #expect(item.pixelHeight == image.height)
+        #expect(try Data(contentsOf: item.fileURL) == annotated)
+        #expect(pasteboard.writtenPNGCount == 0)
+        #expect(capture.composeCallCount == 0)
+
+        let didRestore = pins.restoreLastClosed(onStatusMessage: { _ in })
+        try #require(didRestore)
+        let restored = try #require(pins.panels.last)
+        #expect(restored.pinnedView.pngData == annotated)
+        #expect(restored.pinnedView.onRequestHang != nil)
+    }
+
+    @Test("Pin menu and re-annotation localization keys exist in EN and zh-Hans with parity")
     func pinReannotationLocalizationParity() {
         let keys = [
+            "pin.menu.hang",
             "pin.menu.reannotate",
             "pin.status.reannotate",
             "pin.status.reannotate_applied",

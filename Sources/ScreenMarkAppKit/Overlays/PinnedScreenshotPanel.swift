@@ -473,6 +473,9 @@ public final class PinnedScreenshotContentView: NSView {
 
     public var onRequestClose: (() -> Void)?
     public var onRequestReannotate: (() -> Void)?
+    public var onRequestHang: (() -> Void)? {
+        didSet { needsLayout = true }
+    }
     public var onRequestOCR: (() -> Void)?
     public var onRequestScaleDelta: ((CGFloat) -> Void)?
     public var onRequestResetScale: (() -> Void)?
@@ -489,6 +492,7 @@ public final class PinnedScreenshotContentView: NSView {
     private let opacityBar = SlimOpacityBarView()
     private var copyButton: NSButton?
     private var saveButton: NSButton?
+    private var hangButton: NSButton?
     private var closeButton: NSButton?
     private let scaleLabel = NSTextField(labelWithString: "")
     private nonisolated(unsafe) var scaleFadeTask: Task<Void, Never>?
@@ -920,8 +924,11 @@ public final class PinnedScreenshotContentView: NSView {
 
     public override func layout() {
         super.layout()
-        let barW: CGFloat = 86
+        let showHang = onRequestHang != nil && bounds.width >= 126
+        let barW: CGFloat = showHang ? 112 : 86
         let barH: CGFloat = 26
+        hangButton?.isHidden = !showHang
+        closeButton?.frame = NSRect(x: barW - 29, y: 2, width: 24, height: 22)
         hoverBar.frame = NSRect(
             x: max(6, bounds.width - barW - 8),
             y: max(6, bounds.height - barH - 8),
@@ -1252,9 +1259,16 @@ public final class PinnedScreenshotContentView: NSView {
             }
             return
         }
+        NSMenu.popUpContextMenu(makePinContextMenu(), with: event, for: self)
+    }
+
+    func makePinContextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(makeMenuItem(L10n.string("pin.menu.copy"), action: #selector(copyToClipboard)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.save_png"), action: #selector(saveAsPNG)))
+        if onRequestHang != nil {
+            menu.addItem(makeMenuItem(L10n.string("pin.menu.hang"), action: #selector(hangOnClothesline)))
+        }
         menu.addItem(makeMenuItem(L10n.string("pin.menu.ocr"), action: #selector(runOCR)))
         menu.addItem(makeMenuItem(L10n.string("pin.menu.reannotate"), action: #selector(reannotate)))
         menu.addItem(.separator())
@@ -1264,7 +1278,7 @@ public final class PinnedScreenshotContentView: NSView {
         menu.addItem(makeMenuItem(L10n.string("pin.menu.opacity_45"), action: #selector(setOpacity45)))
         menu.addItem(.separator())
         menu.addItem(makeMenuItem(L10n.string("pin.menu.close"), action: #selector(closeSelf)))
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        return menu
     }
 
     public override func keyDown(with event: NSEvent) {
@@ -1440,6 +1454,7 @@ public final class PinnedScreenshotContentView: NSView {
     }
 
     @objc private func runOCR() { onRequestOCR?() }
+    @objc private func hangOnClothesline() { onRequestHang?() }
     @objc private func reannotate() { onRequestReannotate?() }
 
     @objc private func resetScale() { onRequestResetScale?() }
@@ -1468,17 +1483,20 @@ public final class PinnedScreenshotContentView: NSView {
 
         let copyBtn = makeMiniButton(symbol: "doc.on.doc", tooltip: L10n.string("pin.tooltip.copy"), action: #selector(copyToClipboard))
         let saveBtn = makeMiniButton(symbol: "square.and.arrow.down", tooltip: L10n.string("pin.tooltip.save"), action: #selector(saveAsPNG))
+        let hangBtn = makeMiniButton(symbol: "hanger", tooltip: L10n.string("pin.menu.hang"), action: #selector(hangOnClothesline))
         let closeBtn = makeMiniButton(symbol: "xmark", tooltip: L10n.string("pin.tooltip.close"), action: #selector(closeSelf))
         self.copyButton = copyBtn
         self.saveButton = saveBtn
+        self.hangButton = hangBtn
         self.closeButton = closeBtn
 
         copyBtn.frame = NSRect(x: 5, y: 2, width: 24, height: 22)
         saveBtn.frame = NSRect(x: 31, y: 2, width: 24, height: 22)
-        closeBtn.frame = NSRect(x: 57, y: 2, width: 24, height: 22)
+        hangBtn.frame = NSRect(x: 57, y: 2, width: 24, height: 22)
 
         hoverBar.addSubview(copyBtn)
         hoverBar.addSubview(saveBtn)
+        hoverBar.addSubview(hangBtn)
         hoverBar.addSubview(closeBtn)
         addSubview(hoverBar)
     }
@@ -1486,6 +1504,8 @@ public final class PinnedScreenshotContentView: NSView {
     public func refreshLocalization() {
         copyButton?.toolTip = L10n.string("pin.tooltip.copy")
         saveButton?.toolTip = L10n.string("pin.tooltip.save")
+        hangButton?.toolTip = L10n.string("pin.menu.hang")
+        hangButton?.setAccessibilityLabel(L10n.string("pin.menu.hang"))
         closeButton?.toolTip = L10n.string("pin.tooltip.close")
     }
 

@@ -1,6 +1,6 @@
 cask "screenmark" do
-  version "1.2.1"
-  sha256 "6585a81fc0aa5c19b93858cce75e0f19a22146483841cc19b512712b0b2786af"
+  version "1.2.2"
+  sha256 "6b4c4416fa2316c7d9a3746fc7664a97b791d4890189a9b086844f2a01e7ddf9"
 
   name "ScreenMark"
   desc "Presentify-style screen annotation, region recording, and screenshot clothesline for macOS"

@@ -111,6 +111,7 @@
 "banner.clothesline_collected" = "Moved %d hung screenshot(s) to Trash";
 "banner.clothesline_collect_failed" = "Could not collect clothesline: %@";
 "banner.clothesline_remove_failed" = "Could not remove hung item: %@";
+"banner.clothesline_reorder_failed" = "Could not save the clothesline order: %@";
 "banner.clothesline_copied" = "Hung screenshot copied to clipboard";
 "banner.clothesline_copy_all" = "Copied %d screenshot(s) to clipboard";
 "banner.region_pin_failed" = "Failed to pin region: %@";
@@ -198,6 +199,7 @@
 "pin.menu.copy" = "Copy to Clipboard (⌘C)";
 "pin.menu.ocr" = "Recognize Text (OCR)";
 "pin.menu.reannotate" = "Re-annotate (Double-click)";
+"pin.menu.hang" = "Hang on Clothesline";
 "pin.status.reannotate" = "Re-annotating pin — draw directly, press Return or ✓ to apply, Esc to cancel";
 "pin.status.reannotate_applied" = "Updated pinned screenshot and copied to clipboard";
 "pin.status.reannotate_cancelled" = "Cancelled pin re-annotation";
@@ -230,19 +232,19 @@
 /* Shortcuts Cheatsheet */
 "shortcuts.title" = "ScreenMark Guide & Shortcuts Cheatsheet";
 "shortcuts.close" = "Close";
-"shortcuts.workflow_header" = "Core Workflow: Annotate on Screen → Adjustable Region Capture → Pin In Place → Double-Click to Close";
+"shortcuts.workflow_header" = "Annotate → Capture → Pin → Hang on Clothesline";
 "shortcuts.workflow.step1.title" = "1. Annotate";
 "shortcuts.workflow.step1.keys" = "⌃A";
-"shortcuts.workflow.step1.desc" = "Draw arrows, shapes, highlighter, mosaic (M), or text; use V to drag/adjust items, click the top-right × to delete, or press Esc anytime to toggle Click-Through and Drawing mode.";
+"shortcuts.workflow.step1.desc" = "Use V to select and move marks. Esc closes this guide, the magnifier, spotlight, then cursor highlight, one at a time. After that, Esc toggles click-through.";
 "shortcuts.workflow.step2.title" = "2. Capture";
 "shortcuts.workflow.step2.keys" = "X / ⌘S / ⌃⇧X";
 "shortcuts.workflow.step2.desc" = "Drag a region and refine edges with handles; use the bottom bar to annotate, mosaic, run offline OCR, save PNG, 📌 pin in place, or click ✓ (Return / double-click) to copy.";
 "shortcuts.workflow.step3.title" = "3. Pin";
 "shortcuts.workflow.step3.keys" = "Toolbar 📌";
-"shortcuts.workflow.step3.desc" = "Click 📌 to float the capture in place while keeping your annotation canvas active; drag to move, scroll to zoom, hover the bottom opacity slider, copy (turns green ✓), or re-annotate over it.";
-"shortcuts.workflow.step4.title" = "4. Close";
-"shortcuts.workflow.step4.keys" = "2×Click / Esc · ⌃⇧R";
-"shortcuts.workflow.step4.desc" = "Double-click or press Esc to smoothly dismiss a pin; press ⌃⇧R or use the menu bar to restore the last 5 closed pins.";
+"shortcuts.workflow.step3.desc" = "Drag a pin to move it, scroll to zoom, or double-click to re-annotate. Esc closes the focused pin. Press ⌃⇧R to restore it.";
+"shortcuts.workflow.step4.title" = "4. Organize";
+"shortcuts.workflow.step4.keys" = "Right-click · Drag";
+"shortcuts.workflow.step4.desc" = "Right-click a pin and choose Hang on Clothesline. Drag thumbnails left or right to reorder, or drag them to other apps to copy files.";
 "shortcuts.global_section" = "Global Shortcuts (Customizable in Preferences)";
 "shortcuts.annotation_section" = "In-Annotation Mode Shortcuts";
 "shortcuts.row.select.keys" = "V · Hold Space";

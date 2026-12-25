@@ -172,13 +172,17 @@ public struct PresentationCoordinatorState: Equatable, Sendable {
     public var overlayVisibility: OverlayVisibilityPlan {
         let suppressCaptureOverlay = isRegionCaptureActive || isAnyRegionRecordingFlowActive
         let suppressControls = suppressCaptureOverlay || isTransientlyHiddenForFullCapture
+        let showShortcuts = isShortcutsCheatsheetVisible && !suppressControls
+        // Selection has its own Esc. During recording, only a visible effect can claim it.
+        let dismissEffects = anyCursorEffectActive && !isRegionCaptureActive && !isRegionRecordingSelectionActive
         return OverlayVisibilityPlan(
             showAnnotationCanvas: isAnnotating || isWhiteboardActive || !screenDocument.isEmpty,
             captureMouseForAnnotation: shouldCaptureMouseForAnnotation && !suppressCaptureOverlay,
             showFloatingToolbar: (isAnnotating || isWhiteboardActive) && showFloatingToolbar && !suppressControls,
-            showShortcutsCheatsheet: isShortcutsCheatsheetVisible && !suppressControls,
+            showShortcutsCheatsheet: showShortcuts,
             showCursorEffects: anyCursorEffectActive,
-            interceptGlobalEscape: shouldInterceptGlobalEscapeForPassThrough && !suppressCaptureOverlay
+            interceptGlobalEscape: showShortcuts || dismissEffects ||
+                (shouldInterceptGlobalEscapeForPassThrough && !suppressCaptureOverlay)
         )
     }
 

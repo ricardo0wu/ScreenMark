@@ -9,13 +9,13 @@
 
 原生 macOS 屏幕标注、区域录屏、截图晾衣架、演示聚光灯与悬浮贴图工具，基于 **Swift 6、AppKit、CoreGraphics、SwiftUI 与 ScreenCaptureKit** 构建，轻量常驻菜单栏（`LSUIElement`），原生支持**简体中文 / English 双语界面**，专为屏幕演示、教学录制、代码评审与日常截图标注打造。
 
-**最新版本：[v1.2.1](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.1)** — 悬浮贴图原位二次标注、移除贴图防误触点击穿透、修复菜单栏黑框浮窗误弹（基于 v1.2.0）。
+**最新版本 [v1.2.2](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.2)** 支持拖动晾衣架卡片调整顺序、将悬浮贴图挂回晾衣架，以及按 `Esc` 逐层关闭放大镜等演示效果。
 
 ![ScreenMark 屏幕标注与悬浮胶囊工具条、箭头、毛玻璃多行文字及 Esc 交互穿透演示](docs/images/zh/hero-annotation.png)
 
 ---
 
-## v1.2.0 新特性
+## 功能亮点
 
 ### 截图晾衣架（Screenshot Clothesline）
 划屏截图点 **「挂起」**，拍立得卡片挂在微垂弧形绳索与木夹上，不再淹没在剪贴板历史里。悬停即可预览高清大图，原生拖拽到微信 / 飞书 / Finder 等应用，支持 **「全部复制」** 与一键 **「收衣服」** 移入系统废纸篓。窗口可自由拖动，右键隐藏，或收起到顶部紧凑透明细绳条。
@@ -57,7 +57,8 @@
 
 ![可微调框选截图 HUD、8 方向手柄、真像素马赛克打码与离线 Vision OCR 结果面板](docs/images/zh/region-capture-ocr.png)
 
-- **悬浮贴图交互**：拖拽移动、滚轮缩放、悬停底部极细不透明度滑块实时调透明度、右键菜单保存 PNG/还原 100%、支持在贴图上二次标注后再截图、双击或 `Esc` 关闭、`⌃⇧R` 恢复最近关闭的贴图。
+- **悬浮贴图**支持拖动、滚轮缩放和底部滑块调节透明度。双击重新标注，右键选择 **「挂回晾衣架」** 或点击右上角的衣架按钮。挂回成功后，贴图关闭，已应用的标注会保留在原分辨率 PNG 中。
+- **整理晾衣架**时，左右拖动截图或录屏缩略图，其他卡片会让出位置。松手保存顺序，重启后和「全部复制」都沿用这个顺序。拖出晾衣架可以把文件复制到其他应用。排序时按 `Esc` 取消拖动，晾衣架获得焦点时按 `Esc` 可隐藏，文件仍保留。
 
 ![原位悬浮贴图卡片、滚轮缩放标识、底部极细透明度滑块与二次标注演示](docs/images/zh/pinned-screenshots.png)
 
@@ -93,11 +94,13 @@
 | 区域录屏 | `⇧⌘6` |
 | 恢复最近关闭的悬浮截图 | `⌃⇧R` |
 
+按 `Esc` 每次关闭一层，依次为速查面板、放大镜、聚光灯、鼠标高亮（含激光笔）。框选、贴图编辑、文字输入和对话框优先处理自己的 `Esc`。录制中按 `Esc` 不会停止或丢弃录屏。
+
 ### 标注模式内快捷键
 
 | 快捷键 | 说明 |
 | --- | --- |
-| `Esc` | 在**交互穿透模式**与**绘制模式**间一键切换（速查面板打开时优先关闭面板） |
+| `Esc` | 关闭速查面板和演示效果后，在**交互穿透模式**与**绘制模式**间切换 |
 | `按住 Fn` | 临时交互穿透操作底层窗口 |
 | `V` / `按住 Space` | 选择并拖拽移动任意线条或文字（方向键微调） |
 | `F` / `H` / `L` / `A` | 自由画笔 / 荧光笔 / 直线 / 箭头 |
@@ -112,11 +115,11 @@
 
 ## 安装与运行
 
-### 方式一：直接下载预编译压缩包（推荐）
+### 方式一：下载安装包（推荐）
 
-前往本仓库 [**Releases**](https://github.com/ricardo0wu/ScreenMark/releases/latest) 下载最新的 **`ScreenMark-v1.2.1-macOS-arm64.zip`**（Apple 芯片；Intel 设备可从源码编译）：
+Apple 芯片 Mac 可下载 [v1.2.2](https://github.com/ricardo0wu/ScreenMark/releases/tag/v1.2.2) 的 [**DMG 安装包**](https://github.com/ricardo0wu/ScreenMark/releases/download/v1.2.2/ScreenMark-v1.2.2-macOS-arm64.dmg) 或 [**ZIP 压缩包**](https://github.com/ricardo0wu/ScreenMark/releases/download/v1.2.2/ScreenMark-v1.2.2-macOS-arm64.zip)。Intel 设备可从源码编译。
 
-1. 解压后将 `ScreenMark.app` 拖入 `/Applications`（应用程序）文件夹。
+1. 打开 DMG 或解压 ZIP，将 `ScreenMark.app` 拖入 `/Applications`（应用程序）文件夹。
 2. 由于安装包采用本地 Ad-hoc 签名（无 Apple Developer ID 公证），首次打开若提示「无法验证开发者」或「已损坏」，请在终端执行一次以下命令解除隔离属性后即可正常打开：
    ```bash
    xattr -cr /Applications/ScreenMark.app

@@ -422,7 +422,7 @@ struct ScreenMarkCoreTests {
         #expect(settings.zoomLensSize > oldLens)
     }
 
-    @Test("Global Esc interception is only active during toggled pass-through in an annotation or whiteboard session")
+    @Test("Only toggled pass-through claims Esc on behalf of the annotation or whiteboard session")
     func globalEscapePassThroughStateTransitions() {
         let settings = AppSettings()
         var state = PresentationCoordinatorState()

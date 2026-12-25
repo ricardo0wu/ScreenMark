@@ -56,8 +56,17 @@ public protocol AnnotationCanvasDelegate: AnyObject {
     func adjustStrokeWidth(delta: Double)
     func captureFullScreen()
     func captureRegion()
+    func dismissPresentationOverlay() -> Bool
     func enterInteractivePassThrough()
     func exitAnnotationMode()
+}
+
+public extension AnnotationCanvasDelegate {
+    func dismissPresentationOverlay() -> Bool {
+        guard currentState.overlayVisibility.showShortcutsCheatsheet else { return false }
+        toggleShortcutsCheatsheet()
+        return true
+    }
 }
 
 @MainActor
@@ -486,10 +495,7 @@ public final class AnnotationCanvasView: NSView {
             }
         case 53: // Esc
             if event.isARepeat { return }
-            if delegate.currentState.isShortcutsCheatsheetVisible {
-                delegate.toggleShortcutsCheatsheet()
-                return
-            }
+            if delegate.dismissPresentationOverlay() { return }
             if interaction.selectedItemID != nil {
                 interaction.selectedItemID = nil
                 needsDisplay = true

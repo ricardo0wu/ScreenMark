@@ -323,7 +323,9 @@ public final class ClotheslineManager {
     viewModel.onCardHover = { [weak self] item, cardBottomCenter in
       self?.handleCardHover(item: item, cardBottomCenter: cardBottomCenter)
     }
-    viewModel.onCardDragBegan = { [weak self] in self?.hideHoverPreview() }
+    viewModel.onMove = { [weak self] id, index in
+      self?.moveItem(id: id, toIndex: index) ?? false
+    }
     viewModel.onReveal = { item in
       NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
     }
@@ -356,6 +358,7 @@ public final class ClotheslineManager {
 
   public func hideClothesline() {
     isManuallyHidden = true
+    viewModel.reorder = nil
     hideHoverPreview()
     panel?.orderOut(nil)
   }
@@ -393,18 +396,17 @@ public final class ClotheslineManager {
     }
   }
 
+  @discardableResult
   public func hang(
     pngData: Data,
     pixelWidth: Int,
     pixelHeight: Int,
     on screen: NSScreen? = nil
-  ) {
-    isManuallyHidden = false
-    if let screen {
-      anchor(to: screen)
-    }
+  ) -> Bool {
     do {
       _ = try store.addItem(pngData: pngData, pixelWidth: pixelWidth, pixelHeight: pixelHeight)
+      isManuallyHidden = false
+      if let screen { anchor(to: screen) }
       viewModel.showsEmptyLine = false
       syncItemsToViewModel()
       setCollapsed(false)
@@ -413,8 +415,10 @@ public final class ClotheslineManager {
       panel?.relayout(for: layoutScreen)
       panel?.orderFrontRegardless()
       showBanner(L10n.format("banner.clothesline_hung", pixelWidth, pixelHeight))
+      return true
     } catch {
       showBanner(L10n.format("banner.clothesline_hang_failed", error.localizedDescription))
+      return false
     }
   }
 
@@ -499,6 +503,20 @@ public final class ClotheslineManager {
       updatePanelVisibility()
     } catch {
       showBanner(L10n.format("banner.clothesline_remove_failed", error.localizedDescription))
+    }
+  }
+
+  @discardableResult
+  func moveItem(id: UUID, toIndex: Int) -> Bool {
+    do {
+      guard try store.moveItem(id: id, toIndex: toIndex) else { return false }
+      withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+        viewModel.items = store.items
+      }
+      return true
+    } catch {
+      showBanner(L10n.format("banner.clothesline_reorder_failed", error.localizedDescription))
+      return false
     }
   }
 
@@ -616,7 +634,8 @@ final class ClotheslineViewModel: ObservableObject {
   var onOpenInPreview: ((ClotheslineItem) -> Void)?
   var onDismissEmpty: (() -> Void)?
   var onCardHover: ((ClotheslineItem?, NSPoint?) -> Void)?
-  var onCardDragBegan: (() -> Void)?
+  var onMove: ((UUID, Int) -> Bool)?
+  @Published var reorder: ClotheslineReorder?
   var onHide: (() -> Void)?
   var nativeContextMenuProvider: (() -> NSMenu)?
   var cardBottomCenterInScreen: ((CGRect) -> NSPoint?)?
@@ -927,6 +946,23 @@ final class ClotheslinePanel: NSPanel, NSWindowDelegate {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
 
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, event.keyCode == 53,
+       event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+      if !event.isARepeat { cancelOperation(nil) }
+      return
+    }
+    super.sendEvent(event)
+  }
+
+  override func cancelOperation(_ sender: Any?) {
+    if viewModel.reorder != nil {
+      viewModel.reorder = nil
+    } else {
+      manager?.hideClothesline()
+    }
+  }
+
   func refreshHostingRoot() {
     hostingView.rootView = ClotheslineShelfView(viewModel: viewModel)
   }
@@ -1143,22 +1179,28 @@ struct ClotheslineShelfView: View {
           .zIndex(1)
 
         ForEach(Array(viewModel.items.enumerated()), id: \.element.id) { index, item in
-          let centerX = ClotheslineHangLayout.cardCenterX(
-            index: index,
+          let drag = viewModel.reorder
+          let moving = drag?.id == item.id
+          let slotX = ClotheslineHangLayout.cardCenterX(
+            index: drag?.previewIndex(for: index) ?? index,
             itemCount: itemCount,
             ropeWidth: ropeWidth
           )
+          let centerX = moving ? drag?.centerX ?? slotX : slotX
           let ropeY = curve.y(atX: centerX)
           ClotheslineCardView(item: item, viewModel: viewModel, index: index)
+            .opacity(moving ? 0.86 : 1)
+            .scaleEffect(moving ? 1.08 : 1)
             .position(
               x: centerX,
               y: ClotheslineCardMetrics.centerY(onRopeY: ropeY)
             )
+            .animation(moving ? nil : .easeOut(duration: 0.14), value: slotX)
             .transition(.asymmetric(
               insertion: .scale(scale: 0.82).combined(with: .offset(y: -24)),
               removal: .opacity.combined(with: .offset(y: 12))
             ))
-            .zIndex(2)
+            .zIndex(moving ? 3 : 2)
         }
       }
       .frame(width: ropeWidth + 4, height: ClotheslineHangLayout.hangAreaHeight + 10, alignment: .topLeading)
@@ -1358,7 +1400,10 @@ private struct ClotheslineCardView: View {
           }
       }
     }
-    .onHover { isHovered = $0 }
+    .onHover { isHovered = $0 && viewModel.reorder == nil }
+    .onChange(of: viewModel.reorder?.id) { _, id in
+      if id != nil { isHovered = false }
+    }
     .onTapGesture(count: 2) { viewModel.onOpenInPreview?(item) }
     .onTapGesture(count: 1) { viewModel.onCopy?(item) }
     .contextMenu {
@@ -1394,7 +1439,7 @@ private struct ClotheslineCardView: View {
     ZStack(alignment: .top) {
       VStack(spacing: 0) {
         ZStack {
-          ClotheslineDragHost(item: item, onDragBegan: { viewModel.onCardDragBegan?() })
+          ClotheslineDragHost(item: item, viewModel: viewModel)
             .frame(width: 76, height: 58)
             .clipped()
           if item.mediaKind == .video {
@@ -1402,6 +1447,7 @@ private struct ClotheslineCardView: View {
               .font(.system(size: 14, weight: .bold))
               .foregroundStyle(.white.opacity(0.88))
               .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+              .allowsHitTesting(false)
             VStack {
               Spacer()
               HStack {
@@ -1589,23 +1635,23 @@ enum ClotheslinePreviewSnapshot {
 
 struct ClotheslineDragHost: NSViewRepresentable {
   let item: ClotheslineItem
-  var onDragBegan: (() -> Void)?
+  let viewModel: ClotheslineViewModel
 
   func makeNSView(context: Context) -> ClotheslineDragSourceView {
     let view = ClotheslineDragSourceView()
     view.configure(item: item)
-    view.onDragBegan = onDragBegan
+    view.viewModel = viewModel
     return view
   }
 
   func updateNSView(_ nsView: ClotheslineDragSourceView, context: Context) {
     nsView.configure(item: item)
-    nsView.onDragBegan = onDragBegan
+    nsView.viewModel = viewModel
   }
 }
 
 enum ClotheslineDragMetrics {
-  /// Cumulative pointer travel (points) before a file drag session begins.
+  /// Cumulative pointer travel (points) before dragging a card.
   static let beginSessionDistance: CGFloat = 4.0
 
   static func exceedsDragThreshold(from start: CGPoint, to end: CGPoint) -> Bool {
@@ -1615,18 +1661,50 @@ enum ClotheslineDragMetrics {
   }
 }
 
+/// Preview positions only. The underlying files and order stay untouched until mouse-up.
+struct ClotheslineReorder: Equatable {
+  let id: UUID
+  let source: Int
+  let centerX: CGFloat
+  let destination: Int
+
+  init(id: UUID, source: Int, count: Int, centerX: CGFloat) {
+    self.id = id
+    self.source = source
+    self.centerX = centerX
+    let width = ClotheslineHangLayout.ropeWidth(itemCount: count)
+    let first = ClotheslineHangLayout.cardCenterX(index: 0, itemCount: count, ropeWidth: width)
+    let step = ClotheslineHangLayout.cardWidth + ClotheslineHangLayout.cardGap
+    destination = min(max(0, Int(((centerX - first) / step).rounded())), count - 1)
+  }
+
+  func previewIndex(for index: Int) -> Int {
+    if index == source { return destination }
+    if source < index && index <= destination { return index - 1 }
+    if destination <= index && index < source { return index + 1 }
+    return index
+  }
+}
+
 @MainActor
 final class ClotheslineDragSourceView: NSView {
+  weak var viewModel: ClotheslineViewModel?
+  private var itemID: UUID?
   private var fileURL: URL?
   private var previewImage: NSImage?
   private var cachedFilePath: String?
   private var mouseDownLocation: NSPoint?
-  private var didStartDragging = false
-  var onDragBegan: (() -> Void)?
+  private var grabOffset: CGFloat = 0
+  private var dragLocation: NSPoint?
+  private nonisolated(unsafe) var scrollTimer: Timer?
 
   override var acceptsFirstResponder: Bool { true }
+  override var mouseDownCanMoveWindow: Bool { false }
+
+  deinit { scrollTimer?.invalidate() }
 
   func configure(item: ClotheslineItem) {
+    itemID = item.id
     fileURL = item.fileURL
     if cachedFilePath != item.fileURL.path {
       cachedFilePath = item.fileURL.path
@@ -1640,34 +1718,99 @@ final class ClotheslineDragSourceView: NSView {
   }
 
   override func mouseDown(with event: NSEvent) {
-    mouseDownLocation = convert(event.locationInWindow, from: nil)
-    didStartDragging = false
+    mouseDownLocation = event.locationInWindow
+    grabOffset = event.locationInWindow.x - convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil).x
   }
 
   override func mouseUp(with event: NSEvent) {
-    mouseDownLocation = nil
-    didStartDragging = false
+    defer { endTracking() }
+    guard let viewModel, let drag = viewModel.reorder, drag.id == itemID,
+          let clip = enclosingScrollView?.contentView,
+          clip.bounds.contains(clip.convert(event.locationInWindow, from: nil)) else { return }
+    let x = clip.convert(event.locationInWindow, from: nil).x - grabOffset
+    let drop = ClotheslineReorder(id: drag.id, source: drag.source, count: viewModel.items.count, centerX: x)
+    _ = viewModel.onMove?(drag.id, drop.destination)
   }
 
   override func mouseDragged(with event: NSEvent) {
-    guard let url = fileURL, !didStartDragging else { return }
-    guard let start = mouseDownLocation else { return }
-    let current = convert(event.locationInWindow, from: nil)
-    guard ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: current) else { return }
+    guard let start = mouseDownLocation, let viewModel, let itemID, let url = fileURL else { return }
+    if dragLocation == nil {
+      guard ClotheslineDragMetrics.exceedsDragThreshold(from: start, to: event.locationInWindow) else { return }
+      viewModel.onCardHover?(nil, nil)
+    } else if viewModel.reorder == nil {
+      endTracking()
+      return
+    }
 
-    didStartDragging = true
-    onDragBegan?()
+    if viewModel.items.count > 1, let clip = enclosingScrollView?.contentView,
+       clip.bounds.contains(clip.convert(event.locationInWindow, from: nil)) {
+      if dragLocation == nil {
+        window?.makeKey()
+        window?.makeFirstResponder(self)
+      }
+      dragLocation = event.locationInWindow
+      updateReorder(id: itemID, in: clip)
+      return
+    }
+
+    // Only hand off to the system file drag once the pointer leaves the shelf.
+    endTracking()
     let draggingItem = NSDraggingItem(pasteboardWriter: url as NSURL)
+    let point = convert(event.locationInWindow, from: nil)
+    let frame = bounds.offsetBy(dx: point.x - bounds.midX, dy: point.y - bounds.midY)
     if let img = previewImage {
       let thumb = NSImage(size: NSSize(width: 96, height: 72), flipped: false) { rect in
         img.draw(in: rect, from: .zero, operation: .copy, fraction: 1.0)
         return true
       }
-      draggingItem.setDraggingFrame(bounds, contents: thumb)
+      draggingItem.setDraggingFrame(frame, contents: thumb)
     } else {
-      draggingItem.setDraggingFrame(bounds, contents: nil)
+      draggingItem.setDraggingFrame(frame, contents: nil)
     }
     beginDraggingSession(with: [draggingItem], event: event, source: self)
+  }
+
+  private func updateReorder(id: UUID, in clip: NSClipView) {
+    guard let viewModel, let dragLocation,
+          let source = viewModel.items.firstIndex(where: { $0.id == id }) else { return }
+    let point = clip.convert(dragLocation, from: nil)
+    viewModel.reorder = ClotheslineReorder(
+      id: id, source: source, count: viewModel.items.count, centerX: point.x - grabOffset
+    )
+    let edge = NSRect(x: point.x - 24, y: point.y, width: 48, height: 1)
+    guard !clip.bounds.contains(edge) else {
+      scrollTimer?.invalidate()
+      scrollTimer = nil
+      return
+    }
+    if scrollTimer == nil {
+      let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated { self?.scrollAtEdge() }
+      }
+      scrollTimer = timer
+      RunLoop.main.add(timer, forMode: .common)
+    }
+  }
+
+  private func scrollAtEdge() {
+    guard let clip = enclosingScrollView?.contentView, let document = clip.documentView,
+          let dragLocation, let id = itemID, viewModel?.reorder?.id == id else {
+      endTracking()
+      return
+    }
+    let p = document.convert(dragLocation, from: nil)
+    let target = NSRect(x: p.x - 24, y: p.y, width: 48, height: 1)
+    if document.scrollToVisible(target.intersection(document.bounds)) {
+      updateReorder(id: id, in: clip)
+    }
+  }
+
+  private func endTracking() {
+    scrollTimer?.invalidate()
+    scrollTimer = nil
+    dragLocation = nil
+    mouseDownLocation = nil
+    if viewModel?.reorder?.id == itemID { viewModel?.reorder = nil }
   }
 
   override func draw(_ dirtyRect: NSRect) {
@@ -1683,11 +1826,6 @@ final class ClotheslineDragSourceView: NSView {
 extension ClotheslineDragSourceView: NSDraggingSource {
   func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
     .copy
-  }
-
-  func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-    didStartDragging = false
-    mouseDownLocation = nil
   }
 }
 

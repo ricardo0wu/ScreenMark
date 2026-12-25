@@ -74,6 +74,11 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         if createPanels {
             self.floatingToolbar = FloatingToolbarPanel(controller: self)
             self.shortcutsPanel = ShortcutsOverlayPanel(controller: self)
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(keyWindowDidChange(_:)), name: name, object: nil
+                )
+            }
         }
 
         self.effectsCoordinator = PresentationEffectsCoordinator(
@@ -156,6 +161,7 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         animationTimer?.invalidate()
     }
 
@@ -317,13 +323,29 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         showBanner(L10n.string(state.isInteractivePassThrough ? "banner.pass_through_enabled" : "banner.pass_through_disabled"))
     }
 
-    private func handleDynamicEscapePressed() {
-        guard state.isAnnotating || state.isWhiteboardActive else { return }
-        if state.isShortcutsCheatsheetVisible {
-            state.isShortcutsCheatsheetVisible = false
-            return
+    /// The drawing canvas and the global hotkey unwind the same layer per press.
+    public func dismissPresentationOverlay() -> Bool {
+        guard !state.isRegionCaptureActive, !state.isRegionRecordingSelectionActive else { return false }
+        if state.overlayVisibility.showShortcutsCheatsheet {
+            toggleShortcutsCheatsheet()
+        } else if state.isZoomActive {
+            toggleZoom()
+        } else if state.isSpotlightActive {
+            toggleSpotlight()
+        } else if state.isCursorHighlightActive {
+            toggleCursorHighlight()
+        } else if state.isLaserPointerActive {
+            toggleLaserPointer()
+        } else {
+            return false
         }
-        guard state.isInteractivePassThrough else { return }
+        return true
+    }
+
+    private func handleDynamicEscapePressed() {
+        guard shouldRegisterDynamicEscape else { return }
+        if dismissPresentationOverlay() { return }
+        guard state.shouldInterceptGlobalEscapeForPassThrough else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastEscapeToggleTime >= 0.08 else { return }
         lastEscapeToggleTime = now
@@ -483,9 +505,31 @@ public final class AppController: ObservableObject, AnnotationCanvasDelegate {
         effectsCoordinator.pushFrame(state: state, settings: settings, forceRedraw: true)
     }
 
+    @objc private func keyWindowDidChange(_ notification: Notification) {
+        // AppKit can still report the previous key window inside a resign notification.
+        Task { @MainActor [weak self] in self?.syncDynamicEscapeHotKey() }
+    }
+
+    private var shouldRegisterDynamicEscape: Bool {
+        shouldRegisterDynamicEscape(
+            keyWindow: createPanels ? NSApp.keyWindow : nil,
+            modalWindow: createPanels ? NSApp.modalWindow : nil
+        )
+    }
+
+    func shouldRegisterDynamicEscape(keyWindow: NSWindow?, modalWindow: NSWindow?) -> Bool {
+        let plan = state.overlayVisibility
+        guard plan.interceptGlobalEscape, modalWindow == nil,
+              !preferencesWindowController.isKeyAndVisible else { return false }
+        guard let window = keyWindow else { return true }
+        // Focused panels and text editors handle their own Esc. A pass-through
+        // canvas can remain key briefly while focus returns to the previous app.
+        return window is AnnotationOverlayPanel && !plan.captureMouseForAnnotation &&
+            !(window.firstResponder is NSTextView)
+    }
+
     private func syncDynamicEscapeHotKey() {
-        let shouldEnable = state.overlayVisibility.interceptGlobalEscape && !preferencesWindowController.isKeyAndVisible
-        dependencies.hotKeyService.setDynamicEscapeHotKeyEnabled(shouldEnable)
+        dependencies.hotKeyService.setDynamicEscapeHotKeyEnabled(shouldRegisterDynamicEscape)
     }
 
     private func syncAutoEraseTimer() {

@@ -8,6 +8,7 @@ public final class ClotheslineStore: @unchecked Sendable {
     public let stagingDirectory: URL
     private let fileManager: FileManager
     private let trasher: any FileTrashing
+    private var orderURL: URL { stagingDirectory.appendingPathComponent(".order.json") }
 
     public static func defaultStagingDirectory(fileManager: FileManager = .default) -> URL {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -41,7 +42,14 @@ public final class ClotheslineStore: @unchecked Sendable {
             let ext = $0.pathExtension.lowercased()
             return ext == "png" || ext == "mp4"
         }
+        // IDs are regenerated on launch. Rank only files found on disk, leaving
+        // unlisted media in chronological order after the manually sorted items.
+        let savedNames = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: orderURL))) ?? []
+        let ranks = Dictionary(savedNames.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
         let sorted = media.sorted { lhs, rhs in
+            let leftRank = ranks[lhs.lastPathComponent] ?? Int.max
+            let rightRank = ranks[rhs.lastPathComponent] ?? Int.max
+            if leftRank != rightRank { return leftRank < rightRank }
             let lDate = (try? lhs.resourceValues(forKeys: [.creationDateKey]).creationDate)
                 ?? (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 ?? .distantPast
@@ -74,6 +82,7 @@ public final class ClotheslineStore: @unchecked Sendable {
             durationSeconds: nil
         )
         items.append(item)
+        refreshSavedOrder()
         return item
     }
 
@@ -99,7 +108,23 @@ public final class ClotheslineStore: @unchecked Sendable {
             durationSeconds: durationSeconds
         )
         items.append(item)
+        refreshSavedOrder()
         return item
+    }
+
+    /// The destination is the item's final zero-based index in the list.
+    @discardableResult
+    public func moveItem(id: UUID, toIndex: Int) throws -> Bool {
+        guard items.indices.contains(toIndex),
+              let source = items.firstIndex(where: { $0.id == id }),
+              source != toIndex else { return false }
+
+        var reordered = items
+        let item = reordered.remove(at: source)
+        reordered.insert(item, at: toIndex)
+        try saveOrder(reordered)
+        items = reordered
+        return true
     }
 
     @discardableResult
@@ -110,6 +135,7 @@ public final class ClotheslineStore: @unchecked Sendable {
             try trasher.trashItem(at: item.fileURL)
         }
         items.remove(at: index)
+        refreshSavedOrder()
         return true
     }
 
@@ -124,10 +150,22 @@ public final class ClotheslineStore: @unchecked Sendable {
             }
         }
         items.removeAll()
+        refreshSavedOrder()
         return count
     }
 
     // MARK: - Helpers
+
+    private func saveOrder(_ orderedItems: [ClotheslineItem]) throws {
+        let names = orderedItems.map { $0.fileURL.lastPathComponent }
+        try JSONEncoder().encode(names).write(to: orderURL, options: .atomic)
+    }
+
+    private func refreshSavedOrder() {
+        // Media changes already succeeded. A stale order can be reconciled on load.
+        guard fileManager.fileExists(atPath: orderURL.path) else { return }
+        try? saveOrder(items)
+    }
 
     private func uniqueHangFileURL(extension ext: String, for now: Date) throws -> URL {
         let formatter = DateFormatter()

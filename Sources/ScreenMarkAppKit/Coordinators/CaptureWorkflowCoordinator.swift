@@ -70,6 +70,19 @@ public final class CaptureWorkflowCoordinator {
                 guard let self, let panel else { return }
                 self.runOCROnPinnedPanel(panel)
             }
+            panel.pinnedView.onRequestHang = { [weak self, weak panel] in
+                guard let self, let panel, !panel.pinnedView.isReannotating,
+                      self.pinnedScreenshotManager.panels.contains(where: { $0 === panel }) else { return }
+                let view = panel.pinnedView
+                if self.clotheslineManager.hang(
+                    pngData: view.pngData,
+                    pixelWidth: view.cgImage.width,
+                    pixelHeight: view.cgImage.height,
+                    on: panel.screen
+                ) {
+                    view.onRequestClose?()
+                }
+            }
             panel.pinnedView.onRequestReannotate = { [weak self, weak panel] in
                 guard let self, let panel else { return }
                 self.beginPinReannotation(panel)
