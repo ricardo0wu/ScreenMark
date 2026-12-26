@@ -1,0 +1,21 @@
+{
+  "BackendSourceCommit": "2522e2e9e2eec505321453eb06868ab7a886b719",
+  "Guest": "Windows11 26200 ARM64, unelevated session1, x64 emulation",
+  "CaptureSource": "Owned HWND only, no desktop fallback",
+  "IndependentDecoder": "Existing local ffmpeg/ffprobe",
+  "BeforeRGB": [
+    255,
+    0,
+    0
+  ],
+  "AfterRGB": [
+    0,
+    254,
+    0
+  ],
+  "VideoStreams": 1,
+  "AudioStreams": 0,
+  "Duration": "7.300000",
+  "HarnessResult": "Exit1: MediaPlayer seek snapshots stale red; independent decoder sees red then green",
+  "IndependentPatternVerified": true
+}

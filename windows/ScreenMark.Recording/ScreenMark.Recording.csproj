@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <Platform>x64</Platform>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../DataPaths.cs" Link="DataPaths.cs" />
+    <Compile Remove="Worker/**/*.cs" />
+    <Compile Remove="Displays.cs" />
+    <ProjectReference Include="Worker/ScreenMark.Recording.Worker.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSelfContained;UseCurrentRuntimeIdentifier;_IsPublishing" AdditionalProperties="RuntimeIdentifier=;RuntimeIdentifiers=;SelfContained=false;PublishSelfContained=false;UseCurrentRuntimeIdentifier=false" />
+  </ItemGroup>
+  <Target Name="IncludeWorker" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildRecordingWorker">
+    <ItemGroup>
+      <Content Include="Worker/bin/x64/$(Configuration)/net48/ScreenMark.Recording.Worker.exe" Link="RecordingWorker/ScreenMark.Recording.Worker.exe" TargetPath="RecordingWorker/ScreenMark.Recording.Worker.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="Worker/bin/x64/$(Configuration)/net48/ScreenMark.Recording.Worker.exe.config" Link="RecordingWorker/ScreenMark.Recording.Worker.exe.config" TargetPath="RecordingWorker/ScreenMark.Recording.Worker.exe.config" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <Content Include="Worker/bin/x64/$(Configuration)/net48/ScreenRecorderLib.dll" Link="RecordingWorker/ScreenRecorderLib.dll" TargetPath="RecordingWorker/ScreenRecorderLib.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BuildRecordingWorker">
+    <MSBuild Projects="Worker/ScreenMark.Recording.Worker.csproj" Targets="Build" Properties="Configuration=$(Configuration);Platform=x64;RuntimeIdentifier=;RuntimeIdentifiers=;SelfContained=false;PublishSelfContained=false;UseCurrentRuntimeIdentifier=false" RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSelfContained;UseCurrentRuntimeIdentifier;_IsPublishing;TargetFramework;PublishDir" />
+  </Target>
+  <ItemGroup Condition="'$(VCRuntimeDirectory)' != ''">
+    <Content Include="$(VCRuntimeDirectory)/concrt140.dll" Link="RecordingWorker/concrt140.dll" TargetPath="RecordingWorker/concrt140.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(VCRuntimeDirectory)/msvcp140.dll" Link="RecordingWorker/msvcp140.dll" TargetPath="RecordingWorker/msvcp140.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(VCRuntimeDirectory)/vcruntime140.dll" Link="RecordingWorker/vcruntime140.dll" TargetPath="RecordingWorker/vcruntime140.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(VCRuntimeDirectory)/vcruntime140_1.dll" Link="RecordingWorker/vcruntime140_1.dll" TargetPath="RecordingWorker/vcruntime140_1.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckOptionalRuntime" BeforeTargets="Build">
+    <Warning Condition="'$(VCRuntimeDirectory)' == ''" Text="Recording: VC++ x64 runtime is not bundled. Native recording requires the official Microsoft runtime; other features remain available." />
+    <Error Condition="'$(VCRuntimeDirectory)' != '' and (!Exists('$(VCRuntimeDirectory)/concrt140.dll') or !Exists('$(VCRuntimeDirectory)/msvcp140.dll') or !Exists('$(VCRuntimeDirectory)/vcruntime140.dll') or !Exists('$(VCRuntimeDirectory)/vcruntime140_1.dll'))" Text="VCRuntimeDirectory must contain all four licensed x64 VC++ runtime DLLs." />
+  </Target>
+  <ItemGroup>
+    <Content Include="Worker/ScreenRecorderLib.LICENSE.txt" Link="RecordingWorker/ScreenRecorderLib.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

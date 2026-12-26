@@ -1,0 +1,4 @@
+OS=Microsoft Windows NT 10.0.26200.0; OSArchitecture=Arm64; ProcessArchitecture=X64; Session=1; STA=STA
+PASS WPF window ContentRendered and own visual PNG (no desktop capture)
+PASS controllers constructed; Recording.IsBusy=False
+PASS ScreenRecorderLib native recorder created/disposed, no recording or audio started

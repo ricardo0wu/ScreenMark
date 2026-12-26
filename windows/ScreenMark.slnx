@@ -1,0 +1,7 @@
+<Solution>
+ <Project Path="ScreenMark.App/ScreenMark.App.csproj" />
+ <Project Path="ScreenMark.Core/ScreenMark.Core.csproj" />
+ <Project Path="ScreenMark.Core.Tests/ScreenMark.Core.Tests.csproj" />
+ <Project Path="ScreenMark.Studio/ScreenMark.Studio.csproj" />
+ <Project Path="ScreenMark.Recording/ScreenMark.Recording.csproj" />
+</Solution>
